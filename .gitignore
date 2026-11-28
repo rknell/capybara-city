@@ -1,0 +1,11 @@
+.godot/
+/builds/*
+!/builds/.gdignore
+/export_credentials.cfg
+/inspiration/
+/art/capybara/Capybara.blend
+/art/capybara/Capybara Preview.png
+/assets/characters/capybara.glb
+/assets/characters/capybara.glb.import
+/launcher/bin/
+/launcher/obj/

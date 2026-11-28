@@ -1,0 +1,100 @@
+name: Publish Windows release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+
+jobs:
+  release:
+    if: github.repository == 'rknell/capybara-city'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Godot and the Windows export template
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $godotTag = '4.7.2-stable'
+          $prefix = "Godot_v$godotTag"
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$godotTag"
+          $editor = "${prefix}_win64.exe.zip"
+          $archive = "${prefix}_export_templates.tpz"
+          $files = @{
+            $editor = '83decd58fdf67b9d657958a1ae6bf1929c20785315a81effe245874cdc57acb709bf868e00778a96984338c1b29dafdb453c6847747694621c6ecf5da2259993'
+            $archive = 'ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079'
+          }
+          foreach ($file in $files.Keys) {
+            curl.exe --fail --silent --show-error --location --retry 3 "$base/$file" -o "$env:RUNNER_TEMP/$file"
+            if ((Get-FileHash "$env:RUNNER_TEMP/$file" -Algorithm SHA512).Hash -ne $files[$file]) {
+              throw "Checksum mismatch for $file"
+            }
+          }
+          Expand-Archive "$env:RUNNER_TEMP/$editor" "$env:RUNNER_TEMP/godot"
+          $godot = Get-ChildItem "$env:RUNNER_TEMP/godot" -Recurse -Filter '*_console.exe' | Select-Object -First 1
+          if (!$godot) { throw 'Godot console editor is missing' }
+          "GODOT_EDITOR=$($godot.FullName)" >> $env:GITHUB_ENV
+          $templates = "$env:APPDATA/Godot/export_templates/$($godotTag.Replace('-', '.'))"
+          7z e "$env:RUNNER_TEMP/$archive" 'templates/windows_release_x86_64.exe' "-o$templates" -y
+
+      - name: Build the installer and update package
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_REF_NAME -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw 'Release tags must use vMAJOR.MINOR.PATCH'
+          }
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $package = New-Item -ItemType Directory builds/windows-package
+          & $env:GODOT_EDITOR --headless --path . --import
+          & $env:GODOT_EDITOR --headless --path . --script tests/start.gd
+          & $env:GODOT_EDITOR --headless --path . --export-release 'Windows Desktop' "$($package.FullName)/CapybaraCityGame.exe"
+          dotnet publish launcher -c Release -r win-x64 -o $package.FullName
+          Copy-Item LICENSE "$($package.FullName)/LICENSE.txt"
+          Copy-Item launcher/notices "$($package.FullName)/notices" -Recurse
+          $assets = Get-Content launcher/obj/project.assets.json -Raw | ConvertFrom-Json -AsHashtable
+          $runtime = $assets.project.frameworks.Values.downloadDependencies |
+            Where-Object name -eq 'Microsoft.NETCore.App.Runtime.win-x64'
+          $runtimeVersion = ($runtime.version -replace '[\[\]]', '').Split(',')[0]
+          $nugetRoot = $assets.packageFolders.Keys | Select-Object -First 1
+          $core = Join-Path $nugetRoot "microsoft.netcore.app.runtime.win-x64/$runtimeVersion"
+          Copy-Item "$core/LICENSE.TXT" "$($package.FullName)/notices/DotNet-LICENSE.txt"
+          Copy-Item "$core/THIRD-PARTY-NOTICES.TXT" "$($package.FullName)/notices/DotNet-THIRD-PARTY-NOTICES.txt"
+          dotnet tool install vpk --version 1.2.161 --tool-path "$env:RUNNER_TEMP/vpk"
+          & "$env:RUNNER_TEMP/vpk/vpk.exe" pack --packId rknell.CapybaraCity --packTitle 'Capybara City' --packAuthors 'Ryan Knell' --packVersion $version --packDir $package.FullName --mainExe CapybaraCity.exe --runtime win-x64 --outputDir builds/windows-release --delta None
+          Rename-Item builds/windows-release/rknell.CapybaraCity-win-Setup.exe CapybaraCity-Setup.exe
+
+      - name: Test the installed game on Windows
+        run: |
+          $setup = Start-Process builds/windows-release/CapybaraCity-Setup.exe -ArgumentList '--silent' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
+          $install = "$env:LOCALAPPDATA/rknell.CapybaraCity"
+          $log = "$env:RUNNER_TEMP/CapybaraCity-smoke.log"
+          $launchArgs = '--headless --quit-after 10 --log-file "{0}"' -f $log
+          $launch = Start-Process "$install/CapybaraCity.exe" -ArgumentList $launchArgs -Wait -PassThru
+          if ($launch.ExitCode -ne 0 -or !(Test-Path $log)) { throw 'The installed game failed to start' }
+          $gameLog = Get-Content $log -Raw
+          if ($gameLog -notmatch 'Godot Engine' -or $gameLog -match 'ERROR:') { throw $gameLog }
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $files = @(
+            'builds/windows-release/CapybaraCity-Setup.exe'
+            'builds/windows-release/releases.win.json'
+            "builds/windows-release/rknell.CapybaraCity-$version-full.nupkg"
+          )
+          gh release create $env:GITHUB_REF_NAME --verify-tag --latest --title "Capybara City $version" --generate-notes @files

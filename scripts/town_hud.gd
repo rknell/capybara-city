@@ -1,0 +1,1429 @@
+extends CanvasLayer
+
+signal resident_picked(index: int)
+signal resident_reference_opened(resident: Resident)
+signal stats_toggled(open: bool)
+signal residents_opened
+signal creator_opened
+signal resident_created(label: String, coat: String, clothes: int, extra: int, child: bool)
+signal mode_picked(mode: int)
+signal home_action(action: String)
+signal chat_opened
+signal chat_target_picked(slot: int)
+signal chat_page_picked(step: int)
+signal chat_tone_picked(tone: String)
+signal bed_owner_picked(index: int)
+signal bed_picker_closed
+signal grocery_action(action: String)
+signal fridge_refill
+signal fridge_closed
+signal facility_action(action: String)
+signal stand_action(action: String)
+signal workplace_resident_picked(slot: int)
+signal workplace_page_picked(step: int)
+signal interacted
+signal zoomed(amount: float)
+signal camera_turned(direction: int)
+signal outfit_picked(accessory: bool, index: int)
+signal build_action(action: String)
+signal turned
+signal expression_picked(index: int)
+signal coat_picked(coat: String)
+
+const Resident = preload("res://scripts/resident.gd")
+
+const INK := Color("624b47")
+const PAPER := Color("fff3dc")
+const BORDER := Color("e4b99a")
+const PAGE_SIZE := 3
+const PALETTE_SIZE := 6
+const WORKSHOP_ICONS = preload("res://assets/plot/workshop-icons.png")
+const RESIDENT_ICONS = preload("res://assets/ui/resident-icons.png")
+const NEED_LABELS := {"Happiness":"Happiness","Hunger":"Fullness","Tiredness":"Energy","Boredom":"Fun","Friendship":"Friendship","Hygiene":"Hygiene","Fitness":"Fitness","Health":"Health","Beauty":"Beauty","Skin care":"Skin care"}
+const NEED_COLORS := ["bd655c","d49a59","8d82ad","cc895f","7e9b68","6b9d9a","aa84b1","8ba587","be7299","729d83"]
+const NEED_SYMBOLS := {"Fitness":"◆","Health":"♥","Beauty":"✦","Skin care":"●"}
+const CREATOR_NAMES := ["Maple","Mochi","Pebble","Fern","Biscuit","Juniper","Toffee","Wattle","Poppy","Fig","Hazel","Pudding","Pickle","Cloverleaf","Noodle","Honey","Pecan","Sunny","Olive","Miso","Bramble","Taro","Peaches","Wren"]
+
+class WorkplacePicker extends VBoxContainer:
+	var rows: Array[Button] = []
+	var previous: Button
+	var next: Button
+
+class WorkplaceStaff extends VBoxContainer:
+	var portraits: HFlowContainer
+	var menu: VBoxContainer
+	var toggle: Button
+	var worker_choice: Button
+	var staff_add: Button
+	var worker_index := -1
+	var shown: Array = []
+
+var creator: PanelContainer
+var creator_shade: ColorRect
+var creator_name: LineEdit
+var creator_error: Label
+var creator_view: SubViewport
+var creator_model: Resident
+var creator_taken_names: Array[String] = []
+var random_name_button: Button
+var residents_scroll: ScrollContainer
+var roster_row: VBoxContainer
+var bed_row: HBoxContainer
+var bed_arrows: Array[Button] = []
+var bed_page := 0
+var creation_options := [0,0,0,0]
+var creation_buttons: Array[Button] = []
+var create_button: Button
+var residents_button: Button
+var residents_window: PanelContainer
+var resident_detail: HBoxContainer
+var surface: Control
+var workplace_markers: Control
+var social_captions: Control
+var happiness_bars: Array[ProgressBar] = []
+var happiness_trends: Array[Label] = []
+var resident_warnings: Array[TextureRect] = []
+var confirm_creation: Button
+
+var roster: PanelContainer
+var build_panel: PanelContainer
+var build_title: Label
+var type_panel: PanelContainer
+var checklist_panel: PanelContainer
+var checklist_title: Label
+var checklist_text: RichTextLabel
+var template_button: Button
+var manage_button: Button
+var facility_panel: PanelContainer
+var facility_title: Label
+var facility_status: Label
+var facility_residents: Label
+var facility_resident_portraits: HFlowContainer
+var facility_staff: WorkplaceStaff
+var facility_picker: WorkplacePicker
+var facility_assign: Button
+var facility_unassign: Button
+var facility_visit: Button
+var makeup_prompt: PanelContainer
+var makeup_prompt_text: Label
+var facility_report: Button
+var facility_edit: Button
+var facility_remove: Button
+var palette := HBoxContainer.new()
+var palette_options: Array = []
+var palette_page := 0
+var palette_arrows: Array[Button] = []
+var workshop_editor: Node3D
+var edit_buttons := {}
+var build_entry: PanelContainer
+var home_buttons := {}
+var bed_panel: PanelContainer
+var bed_owner_label: Label
+var bed_owner_reference: Button
+var bed_choices: Array[Button] = []
+var home_status: Label
+var need_bars := {}
+var need_trends := {}
+var alert_box: PanelContainer
+var alert_label: Label
+var queue_status: Label
+var activity_resident_reference: Button
+var friendship_status: Label
+var friendship_scroll: ScrollContainer
+var friendship_portraits: VBoxContainer
+var chat_button: Button
+var chat_panel: PanelContainer
+var chat_picker: WorkplacePicker
+var chat_title: Label
+var chat_line: Label
+var chat_reply: Label
+var chat_choices := {}
+var work_status: Label
+var work_button: Button
+var grocery_panel: PanelContainer
+var grocery_status: Label
+var grocery_stocker_reference: Button
+var grocery_buyer: Button
+var grocery_manage: Button
+var grocery_choices := {}
+var stand_panel: PanelContainer
+var stand_title: Label
+var stand_status: Label
+var stand_staff: WorkplaceStaff
+var stand_picker: WorkplacePicker
+var stand_assign: Button
+var stand_remove: Button
+var stand_delete: Button
+var stand_visit: Button
+var clock_label: Label
+var fridge_panel: PanelContainer
+var fridge_status: Label
+var fridge_assignee_reference: Button
+var refill_button: Button
+var hint: PanelContainer
+var choices := {}
+var category_buttons := {}
+var enabled_categories: Array = []
+var build_status: Label
+var panels: Array[Control] = []
+var buttons: Array[Button] = []
+var names: Array[Button] = []
+var focus_name: Label
+var outfit: Label
+var card: PanelContainer
+var location_buttons: Dictionary[String, Button] = {}
+var carry_panel: PanelContainer
+var carry_status: Label
+var close_stats: Button
+var restore_stats: PanelContainer
+var stats_dismissed := false
+var controls: Label
+var action: Button
+var talk_button: Button
+var follow: Button
+var play: Button
+var dress: Button
+var wardrobe: PanelContainer
+var wardrobe_title: Label
+var wardrobe_error: Label
+var resident_coat_icons: Array[TextureRect] = []
+var wardrobe_categories: Dictionary[String, Button] = {}
+var wardrobe_cards: Dictionary[String, Array] = {}
+var wardrobe_arrows: Array[Button] = []
+var wardrobe_category := "Clothes"
+var wardrobe_page := 0
+var wardrobe_resident: Resident
+var done: Button
+var turn: Button
+var zoom_panel: PanelContainer
+var pad: Control
+var pad_at := Vector2.ZERO
+var pad_offset := Vector2.ZERO
+
+func assemble(residents: Array, editor: Node3D) -> void:
+	workshop_editor = editor
+	surface = Control.new()
+	add_child(surface)
+	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	surface.theme = _theme()
+	social_captions = Control.new()
+	social_captions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	surface.add_child(social_captions)
+	workplace_markers = Control.new()
+	workplace_markers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	surface.add_child(workplace_markers)
+	pad = Control.new()
+	surface.add_child(pad)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.draw.connect(_draw_pad)
+	pad.hide()
+
+	var title := _panel(surface, Control.PRESET_TOP_LEFT, Rect2(26, 22, 0, 0))
+	var title_stack := VBoxContainer.new()
+	title_stack.add_theme_constant_override("separation", 2)
+	title.add_child(title_stack)
+	_label(title_stack, "Capybara City", 31)
+	clock_label = _label(title_stack, "", 13)
+	clock_label.add_theme_color_override("font_color", Color("916b60"))
+
+	makeup_prompt = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-205,22,410,0))
+	makeup_prompt_text = _label(makeup_prompt,"",16)
+	makeup_prompt_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	makeup_prompt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	makeup_prompt.hide()
+
+	roster = _panel(surface,Control.PRESET_TOP_RIGHT,Rect2(-147,22,121,0))
+	var shortcuts := HBoxContainer.new()
+	roster.add_child(shortcuts)
+	residents_button = _icon_button(shortcuts,0,"Residents",func(): residents_opened.emit())
+	residents_button.toggle_mode = true
+	create_button = _icon_button(shortcuts,1,"Create capybara",func(): creator_opened.emit())
+
+	zoom_panel = _panel(surface, Control.PRESET_BOTTOM_LEFT, Rect2(26, -92, 0, 0))
+	zoom_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var zoom_row := HBoxContainer.new()
+	zoom_panel.add_child(zoom_row)
+	_camera_buttons(zoom_row)
+	build_entry = _panel(surface, Control.PRESET_BOTTOM_LEFT, Rect2(26, -20, 0, 0))
+	build_entry.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var entry_tools := HBoxContainer.new()
+	build_entry.add_child(entry_tools)
+	var bulldozer := AtlasTexture.new()
+	bulldozer.atlas = WORKSHOP_ICONS
+	bulldozer.region = Rect2(24,0,24,24)
+	_demolish_button(entry_tools,bulldozer)
+	_button(entry_tools,"Build",func(): build_action.emit("Build"))
+
+	build_panel = _panel(surface, Control.PRESET_BOTTOM_LEFT, Rect2(26, -20, 0, 0))
+	build_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var catalog := VBoxContainer.new()
+	build_panel.add_child(catalog)
+	var bar := HBoxContainer.new()
+	edit_buttons["Demolish"] = _demolish_button(bar,bulldozer)
+	edit_buttons["Demolish"].toggle_mode = true
+	build_title = _label(bar, "Build", 18)
+	build_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_camera_buttons(bar)
+	var edit_tools := HBoxContainer.new()
+	bar.add_child(edit_tools)
+	var tool_icons := {"Move":0,"Rotate":2,"Undo":3,"Fill":4,"Pan":5}
+	for entry: String in tool_icons:
+		var button := _button(edit_tools,entry if entry == "Pan" else "",func(): build_action.emit(entry))
+		if entry != "Pan":
+			var icon := AtlasTexture.new()
+			icon.atlas = WORKSHOP_ICONS
+			icon.region = Rect2(tool_icons[entry]*24,0,24,24)
+			button.icon = icon
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.tooltip_text = {"Rotate":"Rotate piece (right-click)","Fill":"Flood fill"}.get(entry,entry)
+		button.accessibility_name = button.tooltip_text
+		button.toggle_mode = entry in ["Move","Fill","Pan"]
+		edit_buttons[entry] = button
+	_button(bar,"Structure type",func(): build_action.emit("Choose structure"))
+	template_button = _button(bar,"Use template",func(): build_action.emit("Template"))
+	manage_button = _button(bar,"Manage",func(): build_action.emit("Manage"))
+	_button(bar,"Done",func(): build_action.emit("Done"))
+	var row_tools := HBoxContainer.new()
+	catalog.add_child(row_tools)
+	var tools := GridContainer.new()
+	tools.columns = 2
+	row_tools.add_child(tools)
+	var symbols := ["▦","▤","▣","▰","♧"]
+	var category_index := 0
+	for category: String in editor.CATALOG:
+		var button := _button(tools,symbols[category_index]+"  "+category,func(): build_action.emit(category))
+		button.toggle_mode = true
+		category_buttons[category] = button
+		category_index += 1
+	var previous := _button(row_tools,"‹",func(): _show_palette_page(palette_page-1))
+	previous.tooltip_text = "Previous finishes"
+	palette_arrows.append(previous)
+	palette.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row_tools.add_child(palette)
+	for entry: String in editor.TOOLS:
+		var button := _preview_card(palette,entry,func(): build_action.emit(entry))
+		button.hide()
+		choices[entry] = button
+	var next := _button(row_tools,"›",func(): _show_palette_page(palette_page+1))
+	next.tooltip_text = "More finishes"
+	palette_arrows.append(next)
+	var feedback := HBoxContainer.new()
+	catalog.add_child(feedback)
+	build_status = _label(feedback, "", 14)
+	build_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	catalog.add_child(bar)
+	build_panel.hide()
+	type_panel = _panel(surface,Control.PRESET_TOP_RIGHT,Rect2(-420,22,394,0))
+	var picker := VBoxContainer.new()
+	type_panel.add_child(picker)
+	_label(picker,"Choose a structure type",21)
+	_label(picker,"Tap an existing structure to edit it.",15)
+	var types := GridContainer.new()
+	types.columns = 2
+	picker.add_child(types)
+	for type: String in editor.Facilities.TYPES.keys() + [editor.Facilities.OUTDOORS]:
+		var type_button := _button(types,type,func(): build_action.emit("Type:"+type))
+		type_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	type_panel.hide()
+
+	checklist_panel = _panel(surface,Control.PRESET_TOP_RIGHT,Rect2(-330,22,304,0))
+	var checklist := VBoxContainer.new()
+	checklist_panel.add_child(checklist)
+	checklist_title = _label(checklist,"",21)
+	checklist_text = RichTextLabel.new()
+	checklist_text.bbcode_enabled = true
+	checklist_text.fit_content = true
+	checklist_text.scroll_active = false
+	checklist_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	checklist_text.add_theme_font_size_override("normal_font_size",16)
+	checklist.add_child(checklist_text)
+	checklist_panel.hide()
+
+	facility_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-215,116,430,0))
+	var facility := VBoxContainer.new()
+	facility_panel.add_child(facility)
+	var facility_header := HBoxContainer.new()
+	facility.add_child(facility_header)
+	facility_title = _label(facility_header,"",23)
+	facility_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(facility_header,"Close",func(): facility_action.emit("Close"))
+	facility_status = _label(facility,"",16)
+	facility_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	facility_residents = _label(facility,"",16)
+	facility_residents.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	facility_resident_portraits = HFlowContainer.new()
+	facility.add_child(facility_resident_portraits)
+	facility_staff = _workplace_staff(facility,facility_action.emit)
+	facility_picker = _workplace_picker(facility_staff.menu,"Choose a capybara")
+	var assignment := HBoxContainer.new()
+	facility_staff.menu.add_child(assignment)
+	facility_assign = _button(assignment,"",func(): facility_action.emit("Assign"))
+	facility_assign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facility_unassign = _button(assignment,"Remove worker",func(): facility_action.emit("Unassign"))
+	facility_visit = _button(facility,"",func(): facility_action.emit("Visit"))
+	facility_report = _button(facility,"Report a case",func(): facility_action.emit("Report"))
+	facility_edit = _button(facility,"Edit structure",func(): facility_action.emit("Edit"))
+	facility_remove = _button(facility,"Delete venue (Undo available)",func(): facility_action.emit("Remove"))
+	facility_remove.tooltip_text = "Remove this venue and its building pieces and furnishings"
+	facility_panel.hide()
+
+	hint = _panel(surface, Control.PRESET_BOTTOM_LEFT, Rect2(26, -56, 0, 36))
+	controls = _label(hint, "", 15)
+	card = _panel(surface,Control.PRESET_BOTTOM_RIGHT,Rect2(-390,-20,365,0))
+	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var profile := VBoxContainer.new()
+	profile.add_theme_constant_override("separation", 5)
+	card.add_child(profile)
+	var profile_header := HBoxContainer.new()
+	profile.add_child(profile_header)
+	focus_name = _label(profile_header, "", 23)
+	focus_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	focus_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	close_stats = _icon_button(profile_header,9,"Close stats",func(): stats_toggled.emit(false))
+	outfit = _label(profile, "", 15)
+	outfit.add_theme_color_override("font_color", Color("8b6659"))
+	var modes := HBoxContainer.new()
+	profile.add_child(modes)
+	_button(modes, "Town", func(): mode_picked.emit(0))
+	follow = _button(modes, "Follow", func(): mode_picked.emit(1))
+	play = _button(modes, "Play as", func(): mode_picked.emit(2))
+	dress = _button(modes, "Dress", func(): mode_picked.emit(3))
+	for button in modes.get_children():
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var locations := HBoxContainer.new()
+	profile.add_child(locations)
+	for entry in ["Find home","Find business","Pick up"]:
+		var button := _button(locations,entry,func(): home_action.emit(entry))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		location_buttons[entry] = button
+
+	var graph := GridContainer.new()
+	graph.columns = 4
+	graph.add_theme_constant_override("h_separation",8)
+	graph.add_theme_constant_override("v_separation",2)
+	profile.add_child(graph)
+	var need_index := 0
+	for need: String in NEED_LABELS:
+		if need_index < 6:
+			_icon(graph,need_index+2,24)
+		else:
+			var symbol := _label(graph,NEED_SYMBOLS[need],17)
+			symbol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			symbol.add_theme_color_override("font_color",Color(NEED_COLORS[need_index]))
+		_label(graph,NEED_LABELS[need],14)
+		need_bars[need] = _meter(graph,NEED_COLORS[need_index])
+		need_bars[need].accessibility_name = NEED_LABELS[need]
+		need_trends[need] = _trend_indicator(graph)
+		need_index += 1
+	alert_box = PanelContainer.new()
+	alert_box.add_theme_stylebox_override("panel",_style(Color("ffe3de"),Color("c46761"),10,8,6))
+	profile.add_child(alert_box)
+	var warning := HBoxContainer.new()
+	alert_box.add_child(warning)
+	_icon(warning,8,24)
+	alert_label = _label(warning,"",14)
+	alert_label.add_theme_color_override("font_color",Color("8d3336"))
+	alert_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	alert_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	alert_box.hide()
+	home_status = _label(profile,"",14)
+	home_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	queue_status = _label(profile,"",14)
+	queue_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	activity_resident_reference = _resident_reference(profile)
+	friendship_status = _label(profile,"Friends",14)
+	friendship_status.add_theme_color_override("font_color",Color("a14c58"))
+	friendship_scroll = ScrollContainer.new()
+	friendship_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	friendship_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	friendship_scroll.follow_focus = true
+	friendship_scroll.hide()
+	profile.add_child(friendship_scroll)
+	friendship_portraits = VBoxContainer.new()
+	friendship_portraits.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	friendship_scroll.add_child(friendship_portraits)
+	chat_button = _button(profile,"Chat",func(): chat_opened.emit())
+	var care := HBoxContainer.new()
+	profile.add_child(care)
+	for entry: String in ["Move in","Eat","Sleep"]:
+		var button := _button(care,entry,func(): home_action.emit(entry))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		home_buttons[entry] = button
+	work_status = _label(profile,"",14)
+	work_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	work_button = _button(profile,"Assign to shop",func(): home_action.emit("Work"))
+	restore_stats = _panel(surface,Control.PRESET_BOTTOM_RIGHT,Rect2(-154,-20,129,0))
+	restore_stats.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_button(restore_stats,"Show stats",func(): stats_toggled.emit(true))
+
+	residents_window = _panel(surface,Control.PRESET_CENTER,Rect2(-382,-254,764,0))
+	var window_stack := VBoxContainer.new()
+	window_stack.add_theme_constant_override("separation",12)
+	residents_window.add_child(window_stack)
+	var window_header := HBoxContainer.new()
+	window_stack.add_child(window_header)
+	_icon(window_header,0,32)
+	var window_title := _label(window_header,"Residents",24)
+	window_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_icon_button(window_header,9,"Close residents",func(): show_residents(false))
+	resident_detail = HBoxContainer.new()
+	resident_detail.add_theme_constant_override("separation",14)
+	window_stack.add_child(resident_detail)
+	var master := VBoxContainer.new()
+	master.custom_minimum_size.x = 300
+	resident_detail.add_child(master)
+	var column_names := HBoxContainer.new()
+	master.add_child(column_names)
+	var name_heading := _label(column_names,"Resident",14)
+	name_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var happiness_heading := _label(column_names,"Happiness",14)
+	happiness_heading.custom_minimum_size.x = 104
+	happiness_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_icon(column_names,8,25).tooltip_text = "Issues"
+	residents_scroll = ScrollContainer.new()
+	residents_scroll.custom_minimum_size.y = 344
+	residents_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	residents_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	residents_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	residents_scroll.follow_focus = true
+	master.add_child(residents_scroll)
+	var column_end := Control.new()
+	column_end.custom_minimum_size.x = residents_scroll.get_v_scroll_bar().get_combined_minimum_size().x + 2
+	column_names.add_child(column_end)
+	roster_row = VBoxContainer.new()
+	roster_row.add_theme_constant_override("separation",8)
+	roster_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	residents_scroll.add_child(roster_row)
+	residents_window.hide()
+
+	bed_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-245,142,490,0))
+	var bed_assignment := VBoxContainer.new()
+	bed_panel.add_child(bed_assignment)
+	var heading := HBoxContainer.new()
+	bed_assignment.add_child(heading)
+	bed_owner_label = _label(heading,"",19)
+	bed_owner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(heading,"Close",func(): bed_picker_closed.emit())
+	bed_owner_reference = _resident_reference(bed_assignment)
+	bed_row = HBoxContainer.new()
+	bed_assignment.add_child(bed_row)
+	for step in [-1,1]:
+		bed_arrows.append(_button(bed_row,"‹" if step < 0 else "›",func(): _show_bed_page(bed_page+step)))
+	for index in residents.size():
+		add_resident(residents[index],index)
+	bed_panel.hide()
+
+	stand_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-247,116,494,0))
+	var stand := VBoxContainer.new()
+	stand_panel.add_child(stand)
+	var stand_heading := HBoxContainer.new()
+	stand.add_child(stand_heading)
+	stand_title = _label(stand_heading,"",19)
+	stand_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(stand_heading,"Close",func(): stand_action.emit("Close"))
+	stand_status = _label(stand,"",15)
+	stand_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stand_staff = _workplace_staff(stand,stand_action.emit)
+	stand_picker = _workplace_picker(stand_staff.menu,"Choose an operator")
+	var assignment_buttons := HBoxContainer.new()
+	stand_staff.menu.add_child(assignment_buttons)
+	stand_assign = _button(assignment_buttons,"Assign operator",func(): stand_action.emit("Assign"))
+	stand_assign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stand_remove = _button(assignment_buttons,"Remove worker",func(): stand_action.emit("Unassign"))
+	stand_visit = _button(stand,"Visit",func(): stand_action.emit("Visit"))
+	stand_delete = _button(stand,"Delete venue (Undo available)",func(): stand_action.emit("Remove"))
+	stand_panel.hide()
+
+	fridge_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-245,142,490,0))
+	var fridge := VBoxContainer.new()
+	fridge_panel.add_child(fridge)
+	var fridge_heading := HBoxContainer.new()
+	fridge.add_child(fridge_heading)
+	var fridge_title := _label(fridge_heading,"Fridge",19)
+	fridge_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(fridge_heading,"Close",func(): fridge_closed.emit())
+	fridge_status = _label(fridge,"",15)
+	fridge_assignee_reference = _resident_reference(fridge)
+	refill_button = _button(fridge,"Refill fridge",func(): fridge_refill.emit())
+	fridge_panel.hide()
+
+	grocery_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-255,142,510,0))
+	var grocery := VBoxContainer.new()
+	grocery_panel.add_child(grocery)
+	var grocery_header := HBoxContainer.new()
+	grocery.add_child(grocery_header)
+	var grocery_title := _label(grocery_header,"Willow Lane Grocery",21)
+	grocery_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(grocery_header,"Close",func(): grocery_action.emit("Close"))
+	grocery_buyer = _button(grocery,"",func(): grocery_action.emit("Buyer"))
+	for type in ["Shelf","Chilled"]:
+		_label(grocery,type,15)
+		var items := HBoxContainer.new()
+		grocery.add_child(items)
+		for product: String in preload("res://scripts/home_life.gd").PRODUCTS:
+			if (product in preload("res://scripts/home_life.gd").CHILLED) != (type == "Chilled"):
+				continue
+			var button := _button(items,product,func(): grocery_action.emit(product))
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grocery_choices[product] = button
+	grocery_status = _label(grocery,"",15)
+	grocery_stocker_reference = _resident_reference(grocery)
+	_button(grocery,"Restock shelves and fridge",func(): grocery_action.emit("Restock"))
+	grocery_manage = _button(grocery,"Manage grocery",func(): grocery_action.emit("Manage"))
+	grocery_panel.hide()
+
+	wardrobe = _panel(surface, Control.PRESET_BOTTOM_WIDE, Rect2(26, -20, -52, 0))
+	wardrobe.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var dressing := VBoxContainer.new()
+	wardrobe.add_child(dressing)
+	var wardrobe_row := HBoxContainer.new()
+	dressing.add_child(wardrobe_row)
+	var categories := VBoxContainer.new()
+	wardrobe_row.add_child(categories)
+	wardrobe_arrows.append(_button(wardrobe_row,"‹",func(): _show_wardrobe_page(wardrobe_page-1)))
+	wardrobe_arrows[0].tooltip_text = "Previous items"
+	var items := HBoxContainer.new()
+	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wardrobe_row.add_child(items)
+	var wardrobe_options := {"Clothes":Resident.CLOTHES.slice(0,6),"Extras":Resident.extra_choices(),"Expression":Resident.EXPRESSIONS,"Coat":Resident.COATS.keys()}
+	for category: String in wardrobe_options:
+		var category_button := _button(categories,category,func(): _choose_wardrobe_category(category))
+		category_button.toggle_mode = true
+		wardrobe_categories[category] = category_button
+		var cards: Array[Button] = []
+		for index in wardrobe_options[category].size():
+			var choice := _preview_card(items,wardrobe_options[category][index],func():
+				if category == "Coat":
+					coat_picked.emit(Resident.COATS.values()[index])
+				elif category == "Expression":
+					expression_picked.emit(index)
+				else:
+					outfit_picked.emit(category == "Extras",index)
+			)
+			choice.custom_minimum_size.x = 150
+			choice.add_theme_constant_override("icon_max_width",112)
+			choice.hide()
+			cards.append(choice)
+		wardrobe_cards[category] = cards
+	wardrobe_arrows.append(_button(wardrobe_row,"›",func(): _show_wardrobe_page(wardrobe_page+1)))
+	wardrobe_arrows[1].tooltip_text = "More items"
+	var wardrobe_actions := HBoxContainer.new()
+	dressing.add_child(wardrobe_actions)
+	wardrobe_title = _label(wardrobe_actions, "", 18)
+	wardrobe_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wardrobe_error = _label(wardrobe_actions, "", 16)
+	turn = _button(wardrobe_actions, "Turn around", func(): turned.emit())
+	done = _button(wardrobe_actions, "Done", func(): mode_picked.emit(-1))
+	wardrobe.hide()
+
+	action = _button(surface, "", func(): interacted.emit())
+	action.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	action.offset_left = -105
+	action.offset_right = 105
+	action.offset_top = -120
+	action.offset_bottom = -71
+	panels.append(action)
+	action.hide()
+	talk_button = _button(surface,"Talk",func(): chat_opened.emit())
+	talk_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	talk_button.offset_left = -105
+	talk_button.offset_right = 105
+	talk_button.offset_top = -173
+	talk_button.offset_bottom = -124
+	panels.append(talk_button)
+	talk_button.hide()
+	carry_panel = _panel(surface,Control.PRESET_CENTER_BOTTOM,Rect2(-224,-100,448,0))
+	var placement := HBoxContainer.new()
+	carry_panel.add_child(placement)
+	carry_status = _label(placement,"",16)
+	carry_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	carry_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_button(placement,"Cancel",func(): home_action.emit("Cancel pickup"))
+	carry_panel.hide()
+	chat_panel = _panel(surface,Control.PRESET_TOP_LEFT,Rect2(26,111,358,0))
+	var conversation := VBoxContainer.new()
+	chat_panel.add_child(conversation)
+	var chat_header := HBoxContainer.new()
+	conversation.add_child(chat_header)
+	_label(chat_header,"Chat",22).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(chat_header,"Done",chat_panel.hide)
+	chat_picker = _resident_picker(conversation,"Talk to",
+		func(step: int): chat_page_picked.emit(step),func(slot: int): chat_target_picked.emit(slot))
+	chat_title = _label(conversation,"",16)
+	chat_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var tones := HBoxContainer.new()
+	conversation.add_child(tones)
+	for tone: String in ["Nice","Funny","Mean","Flirty"]:
+		var choice := _button(tones,tone,func(): chat_tone_picked.emit(tone))
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chat_choices[tone] = choice
+	chat_line = _label(conversation,"",15)
+	chat_reply = _label(conversation,"",16)
+	for line: Label in [chat_line,chat_reply]:
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	chat_panel.hide()
+	creator_shade = ColorRect.new()
+	creator_shade.color = Color(.25,.16,.13,.42)
+	surface.add_child(creator_shade)
+	creator_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	creator = _panel(surface,Control.PRESET_CENTER,Rect2(-340,0,680,0))
+	creator.grow_vertical = Control.GROW_DIRECTION_BOTH
+	creator.visibility_changed.connect(func(): creator_shade.visible = creator.visible)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation",10)
+	creator.add_child(content)
+	_label(content,"Create a capybara",25)
+	var creator_body := HBoxContainer.new()
+	creator_body.add_theme_constant_override("separation",14)
+	content.add_child(creator_body)
+	var preview_panel := PanelContainer.new()
+	preview_panel.add_theme_stylebox_override("panel",_style(Color("f5dfc2"),BORDER,12,0,0))
+	creator_body.add_child(preview_panel)
+	var preview := TextureRect.new()
+	preview.custom_minimum_size = Vector2(242,278)
+	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	preview_panel.add_child(preview)
+	creator_view = _preview_viewport(preview)
+	creator_view.size = Vector2i(242,278)
+	creator_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	preview.texture = _preview_texture(creator_view,Vector3(0,.84,0),Vector3(.85,.32,3),1.96)
+	var form := VBoxContainer.new()
+	form.add_theme_constant_override("separation",8)
+	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	creator_body.add_child(form)
+	_label(form,"Name",16)
+	var name_row := HBoxContainer.new()
+	form.add_child(name_row)
+	creator_name = LineEdit.new()
+	creator_name.placeholder_text = "e.g. Maple"
+	creator_name.accessibility_name = "Capybara name"
+	creator_name.max_length = 24
+	creator_name.custom_minimum_size.y = 44
+	creator_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_row.add_child(creator_name)
+	random_name_button = _button(name_row,"Random name",_random_creator_name)
+	creator_name.text_changed.connect(func(_text):
+		if not confirm_creation.disabled:
+			creator_error.text = "")
+	var fields := GridContainer.new()
+	fields.columns = 2
+	form.add_child(fields)
+	var categories_names := ["Coat","Clothes","Extra","Age"]
+	for index in categories_names.size():
+		_label(fields,categories_names[index],16)
+		var choice := _button(fields,"",func(): _cycle_creation(index))
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		creation_buttons.append(choice)
+	creator_error = _label(content,"",16)
+	var actions := HBoxContainer.new()
+	content.add_child(actions)
+	_button(actions,"Cancel",func(): creator.hide())
+	confirm_creation = _button(actions,"Create",_submit_creation)
+	confirm_creation.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	creator_name.text_submitted.connect(func(_text): _submit_creation())
+	creator.hide()
+	show_resident(null, 0)
+
+func _camera_buttons(row: HBoxContainer) -> void:
+	_button(row,"↶",func(): camera_turned.emit(-1)).tooltip_text = "Rotate view left"
+	_button(row,"↷",func(): camera_turned.emit(1)).tooltip_text = "Rotate view right"
+	_button(row,"−",func(): zoomed.emit(1.0 / 0.89)).tooltip_text = "Zoom out"
+	_button(row,"+",func(): zoomed.emit(0.89)).tooltip_text = "Zoom in"
+
+func _demolish_button(row: HBoxContainer, icon: Texture2D) -> Button:
+	var button := _button(row,"",func(): build_action.emit("Demolish"))
+	button.icon = icon
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.tooltip_text = "Demolish"
+	button.accessibility_name = "Demolish"
+	return button
+
+func _preview_card(parent: Control, entry: String, callback: Callable) -> Button:
+	var button := _button(parent,entry,callback)
+	button.toggle_mode = true
+	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.custom_minimum_size = Vector2(122,94)
+	button.add_theme_font_size_override("font_size",14)
+	button.add_theme_constant_override("icon_max_width",88)
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	button.tooltip_text = entry
+	return button
+
+func _preview_viewport(parent: Control) -> SubViewport:
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	view.transparent_bg = true
+	view.size = Vector2i(88,62)
+	view.msaa_3d = Viewport.MSAA_2X
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	parent.add_child(view)
+	return view
+
+func _preview_texture(view: SubViewport, target: Vector3, offset: Vector3, size: float) -> Texture2D:
+	var lens := Camera3D.new()
+	lens.projection = Camera3D.PROJECTION_ORTHOGONAL
+	lens.size = size
+	view.add_child(lens)
+	lens.look_at_from_position(target+offset,target)
+	lens.current = true
+	var lamp := DirectionalLight3D.new()
+	lamp.rotation_degrees = Vector3(-48,-33,0)
+	view.add_child(lamp)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-32,132,0)
+	fill.light_energy = .52
+	view.add_child(fill)
+	return view.get_texture()
+
+func _piece_preview(editor: Node3D, entry: String, button: Button) -> Texture2D:
+	var view := _preview_viewport(button)
+	var stage := Node3D.new()
+	view.add_child(stage)
+	var layer := 3 if entry in editor.WALLS else 0
+	editor.draw_piece(stage,Vector4i(0,0,0,layer),[entry,0],false,true)
+	stage.get_child(0).position = Vector3.ZERO
+	var bed_sized := entry in ["Bed",workshop_editor.Facilities.EXAM_TABLE]
+	var target := Vector3(0,.45 if layer == 3 or entry in ["Fridge","Mirror","Clothes rack","Fitting mirror","Evidence locker"] else .18, .33 if bed_sized else 0.0)
+	if entry in ["Bench","Fast food cart","Grocery stand","Pond"]:
+		target += Vector3(.4,.2,.4 if entry == "Pond" else 0.0)
+	elif entry == "Tree":
+		target.y = .8
+	var size := 2.05 if bed_sized or entry in ["Bench","Fast food cart","Grocery stand","Pond","Tree"] else (1.70 if entry in workshop_editor.Facilities.FIXTURES else 1.45)
+	return _preview_texture(view,target,Vector3(2.0,2.0,3),size)
+
+func _wardrobe_preview(category: String, index: int, button: Button) -> Texture2D:
+	var view := _preview_viewport(button)
+	view.size = Vector2i(112,78)
+	var model := Resident.new()
+	view.add_child(model)
+	var clothes := index if category == "Clothes" else 0
+	var extra := index if category == "Extras" else 0
+	var coat: String = Resident.COATS.values()[index] if category == "Coat" else Resident.COATS["Honey"]
+	model.assemble("Preview",coat,"",Vector2i(clothes,extra),false)
+	if category in ["Coat","Expression"]:
+		if category == "Expression":
+			model.set_expression(index)
+		return _preview_texture(view,Vector3(0,1.22,.18),Vector3(0,.1,3),.82)
+	if extra >= 2:
+		return _preview_texture(view,Vector3(0,1.43,.12),Vector3(.7,.35,3),.95)
+	if extra == 1:
+		return _preview_texture(view,Vector3(0,.84,.12),Vector3(.7,.2,3),.95)
+	if clothes > 0:
+		return _preview_texture(view,Vector3(0,.56,.10),Vector3(.7,.25,3),1.14)
+	return _preview_texture(view,Vector3(0,.83,0),Vector3(.7,.3,3),1.88)
+
+func add_resident(resident: Resident, index: int) -> void:
+	var button := _button(roster_row,"",func(): resident_picked.emit(index))
+	button.custom_minimum_size.y = 54
+	button.toggle_mode = true
+	button.tooltip_text = resident.resident_name
+	button.accessibility_name = resident.resident_name
+	var inset := MarginContainer.new()
+	button.add_child(inset)
+	inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left","right"]:
+		inset.add_theme_constant_override("margin_"+side,9)
+	inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inset.add_child(row)
+	resident_coat_icons.append(_icon(row,10,26))
+	resident_coat_icons[index].self_modulate = Color(resident.coat_color)
+	var name_label := _label(row,resident.resident_name,16)
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var meter := _meter(row,NEED_COLORS[0])
+	meter.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	meter.accessibility_name = "Happiness"
+	happiness_bars.append(meter)
+	happiness_trends.append(_trend_indicator(row))
+	var warning := _icon(row,8,26)
+	warning.self_modulate.a = 0.0
+	resident_warnings.append(warning)
+	names.append(button)
+	var bed := _button(bed_row,resident.resident_name,func(): bed_owner_picked.emit(index))
+	bed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bed.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	bed.tooltip_text = resident.resident_name
+	bed_row.move_child(bed_arrows[1],-1)
+	bed_choices.append(bed)
+	_show_bed_page(bed_page)
+
+func _workplace_staff(parent: Control, action: Callable) -> WorkplaceStaff:
+	var staff := WorkplaceStaff.new()
+	parent.add_child(staff)
+	staff.portraits = HFlowContainer.new()
+	staff.add_child(staff.portraits)
+	staff.toggle = _button(staff,"",func():
+		staff.menu.visible = not staff.menu.visible
+		action.call("Staff menu"))
+	staff.menu = VBoxContainer.new()
+	staff.add_child(staff.menu)
+	var choices := HBoxContainer.new()
+	staff.menu.add_child(choices)
+	staff.worker_choice = _button(choices,"",func():
+		staff.worker_index = (staff.worker_index+1)%staff.shown.size()
+		action.call("Staff selection"))
+	staff.worker_choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	staff.worker_choice.tooltip_text = "Choose an assigned worker to change"
+	staff.staff_add = _button(choices,"Add worker",func():
+		staff.worker_index = -1
+		action.call("Staff selection"))
+	staff.staff_add.tooltip_text = "Assign another worker to answer calls"
+	staff.menu.hide()
+	return staff
+
+func show_workplace_staff(panel: WorkplaceStaff, staff: Array, max_staff: int) -> void:
+	panel.toggle.text = "Done" if panel.menu.visible else ("Assign staff" if staff.is_empty() else "Manage staff")
+	panel.worker_choice.visible = not staff.is_empty()
+	panel.staff_add.visible = not staff.is_empty() and staff.size() < max_staff
+	if panel.worker_index >= staff.size() or (panel.worker_index < 0 and staff.size() >= max_staff):
+		panel.worker_index = staff.size()-1
+	panel.staff_add.disabled = panel.worker_index < 0
+	if not staff.is_empty():
+		var worker: Resident = staff[panel.worker_index] if panel.worker_index >= 0 else null
+		panel.worker_choice.text = "Choose a worker  ›" if worker == null else worker.resident_name + "  ›"
+		panel.worker_choice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	panel.shown = staff
+	show_resident_references(panel.portraits,staff)
+
+func _resident_reference(parent: Control) -> Button:
+	var button := _button(parent,"",Callable())
+	button.pressed.connect(func(): resident_reference_opened.emit(button.get_meta("resident")))
+	button.custom_minimum_size = Vector2(125,56)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width",50)
+	button.add_theme_font_size_override("font_size",15)
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	button.hide()
+	return button
+
+func show_resident_references(parent: Container, residents: Array, captions: Array[String] = []) -> void:
+	while parent.get_child_count() < residents.size():
+		_resident_reference(parent)
+	for index in parent.get_child_count():
+		var resident: Resident = residents[index] if index < residents.size() else null
+		show_resident_reference(parent.get_child(index),resident,captions[index] if index < captions.size() else "")
+
+func show_friends(friends: Array, captions: Array[String]) -> void:
+	friendship_status.visible = not friends.is_empty()
+	friendship_scroll.visible = friendship_status.visible
+	show_resident_references(friendship_portraits,friends,captions)
+	if friendship_scroll.visible:
+		var row_height: float = friendship_portraits.get_child(0).get_combined_minimum_size().y
+		var rows := mini(friends.size(),2)
+		friendship_scroll.custom_minimum_size.y = rows * row_height + (rows - 1) * friendship_portraits.get_theme_constant("separation")
+
+func show_resident_reference(button: Button, resident: Resident, caption := "") -> void:
+	button.visible = resident != null
+	if resident == null:
+		return
+	var text := (resident.resident_name if caption.is_empty() else caption) + "  ›"
+	if button.text != text:
+		button.text = text
+		if button.get_parent() is HFlowContainer:
+			var font := button.get_theme_font("font")
+			var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+			button.custom_minimum_size.x = clampf(width + 76,125,310)
+	button.tooltip_text = "Inspect " + resident.resident_name
+	button.accessibility_name = button.tooltip_text
+	var appearance := [resident,resident.coat_color,resident.clothes,resident.extra,resident.uniform,resident.uniform_extra,resident.expression,resident.has_blush]
+	if button.get_meta("appearance",[]) == appearance:
+		return
+	button.set_meta("resident",resident)
+	button.set_meta("appearance",appearance)
+	button.icon = null
+	for child in button.get_children():
+		button.remove_child(child)
+		child.queue_free()
+	var photo := _preview_viewport(button)
+	photo.size = Vector2i(92,86)
+	var model := Resident.new()
+	photo.add_child(model)
+	model.assemble("",resident.coat_color,"",Vector2i(resident.clothes,resident.extra),resident.is_child)
+	model.wear_uniform(resident.uniform,resident.uniform_extra)
+	model.set_expression(resident.expression)
+	if resident.has_blush:
+		model.apply_blush()
+	var height := 0.94 if resident.is_child else 1.22
+	button.icon = _preview_texture(photo,Vector3(0,height,.12),Vector3(.65,.15,3),1.02)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-18,10,0)
+	light.light_energy = .65
+	photo.add_child(light)
+
+func _workplace_picker(parent: Control, caption: String) -> WorkplacePicker:
+	return _resident_picker(parent,caption,
+		func(step: int): workplace_page_picked.emit(step),func(slot: int): workplace_resident_picked.emit(slot))
+
+func _resident_picker(parent: Control, caption: String, page: Callable, pick: Callable) -> WorkplacePicker:
+	var picker := WorkplacePicker.new()
+	parent.add_child(picker)
+	var heading := HBoxContainer.new()
+	picker.add_child(heading)
+	_label(heading,caption,15).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.previous = _button(heading,"‹",page.bind(-1))
+	picker.previous.accessibility_name = "Previous capybaras"
+	picker.next = _button(heading,"›",page.bind(1))
+	picker.next.accessibility_name = "More capybaras"
+	var group := ButtonGroup.new()
+	for slot in PAGE_SIZE:
+		var row := _button(picker,"",pick.bind(slot))
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_theme_font_size_override("font_size",15)
+		row.custom_minimum_size.y = 53
+		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.toggle_mode = true
+		row.button_group = group
+		picker.rows.append(row)
+	return picker
+
+func _show_bed_page(page: int) -> void:
+	var last := maxi(0,(bed_choices.size()-1)/PAGE_SIZE)
+	bed_page = clampi(page,0,last)
+	for index in bed_choices.size():
+		bed_choices[index].visible = index/PAGE_SIZE == bed_page
+	for arrow in bed_arrows:
+		arrow.visible = last > 0
+	bed_arrows[0].disabled = bed_page == 0
+	bed_arrows[1].disabled = bed_page == last
+
+func reveal_resident(index: int) -> void:
+	await get_tree().process_frame
+	if residents_window.visible:
+		residents_scroll.ensure_control_visible(names[index])
+
+func show_bed_page(index: int) -> void:
+	_show_bed_page(index/PAGE_SIZE)
+
+func open_creator(taken_names: Array[String]) -> void:
+	creator_taken_names = taken_names
+	creation_options = [0,0,0,0]
+	creator_name.clear()
+	creator_error.text = ""
+	for index in creation_options.size():
+		_show_creation_option(index)
+	creator.show()
+	_update_creator_preview()
+	creator_name.grab_focus()
+
+func _random_creator_name() -> void:
+	var unavailable := creator_taken_names.duplicate()
+	unavailable.append(creator_name.text.strip_edges().to_lower())
+	var available := CREATOR_NAMES.filter(func(candidate: String): return candidate.to_lower() not in unavailable)
+	var suggestion: String
+	if available.is_empty():
+		var base: String = CREATOR_NAMES.pick_random()
+		var suffix := 2
+		suggestion = "%s %d" % [base,suffix]
+		while suggestion.to_lower() in unavailable:
+			suffix += 1
+			suggestion = "%s %d" % [base,suffix]
+	else:
+		suggestion = available.pick_random()
+	creator_name.text = suggestion
+	creator_name.caret_column = suggestion.length()
+	if not confirm_creation.disabled:
+		creator_error.text = ""
+
+func _creation_choices(index: int) -> Array:
+	return [Resident.COATS.keys(),Resident.CLOTHES.slice(0,6),Resident.extra_choices(),["Adult","Child"]][index]
+
+func _cycle_creation(index: int) -> void:
+	creation_options[index] = (creation_options[index]+1)%_creation_choices(index).size()
+	_show_creation_option(index)
+	_update_creator_preview()
+
+func _show_creation_option(index: int) -> void:
+	creation_buttons[index].text = _creation_choices(index)[creation_options[index]] + "  ›"
+
+func _update_creator_preview() -> void:
+	if creator_model != null:
+		creator_view.remove_child(creator_model)
+		creator_model.queue_free()
+	creator_model = Resident.new()
+	creator_view.add_child(creator_model)
+	var coat: String = Resident.COATS.values()[creation_options[0]]
+	var outfit := Vector2i(creation_options[1],creation_options[2])
+	creator_model.assemble("Preview",coat,"",outfit,creation_options[3] == 1)
+	creator_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _submit_creation() -> void:
+	if not confirm_creation.disabled:
+		resident_created.emit(creator_name.text,creator_model.coat_color,creator_model.clothes,creator_model.extra,creator_model.is_child)
+
+func show_checklist(type: String, lines: Array[String]) -> void:
+	checklist_title.text = type
+	var formatted: Array[String] = []
+	for line in lines:
+		var color := "42805a" if line.begins_with("✓") else ("a75a43" if line.begins_with("!") else "796257")
+		formatted.append("[color=#%s]%s[/color]" % [color,line.replace("[","[lb]")])
+	var content := "\n".join(formatted)
+	if checklist_text.text != content:
+		checklist_text.text = content
+
+func show_tools(category: String, options: Array, active: String) -> void:
+	if palette_options != options:
+		palette_options = options
+		palette_page = maxi(0,options.find(active))/PALETTE_SIZE
+	_show_palette_page(palette_page)
+	for label in choices:
+		choices[label].set_pressed_no_signal(label == active)
+	var choosing := category == "Choose"
+	for label in category_buttons:
+		category_buttons[label].disabled = choosing or label not in enabled_categories
+		category_buttons[label].set_pressed_no_signal(label == category)
+	for action in ["Move","Demolish","Pan"]:
+		edit_buttons[action].disabled = choosing and action != "Demolish"
+		edit_buttons[action].set_pressed_no_signal(action == category)
+	edit_buttons["Fill"].disabled = category not in ["Floor","Walls"]
+	edit_buttons["Fill"].set_pressed_no_signal(workshop_editor.filling)
+	edit_buttons["Rotate"].disabled = category not in ["Furniture","Appliances","Outdoors","Move"] or (category == "Outdoors" and active == "Crosswalk")
+
+func _show_palette_page(page: int) -> void:
+	var last := maxi(0,(palette_options.size()-1)/PALETTE_SIZE)
+	palette_page = clampi(page,0,last)
+	var visible_options := palette_options.slice(palette_page*PALETTE_SIZE,(palette_page+1)*PALETTE_SIZE)
+	for label in choices:
+		var button: Button = choices[label]
+		button.visible = label in visible_options
+	for label in visible_options:
+		var button: Button = choices[label]
+		palette.move_child(button,-1)
+		if button.icon == null:
+			button.icon = _piece_preview(workshop_editor,label,button)
+	for arrow in palette_arrows:
+		arrow.visible = last > 0
+	palette_arrows[0].disabled = palette_page == 0
+	palette_arrows[1].disabled = palette_page == last
+
+func _choose_wardrobe_category(category: String) -> void:
+	wardrobe_category = category
+	var active: int = _equipped_wardrobe_items(wardrobe_resident)[category]
+	_show_wardrobe_page(active/PALETTE_SIZE)
+
+func _equipped_wardrobe_items(resident: Resident) -> Dictionary:
+	return {
+		"Clothes": resident.clothes,
+		"Extras": resident.extra,
+		"Expression": resident.expression,
+		"Coat": Resident.COATS.values().find(Color(resident.coat_color).to_html(false)),
+	}
+
+func _show_wardrobe_page(page: int) -> void:
+	var last := (wardrobe_cards[wardrobe_category].size()-1)/PALETTE_SIZE
+	wardrobe_page = clampi(page,0,last)
+	for category: String in wardrobe_cards:
+		var chosen := category == wardrobe_category
+		wardrobe_categories[category].set_pressed_no_signal(chosen)
+		var cards := wardrobe_cards[category]
+		for index in cards.size():
+			var button: Button = cards[index]
+			button.visible = chosen and index/PALETTE_SIZE == wardrobe_page
+			if button.visible and button.icon == null:
+				button.icon = _wardrobe_preview(category,index,button)
+	for arrow in wardrobe_arrows:
+		arrow.visible = last > 0
+	wardrobe_arrows[0].disabled = wardrobe_page == 0
+	wardrobe_arrows[1].disabled = wardrobe_page == last
+
+func show_resident(resident, mode: int) -> void:
+	var opening_wardrobe: bool = not wardrobe.visible or wardrobe_resident != resident
+	wardrobe.visible = resident != null and mode == 3
+	card.visible = resident != null and mode != 3 and not stats_dismissed
+	restore_stats.visible = resident != null and mode in [1,2] and stats_dismissed
+	zoom_panel.visible = mode < 2
+	build_entry.visible = mode == 0 and not build_panel.visible
+	hint.visible = mode == 2
+	for button in names:
+		button.set_pressed_no_signal(resident != null and button.accessibility_name == resident.resident_name)
+	if resident != null:
+		focus_name.text = resident.resident_name + ("  ·  Child" if resident.is_child else "")
+		outfit.text = resident.outfit_name
+		follow.disabled = mode == 1
+		play.disabled = mode == 2
+		if wardrobe.visible:
+			wardrobe_title.text = "Dress " + resident.resident_name
+			wardrobe_resident = resident
+			if opening_wardrobe:
+				wardrobe_error.text = ""
+				_choose_wardrobe_category("Clothes")
+			var equipped := _equipped_wardrobe_items(resident)
+			for category: String in wardrobe_cards:
+				var cards := wardrobe_cards[category]
+				for index in cards.size():
+					cards[index].set_pressed_no_signal(index == equipped[category])
+	if mode == 2:
+		controls.text = "Left thumb to walk    ·    Right side to look" if OS.has_feature("mobile") else "WASD to walk    ·    Drag to look    ·    E to interact    ·    T to talk"
+
+func show_residents(open: bool) -> void:
+	if residents_window.visible == open:
+		return
+	residents_window.visible = open
+	residents_button.set_pressed_no_signal(open)
+	if open:
+		card.reparent(resident_detail,false)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		card.reparent(surface,false)
+		card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		card.offset_left = -390
+		card.offset_right = -25
+		card.offset_top = -20
+		card.offset_bottom = -20
+		card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+func show_summary(index: int, happiness: float, rate: float, issue: String) -> void:
+	happiness_bars[index].value = happiness
+	_show_trend(happiness_trends[index],rate)
+	resident_warnings[index].self_modulate.a = 0.0 if issue.is_empty() else 1.0
+	names[index].tooltip_text = names[index].accessibility_name + ("" if issue.is_empty() else "\n"+issue)
+	names[index].accessibility_description = issue
+
+func show_needs(needs: Dictionary, happiness: float, rates: Dictionary, issue: String) -> void:
+	for need: String in need_bars:
+		need_bars[need].value = happiness if need == "Happiness" else needs[need]
+		_show_trend(need_trends[need],rates[need])
+	alert_label.text = issue
+	alert_box.visible = not issue.is_empty()
+
+func _trend_indicator(parent: Control) -> Label:
+	var indicator := _label(parent,"",15)
+	indicator.custom_minimum_size.x = 32
+	indicator.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return indicator
+
+func _show_trend(indicator: Label, rate: float) -> void:
+	var speed := absf(rate)
+	var count := 0
+	if speed >= 12:
+		count = 3
+	elif speed >= 4:
+		count = 2
+	elif speed >= .1:
+		count = 1
+	var chevrons := (">" if rate > 0 else "<").repeat(count)
+	if indicator.text == chevrons:
+		return
+	indicator.text = chevrons
+	indicator.add_theme_color_override("font_color",Color("376545") if rate > 0 else Color("9a5141"))
+	var direction := "Rising" if rate > 0 else "Falling"
+	indicator.accessibility_name = "" if count == 0 else direction + (" quickly" if count == 3 else "")
+
+func _meter(parent: Control, tint: String) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(58,11)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background",_style(Color("ead8c0"),Color("ead8c0"),5,0,0))
+	bar.add_theme_stylebox_override("fill",_style(Color(tint),Color(tint),5,0,0))
+	parent.add_child(bar)
+	return bar
+
+func _icon_texture(index: int) -> Texture2D:
+	var texture := AtlasTexture.new()
+	texture.atlas = RESIDENT_ICONS
+	texture.region = Rect2(index*64,0,64,64)
+	texture.filter_clip = true
+	return texture
+
+func _icon(parent: Control, index: int, icon_size: int) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.texture = _icon_texture(index)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(icon_size,icon_size)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(icon)
+	return icon
+
+func _icon_button(parent: Control, index: int, caption: String, callback: Callable) -> Button:
+	var button := _button(parent,"",callback)
+	button.icon = _icon_texture(index)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width",32)
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		var appearance := button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+		appearance.content_margin_left = 5
+		appearance.content_margin_right = 5
+		button.add_theme_stylebox_override(state,appearance)
+	button.tooltip_text = caption
+	button.accessibility_name = caption
+	return button
+
+func show_interaction(label: String) -> void:
+	action.visible = not label.is_empty()
+	if action.visible:
+		action.text = label
+
+func show_stick(active: bool, at: Vector2, offset: Vector2) -> void:
+	pad.visible = active
+	pad_at = at
+	pad_offset = offset
+	pad.queue_redraw()
+
+func over_panel(at: Vector2) -> bool:
+	for panel in panels:
+		if panel.visible and panel.get_global_rect().has_point(at):
+			return true
+	return _workplace_marker_at(at) != null
+
+func button_at(at: Vector2) -> Button:
+	var in_chat := chat_panel.visible and chat_panel.get_global_rect().has_point(at)
+	for button in buttons:
+		if button.is_visible_in_tree() and not button.disabled and button.get_global_rect().has_point(at):
+			if in_chat and not chat_panel.is_ancestor_of(button):
+				continue
+			if button.get_parent() == roster_row and not residents_scroll.get_global_rect().has_point(at):
+				continue
+			if button.get_parent() == friendship_portraits and not friendship_scroll.get_global_rect().has_point(at):
+				continue
+			return button
+	for panel in panels:
+		if panel.visible and panel.get_global_rect().has_point(at):
+			return null
+	return _workplace_marker_at(at)
+
+func _workplace_marker_at(at: Vector2) -> Button:
+	for marker: Button in workplace_markers.get_children():
+		if marker.visible and marker.get_global_rect().has_point(at):
+			return marker
+	return null
+
+func add_workplace_marker(caption: String, callback: Callable) -> Button:
+	var marker := Button.new()
+	marker.text = caption + " · Unavailable"
+	marker.custom_minimum_size.y = 44
+	marker.add_theme_font_size_override("font_size",15)
+	marker.pressed.connect(callback)
+	marker.hide()
+	workplace_markers.add_child(marker)
+	marker.reset_size()
+	return marker
+
+func add_social_caption(speech: bool, change := 0) -> PanelContainer:
+	var caption := PanelContainer.new()
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fill := Color("fffaf0")
+	var stroke := BORDER
+	var ink := INK
+	if change > 0:
+		fill = Color("eef6dd")
+		stroke = Color("abbd83")
+		ink = Color("41613a")
+	elif change < 0:
+		fill = Color("ffebe3")
+		stroke = Color("df9a89")
+		ink = Color("983e37")
+	var style := _style(fill,stroke,13,12,7)
+	style.shadow_size = 3
+	style.shadow_offset = Vector2(0,2)
+	style.shadow_color = Color(0.26,0.18,0.13,0.23)
+	caption.add_theme_stylebox_override("panel",style)
+	social_captions.add_child(caption)
+	var label := _label(caption,"",17 if speech else 20)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color",ink)
+	if speech:
+		label.custom_minimum_size.x = 174.0
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		caption.size.x = 198.0
+		caption.minimum_size_changed.connect(caption.reset_size,CONNECT_DEFERRED)
+		var tail := Polygon2D.new()
+		tail.color = fill
+		tail.polygon = PackedVector2Array([Vector2(-7,-2),Vector2(7,-2),Vector2(0,7)])
+		caption.add_child(tail)
+		var position_tail := func(): tail.position = Vector2(caption.size.x*.5,caption.size.y-1)
+		caption.resized.connect(position_tail)
+		position_tail.call()
+	else:
+		label.text = "Friendship ++" if change > 0 else "Friendship −"
+		caption.reset_size()
+	return caption
+
+func _draw_pad() -> void:
+	pad.draw_circle(pad_at, 53, Color(0.99, 0.94, 0.82, 0.52), true, -1, true)
+	pad.draw_arc(pad_at, 53, 0, TAU, 48, Color(0.42, 0.29, 0.25, 0.62), 2, true)
+	pad.draw_circle(pad_at + pad_offset * 36.0, 20, Color(0.59, 0.41, 0.36, 0.84), true, -1, true)
+
+func _panel(parent: Control, preset: int, bounds: Rect2) -> PanelContainer:
+	var panel := PanelContainer.new()
+	parent.add_child(panel)
+	panel.set_anchors_and_offsets_preset(preset)
+	panel.offset_left = bounds.position.x
+	panel.offset_top = bounds.position.y
+	panel.offset_right = bounds.end.x
+	panel.offset_bottom = bounds.end.y
+	panels.append(panel)
+	return panel
+
+func _button(parent: Control, caption: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(45, 44)
+	if callback.is_valid():
+		button.pressed.connect(callback)
+	buttons.append(button)
+	parent.add_child(button)
+	return button
+
+func _label(parent: Control, caption: String, size: int) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_font_size_override("font_size", size)
+	parent.add_child(label)
+	return label
+
+static func _theme() -> Theme:
+	var theme := Theme.new()
+	theme.default_font_size = 17
+	theme.set_constant("separation", "HBoxContainer", 7)
+	theme.set_color("font_color", "Label", INK)
+	theme.set_color("font_color", "LineEdit", INK)
+	theme.set_color("font_placeholder_color", "LineEdit", Color("8b716b"))
+	theme.set_color("caret_color", "LineEdit", INK)
+	theme.set_stylebox("normal", "LineEdit", _style(Color("fff9ed"), BORDER, 10, 12, 7))
+	theme.set_color("font_color", "Button", INK)
+	theme.set_color("font_pressed_color", "Button", INK)
+	theme.set_color("font_hover_color", "Button", INK)
+	theme.set_color("font_hover_pressed_color", "Button", INK)
+	theme.set_color("font_focus_color", "Button", INK)
+	theme.set_color("font_disabled_color", "Button", Color("8b716b"))
+	var panel := _style(PAPER, BORDER, 19, 13, 10)
+	panel.shadow_color = Color(0.40, 0.26, 0.22, 0.15)
+	panel.shadow_size = 4
+	panel.shadow_offset = Vector2(0, 3)
+	theme.set_stylebox("panel", "PanelContainer", panel)
+	theme.set_stylebox("normal", "Button", _style(Color("f5dfc2"), Color("e9c2a5"), 12, 12, 5))
+	theme.set_stylebox("hover", "Button", _style(Color("f9e8cf"), Color("dba98c"), 12, 12, 5))
+	theme.set_stylebox("pressed", "Button", _style(Color("f2c3a9"), Color("d99a82"), 12, 12, 5))
+	theme.set_stylebox("hover_pressed", "Button", theme.get_stylebox("pressed", "Button"))
+	theme.set_stylebox("disabled", "Button", _style(Color("f5e9d4"), Color("eed5b8"), 12, 12, 5))
+	var focus := _style(Color.TRANSPARENT, Color("a96959"), 12, 0, 0)
+	theme.set_stylebox("focus", "Button", focus)
+	theme.set_stylebox("focus", "LineEdit", focus)
+	return theme
+
+static func _style(fill: Color, stroke: Color, radius: int, horizontal: int, vertical: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = stroke
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(radius)
+	style.content_margin_left = horizontal
+	style.content_margin_right = horizontal
+	style.content_margin_top = vertical
+	style.content_margin_bottom = vertical
+	return style

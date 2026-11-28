@@ -1,0 +1,92 @@
+# Willow Lane verification
+
+Tested 28 November 2026 on Linux Mint 22.3 x86-64 with Godot 4.7.2 stable (ed1daf0bf), AMD Radeon 760M Graphics, Mesa 25.2.8 and Vulkan 1.4.318. The release ran at a 1120 × 700 window size with the Mobile renderer. The source project also launched with Compatibility/OpenGL.
+
+| Brief item | Result | Observed result or remaining work |
+| --- | --- | --- |
+| A1 · Launch | Pass | The main entry opens the start screen. New Town loads the furnished starter cottage, three adults, and a public bench with room to build. Resume opens both older saves and the new starter save. The Linux x86-64 export launched with an isolated user-data directory and the Mobile renderer. |
+| A2 · Build | Pass | The reference run drew, finished and furnished a home from grass, placed a door and window, connected it to the sidewalk, rejected overlapping furniture and undid a placement. The separate plot regression placed and edited a home template. |
+| A3 · Validate and route | Pass | Removing the path interrupted an active home route, preserved the bed assignment and produced feedback on the resident card. Maple subsequently walked to the bed through a relocated door and new path. |
+| A4 · Resident and care | Pass | Maple was created with a chosen coat and outfit, moved into the new home, queued Eat and Sleep overhead, used the fridge in third person and continued to sleep after leaving direct control. Native touch and text entry remain in A8. |
+| A5 · Friends | Pass | Maple and Clover completed Chat, showed matching hearts on their cards and shared the bench on their own after 1.8 simulated seconds. The separate friendship test covers all four replies and seat release. |
+| A6 · Demand and shop | Pass | Maple and Clover chose to visit the staffed shop and wore blush outside in the same save as the house and friendship. The separate makeup test also interrupted a seated customer's visit by breaking access and verified that visits resumed after repair. |
+| A7 · Persistence | Pass | The hand-built home, shop, furnishings, bed assignment, appearance, friendship, artist and blush survived a reload. Placing two plants left Plant available in the catalogue. |
+| A8 · iPad and load | Unverified | Linux synthetic touch checks passed. The rendered Linux load fixture showed 12 moving residents at once in overhead and third-person views. Native export, touch checks and the 30 fps device target remain unverified. |
+
+## Desktop and input reproduction
+
+```sh
+godot --headless --path . --quit-after 20
+godot --headless --path . --script tests/smoke.gd
+godot --headless --path . --export-release Linux builds/CapybaraCity.x86_64
+./builds/CapybaraCity.x86_64
+godot --path . --rendering-method gl_compatibility --quit-after 16
+```
+
+In the windowed release, select **Clover**, click **Play as**, press **E** to sit, drag to rotate the camera, press **E** to stand, walk with **W**, and return to overhead with **Esc**. Scroll the wheel to zoom and drag the scene to pan. This sequence was run with desktop mouse and keyboard events sent through X11 and checked in the rendered window.
+
+The smoke script uses the main scene and passed 32 checks with the local STL head and 29 with the standalone sculpt. It covers mouse selection and wheel zoom, a simulated two-finger gesture, touch buttons, Follow and Play as, the bench action, simultaneous thumb-stick movement and right-side look, and canceled touches. Wardrobe coverage includes changing and removing independent clothing and extras, switching expressions, turning the preview, returning to the prior view, and loading a saved look for the right resident. The character checks also exercise the head and limb mounts, garment shell continuity, both muzzle expressions, and saving the removable orange independently per resident. Those checks exercise Godot's input path with synthetic events.
+
+The neutral clothing reference imported into Blender with working head, shoulder and hip pivots and both muzzle shape keys. The Linux executable opened the converted head from its adjacent `stl-fit` folder on the Mobile renderer.
+
+## Remaining iPad checks
+
+After installing the Xcode build using the steps in the README, check landscape layout, one-finger pan, pinch, resident selection and buttons, camera switching, simultaneous left-thumb walking and right-side look, cancellation when interrupted, and the nearby bench action. Verify wall drawing, previews and cancellation, camera gestures during a build tool, placement and navigation feedback, and text entry in the resident creator. Run a furnished scene with about 12 visible moving residents and record frame rate in overhead and close-up views during travel and after edits, with a 30 fps minimum target. Record device model, OS, renderer, and any layout or input issues.
+
+The plot regression runs with `godot --headless --path . --script tests/plots.gd`. It exercises the home template, bed footprint, move, grouped wall placement, undo, independent plots and reload. The workshop was rendered with the Linux Mobile renderer.
+
+The Home route regression runs with `godot --headless --fixed-fps 60 --script tests/home.gd`. It checks assignment, saved occupancy, doorway traversal, fridge and bed use, café fallback and home-route recovery after undoing a broken path, the camera control, and rejection of an unattached window.
+
+The household regression also checks full capacity with one bed, two residents eating and sleeping in the same house with separate beds, preservation through moving and undoing demolition, and restoration of both reservations on reload.
+
+The needs regression runs with `godot --headless --fixed-fps 60 --script tests/needs.gd`. It checks food consumption, café fallback, refill dispatch and queue order, both grocery destinations, workplace stock, fridge moves, save reload, happiness, chats, play and washing.
+
+The same test closes and reopens the town on both legs of a grocery trip, checks that the resident still has their groceries on the return leg, and verifies that delivery updates the stock and queue together. It also covers a pending chat and saves created before resident needs and queues were stored.
+
+The grocery test runs with `godot --headless --fixed-fps 60 --script tests/grocery.gd -- 0` and again with `-- 1` for the opposite plot. Both test a shop and home on interchangeable plots, shelf and chilled purchases, the trolley route, checkout removal and undo, and stock and purchase reload.
+
+## Structure types and staffed facilities
+
+Run `godot --headless --fixed-fps 60 --path . --script tests/facilities.gd` to verify the type picker and filtered catalogue, template requirements, unreachable fixture feedback, visit cancellation and recovery after a path edit, staffed grocery checkout, need recovery at each venue, class enrollment, police response, and assignment, layout and uniform persistence. The type picker, grocery checklist and management panel were also inspected in a 1120 × 700 Linux window with the Mobile and Compatibility renderers.
+
+Run `godot --headless --fixed-fps 60 --path . --script tests/stands.gd` to verify that a customer can visit at night, calls the worker at the stand, waits for their arrival, and leaves the worker free to resume a queued errand after service.
+
+## Friendships
+
+Run `godot --headless --fixed-fps 60 --path . --script tests/friendships.gd`. The test opens the main scene, uses synthetic touch to talk, checks both resident cards before and after reload, and checks that an interrupted chat leaves hearts unchanged. Pip and Clover shared a bench on their own about 1.7 seconds after it was placed in the fixture. The test also checks that they remain seated, that taking control and standing releases both seats, that a pending conversation resumes with the same tone, and that removing an occupied bench releases both friends.
+
+The free-time scenario starts with healthy residents and lets the simulation choose both conversations. It checks that the opener and reply appear in compact speech bubbles and that the green **Friendship ++** and red **Friendship −** correspond to a heart gained or lost. Both outcomes were inspected at 1120 × 700 on the Linux Mobile renderer.
+
+The conversation panel and the two seated residents were inspected in the 1120 × 700 Linux window using Compatibility/OpenGL. The updated standalone Linux export launched using the Mobile renderer. Native iPad input remains unverified.
+
+## Makeup shop
+
+Run `godot --headless --fixed-fps 60 --path . --script tests/makeup.gd`. The main-scene test checks move-in demand, missing and misplaced mirrors, touch staffing controls, an occupied chair and waiting customers, and an interruption while a customer is seated. After the path is restored, Clover, Bean, and the player-created Peaches take turns and walk out to separate sidewalk spots with visible blush. Reload preserves each customer's blush and the shop's artist. The blush was also inspected in the 1120 × 700 Linux window on both head models. Native iPad input remains unverified.
+
+## Fresh-town reference playthrough
+
+Run `godot --headless --fixed-fps 60 --path . --script tests/prototype.gd`. To render the same scenario in a Linux desktop window, omit `--headless`. The script loads the town scene directly with empty test saves and cleans them up afterward. The start-screen regression covers the normal launch path. It builds the home with the normal plot tools, drives the creator, resident actions, conversation and shop staffing with synthetic taps, and steers Maple through the third-person movement path. The home, friendship and shop all coexist in one test town. The same town also reopened in a separate Godot process using an isolated profile and the default save paths.
+
+Run `godot --path . --disable-vsync --script tests/prototype_load.gd` for the rendered load fixture. It uses a furnished home and 12 moving residents, with a furniture edit during each five-second timed camera sample. Use the Mobile renderer on the target device.
+
+| Linux Mobile, 1120 × 700 | Visible and moving | 95th percentile frame | Slowest sampled frame | Edit time |
+| --- | --- | --- | --- | --- |
+| Overhead | 12 of 12 | 3.9 ms | 25.7 ms | 24.0 ms |
+| Third person | 12 of 12 | 6.8 ms | 27.0 ms | 23.6 ms |
+
+All existing desktop regression scripts passed, including both grocery plot locations. The 12-resident fixture is separate from the normal starting town.
+
+## Remaining prototype gaps
+
+- **Native iPad verification.** Build, sign and install from macOS/Xcode. Test landscape layout, text entry, touch selection, pinch and pan, one-finger wall drawing, interrupted gestures, simultaneous walking and looking, and nearby interactions. Record the device and frame timings with the load fixture, including a build edit.
+- **Autosave recovery.** The versioned start-screen index switches towns after all three new files are ready. Normal gameplay still autosaves layout, wardrobe and simulation independently. Coordinated recovery from interrupted writes during gameplay remains unverified.
+- **Navigation after trapping edits.** Automatic recovery after building a resident into a blocked tile still needs a targeted check.
+- **Resident controls.** Coats, clothes and expressions can be changed after creation. Existing residents still need name editing. The visible action queue needs per-action cancellation on the card, and overhead actions need broader support for sending a resident to a chosen object.
+
+## New Town and Resume
+
+Run `godot --headless --fixed-fps 60 --path . --script tests/start.gd` or omit `--headless` for the rendered Linux run with synthetic touch. The test resumes a legacy save, checks that canceling replacement leaves all three files byte-for-byte intact, and confirms two successive New Town replacements while retaining the previous files. An incomplete staged town cannot become active. It also checks that New Town starts with three adults, two reachable assigned beds, a usable public bench and open building land, and that those details survive Resume.
+
+## Wall cutaways
+
+Run `godot --headless --fixed-fps 60 --path . --script tests/cutaways.gd`. The test checks which walls lower in Build, verifies that an orbit switches the lowered side, and confirms that furniture and the remaining wall strip both remain selectable. Replacing a lowered wall with a window and undoing the change also pass. A physics ray still hits the wall above the reduced trim, and changing only the camera leaves the save untouched. Follow lowers the occupied room’s foreground and clears a standalone wall on the sightline, then restores height when the resident moves clear or leaves Follow. The Build, orbit and Follow views were inspected in the rendered Linux Mobile window.
