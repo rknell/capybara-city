@@ -81,7 +81,7 @@ jobs:
           $install = "$env:LOCALAPPDATA/rknell.CapybaraCity"
           $log = "$env:RUNNER_TEMP/CapybaraCity-smoke.log"
           $launchArgs = '--headless --quit-after 10 --log-file "{0}"' -f $log
-          $launch = Start-Process "$install/CapybaraCity.exe" -ArgumentList $launchArgs -Wait -PassThru
+          $launch = Start-Process "$install/Capybara City.exe" -ArgumentList $launchArgs -Wait -PassThru
           if ($launch.ExitCode -ne 0 -or !(Test-Path $log)) { throw 'The installed game failed to start' }
           $gameLog = Get-Content $log -Raw
           if ($gameLog -notmatch 'Godot Engine' -or $gameLog -match 'ERROR:') { throw $gameLog }

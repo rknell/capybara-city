@@ -157,8 +157,8 @@ godot --headless --path . --export-release "Windows Desktop" builds/CapybaraCity
 To publish an official Windows update, push a higher version tag from the commit you want to ship. The [release workflow](.github/workflows/windows-release.yml) builds and tests the installer on Windows and publishes it and its update package to GitHub Releases.
 
 ```sh
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 For Linux, install the matching release export templates in **Editor → Manage Export Templates**, then run the checked-in Linux preset.
