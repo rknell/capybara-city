@@ -4,7 +4,7 @@ Willow Lane is the first playable neighborhood, built in Godot 4.7.2 stable with
 
 ## Play
 
-On Windows 10 or 11 (64-bit), install [CapybaraCity-Setup.exe](https://github.com/rknell/capybara-city/releases/latest/download/CapybaraCity-Setup.exe) once. Open **Capybara City** from the Start menu or desktop to play. The game checks GitHub for updates in the background while you play and installs a downloaded update the next time you open it. You can play offline. Town saves are stored in `%APPDATA%\Godot\app_userdata\Capybara City` and are preserved during updates.
+On Windows 10 or 11 (64-bit), install [CapybaraCity-Setup.exe](https://github.com/rknell/capybara-city/releases/latest/download/CapybaraCity-Setup.exe) once. Open **Capybara City** from the Start menu or desktop to play. The game downloads updates in the background. When an update is ready, choose **Restart now** to save your town and reopen the updated game, or **Keep playing** to install it the next time you open the game. You can play offline. Town saves are stored in `%APPDATA%\Godot\app_userdata\Capybara City` and are preserved during updates.
 
 On Linux x86-64, run the local export from this directory.
 
@@ -157,8 +157,8 @@ godot --headless --path . --export-release "Windows Desktop" builds/CapybaraCity
 To publish an official Windows update, push a higher version tag from the commit you want to ship. The [release workflow](.github/workflows/windows-release.yml) builds and tests the installer on Windows and publishes it and its update package to GitHub Releases.
 
 ```sh
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.1.3
+git push origin v0.1.3
 ```
 
 For Linux, install the matching release export templates in **Editor → Manage Export Templates**, then run the checked-in Linux preset.

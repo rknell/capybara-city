@@ -5,6 +5,7 @@ const TOWN_SCENE = preload("res://scenes/town.tscn")
 const Save = preload("res://scripts/town_save.gd")
 const HUD = preload("res://scripts/town_hud.gd")
 const Art = preload("res://scripts/toy_art.gd")
+const RESTART_FOR_UPDATE := 42 # Exit code read by the Windows launcher.
 
 var save_root := "user://"
 var town: Town
@@ -65,6 +66,35 @@ func _ready() -> void:
 	replace_button = _button(confirmation,"Replace with New Town",_confirm_new)
 	status = _label(content,"",16)
 	_refresh()
+	_watch_for_update()
+
+func _watch_for_update() -> void:
+	var ready_file := OS.get_environment("CAPYBARA_UPDATE_READY_FILE")
+	if ready_file.is_empty():
+		return
+	while not FileAccess.file_exists(ready_file):
+		await get_tree().create_timer(1.0).timeout
+	var dialog := ConfirmationDialog.new()
+	dialog.name = "UpdatePrompt"
+	dialog.title = "Update ready"
+	dialog.dialog_text = "A Capybara City update is ready to install. Restart now?"
+	dialog.ok_button_text = "Restart now"
+	dialog.cancel_button_text = "Keep playing"
+	dialog.dialog_hide_on_ok = false
+	dialog.theme = HUD._theme()
+	dialog.add_theme_stylebox_override("panel",HUD._style(Color("fff3dc"),Color("d3bd94"),16,16,12))
+	dialog.confirmed.connect(_restart_for_update.bind(dialog))
+	add_child(dialog)
+	dialog.popup_centered()
+	dialog.get_cancel_button().grab_focus()
+
+func _restart_for_update(dialog: ConfirmationDialog) -> void:
+	if town != null and not town.home.save_state():
+		dialog.dialog_text = "Your town could not be saved. You can keep playing."
+		dialog.get_ok_button().hide()
+		dialog.get_cancel_button().grab_focus()
+		return
+	get_tree().quit(RESTART_FOR_UPDATE)
 
 func _label(parent: Control, caption: String, size: int) -> Label:
 	var label := Label.new()

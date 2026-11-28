@@ -145,7 +145,35 @@ func run() -> void:
 		await touch(screen.new_button)
 	check(screen.town != null and not screen.confirmation.visible,"first New Town opens directly with no save to replace")
 	screen.free()
+	await check_update_prompt()
 	finish()
+
+func check_update_prompt() -> void:
+	var marker := profile.path_join("update-ready")
+	OS.set_environment("CAPYBARA_UPDATE_READY_FILE",marker)
+	var screen := open_menu(profile)
+	OS.unset_environment("CAPYBARA_UPDATE_READY_FILE")
+	screen._resume()
+	check(screen.get_node_or_null("UpdatePrompt") == null,"update prompt waits for the download")
+	var file := FileAccess.open(marker,FileAccess.WRITE)
+	if file == null or screen.town == null:
+		check(false,"update prompt fixture could not start")
+		screen.free()
+		return
+	file.close()
+	await create_timer(1.1).timeout
+	var prompt := screen.get_node_or_null("UpdatePrompt") as ConfirmationDialog
+	check(prompt != null and prompt.visible,"the update prompt opens during play when the download is ready")
+	if prompt != null:
+		prompt.get_cancel_button().pressed.emit()
+		await create_timer(1.1).timeout
+		check(not prompt.visible and is_instance_valid(screen.town),"Keep playing dismisses the prompt for this session")
+		prompt.popup_centered()
+		screen.town.home.save_error = true
+		prompt.confirmed.emit()
+		check(prompt.visible and not prompt.get_ok_button().visible and prompt.dialog_text.contains("could not be saved"),
+			"restart is blocked if the town cannot be saved")
+	screen.free()
 
 func remove_fixture(folder: String) -> void:
 	for child: String in DirAccess.get_directories_at(folder):
