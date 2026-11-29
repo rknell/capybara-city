@@ -65,7 +65,8 @@ func run() -> void:
 	town.editor.demolish(broken)
 	check(not town.home.graph.rooms[0].problem.is_empty(),"broken path prevents home access")
 	town._open_residents()
-	check(town.hud.alert_box.visible and town.hud.alert_label.text.begins_with("Can’t reach their bed."),"resident detail explains the blocked bed in an alert")
+	check(town.hud.alert_box.visible and "Connect the door to a road or sidewalk" in town.hud.alert_label.text
+		and "Can’t reach their bed" not in town.hud.alert_label.text,"resident detail shows the path fix")
 	check(town.hud.resident_warnings[index].self_modulate.a == 1.0,"resident list flags the blocked bed")
 	town.editor.undo()
 	routine.cancel("Sleep")
@@ -93,9 +94,27 @@ func run() -> void:
 		await physics_frame
 	town.set_view(Town.View.PLAY)
 	var table := Vector4i(0,2,1,1)
+	var chair := Vector4i(0,2,2,1)
+	var plant := Vector4i(0,3,1,1)
 	var layout: Dictionary = town.editor.pieces.duplicate()
 	layout[table] = ["Table",0]
+	layout[plant] = ["Plant",0]
+	layout[chair] = ["Plant",0]
 	town.editor.apply(layout)
+	check(town.home.graph.unreachable_fixtures.has(table),"a table completely surrounded by obstacles is unreachable")
+	layout[chair] = ["Chair",0]
+	town.editor.apply(layout)
+	var table_slot: Dictionary = town.home.graph.rooms[0].slots.get("Table",{})
+	check(table_slot.get("chair") == chair and not town.home.graph.unreachable_fixtures.has(table),
+		"a reachable chair provides access to a table with no open sides")
+	owner.position = town.editor.center(table_slot.get("at",Vector2i(2,3)))
+	var toward_chair := town.editor.center(Vector2i(2,2))-owner.position
+	owner.visual.rotation.y = atan2(toward_chair.x,toward_chair.z)
+	check(town.interaction_label() == "Sit at table","the table can be used from its chair's approach")
+	town.interact()
+	check(owner.sitting and town.editor.cell_at(owner.position) == Vector2i(2,2)
+		and owner.visual.basis.z.is_equal_approx(Vector3.FORWARD),"the resident sits in the chair and faces the table")
+	town.interact()
 	var fridge: Dictionary = town.home.graph.rooms[0].slots["Fridge"]
 	owner.position = town.editor.center(fridge.at)
 	var portions: int = town.home.food_stock(fridge.id)
@@ -110,29 +129,43 @@ func run() -> void:
 		await physics_frame
 		if owner.sitting:
 			break
-	check(owner.sitting and routine.meal_seat.get("key") == table and town.interaction_label() == "Stop eating",
-		"the resident sits at the table instead of the bed and can stop eating")
+	check(owner.sitting and routine.meal_seat.get("key") == table and town.interaction_label() == "Stop eating"
+		and town.editor.cell_at(owner.position) == Vector2i(2,2),
+		"the resident uses the table's chair for a meal and can stop eating")
 	for frame in 175:
 		await physics_frame
 	check(not owner.sitting and routine.food == null and town.home.food_stock(fridge.id) == portions-1,
 		"finishing at the table clears the seat and consumes one portion")
-	town.editor.demolish(table)
+	layout = town.editor.pieces.duplicate()
+	for key in [table,chair,plant]:
+		layout.erase(key)
+	town.editor.apply(layout)
 	var standing := owner.position
 	routine.request("Wash")
 	check(routine.message == "Walking home · take a bath" and routine.slot.key == tub.key,
 		"the Wash action routes to the home bathtub")
+	var tub_model: Node3D = town.editor.nodes[tub.key]
+	check(not tub_model.has_node("BathSteam"),"steam waits until the resident enters the bath")
 	routine.cancel("Wash")
 	owner.position = town.editor.center(tub.at)
 	routine.needs.Hygiene = 40
 	check(town.interaction_label() == "Take a bath","third-person action recognizes the bathtub")
 	town.interact()
 	check(routine.message == "Soaking in the bathtub" and town.interaction_label() == "Stop bathing","resident can enter and leave the bath")
+	var steam := tub_model.get_node_or_null("BathSteam") as CPUParticles3D
+	check(steam != null and steam.emitting,"steam rises from the occupied bathtub")
 	for frame in 167:
 		await physics_frame
 	check(routine.needs.Hygiene > 99 and owner.visual.position.is_zero_approx(),"bathing restores hygiene and resets the resident pose")
+	check(steam != null and not steam.emitting,"the bathtub stops producing steam when bathing finishes")
 	routine.needs.Hygiene = 35.0
 	town.interact()
+	check(steam != null and steam.emitting,"the same bathtub produces steam on the next use")
+	town.interact()
+	check(steam != null and not steam.emitting,"leaving the bath early stops the steam")
+	town.interact()
 	town.editor.demolish(tub.key)
+	check(steam != null and not steam.is_inside_tree(),"removing an occupied bathtub removes its steam")
 	check("Wash" not in routine.queue and is_zero_approx(routine.timer) and owner.visual.position.is_zero_approx(),
 		"removing an occupied bathtub interrupts bathing")
 	routine.request("Wash")

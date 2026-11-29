@@ -54,17 +54,29 @@ Assigned workers and enrolled pupils can choose from three looks under **Dress �
 In **Build** and **Follow**, foreground walls lower to reveal the room. Rotate the camera to change which side is open. You can still pick the low wall strip to edit it. Wall collision stays at full height.
 
 
-Choose **Build** in Town view and pick the structure type. Start placing pieces right away. The first piece or the start of the first stroke sets the structure's location. To place a ready-made building, choose **Use template** and tap the back-left floor tile on clear ground. Click an existing structure from the picker to reopen its tools, or click it in Town and choose **Edit structure**. Use **Structure type** to start another build. Use **Pan** to move the camera while building. On desktop, middle-drag to rotate the camera. On touch, drag with two fingers or pinch to zoom.
+Choose **Build** in Town view to open the outdoor tools and the structure picker. Place roads, paths and landscaping straight away, or scroll the list and choose a building type to open its tools. Close the picker with **×** and reopen it with **Structure type**. The first piece or the start of the first stroke sets the structure's location. To place a ready-made building, choose **Use template** and tap the back-left floor tile on clear ground. Click or tap an existing structure in Town or from outdoor mode to open its editing tools and stats. Close the stats window to keep editing, or choose **Manage** to reopen it. Use **Pan** to move the camera while building. On desktop, middle-drag to rotate the camera. On touch, drag with two fingers or pinch to zoom.
 
-Choose **Outdoor space → Outdoors → Road**, then drag to draw a straight stretch. The first movement sets its direction. Use **Rotate** or right-click to switch between north–south and east–west. Begin a second stretch at the end of the first to make a curved bend. The carriageway is three tiles wide with dashed centre markings and sidewalks on both sides. Choose **Crosswalk** and tap a straight stretch in either direction to let capybaras cross there. Drag with a flooring finish or **Path** selected to paint a rectangle. With **Walls** selected, drag straight for a wall or diagonally between opposite corner tiles to enclose a room. Select **Door** or **Window** and click an existing wall section to insert it.
+While editing a structure, fixture controls and build edits are limited to that structure. Open **Structure type** and choose **Outdoor space** to return to the outdoor tools.
 
-Choose **Build → Outdoor space → Outdoors** and use the catalogue arrows to browse four tree styles, four garden beds, four animated fountains, and a hedge, birdhouse, lantern, and capybara statue. Tap a clear tile to place a piece. **Appliances** and **Furniture** use the same placement tools. Right-click or use **Rotate piece** to turn a piece. Use **Move** to relocate it or **Demolish** to tap a single piece or drag a box around an area. **Undo** reverses the last edit.
+Choose **Road** under **Roads & paths**, then drag to draw a straight stretch. The first movement sets its direction. Use **Rotate** or right-click to switch between north–south and east–west. Begin a second stretch at the end of the first to make a curved bend. The carriageway is three tiles wide with dashed centre markings and sidewalks on both sides. Choose **Crosswalk** and tap a straight stretch in either direction to let capybaras cross there. Drag with **Path** selected to paint a rectangle. When editing a building, drag with a flooring finish to paint a rectangle, or with **Walls** selected to draw a wall. Drag diagonally with **Walls** selected to enclose a room. Select **Door** or **Window** and click an existing wall section to insert it.
+
+Open **Build** to browse trees, garden beds and fountains. Find birdhouses, benches, hedges, ferns and the capybara statue under **Accessories**. Choose **Lighting** for garden lanterns and small lights. You can place these lights on paths and sidewalks and capybaras can still walk through. Right-click or use **Rotate piece** to turn a piece. Use **Move** to relocate it or **Demolish** to tap a single piece or drag a box around an area. **Undo** reverses the last edit.
+
+Use **Move** to drag across a room wall. Drag an exterior wall to resize one room, or drag a shared wall to give space from one room to the other. The rooms stay enclosed, and doors and windows on the dragged wall move with it. Use **Undo** to reverse the resize in one step.
 
 Use **Flood fill** to fill an enclosed floor or repaint adjoining wall sections with the same finish. The structure type filters Furniture and Appliances. The live checklist shows which building, equipment and staffing requirements are complete, missing, or unreachable. Drafts and edits save locally and reload on launch.
 
 ## Create a capybara
 
-Build a move-in-ready home with a free bed before adding a capybara. Choose the capybara-plus icon at the top right. Type a name or choose **Random name** for an editable suggestion. The preview updates as you cycle through coats, clothes, extras, and adult or child. **Create** assigns the next available bed, saves the resident, and opens the wardrobe. Choose **Done** to return to town.
+Build a move-in-ready home with a free bed before adding a capybara. Select the free bed in Town or Build and choose **Create capybara**. Type a name or choose **Random name** for an editable suggestion. The preview updates as you cycle through coats, clothes, extras, and adult or child. **Create** saves the resident with the bed you selected and opens the wardrobe. Choose **Done** to return to town.
+
+## Build multiple stories
+
+Use the **−** and **+** buttons next to **Story** in Build to switch levels. Each upper floor tile needs flooring directly underneath it. **Floor → Shared lift** connects separate units when you place matching lifts on the same tile on consecutive stories. In **Play as**, step onto a lift and choose **Lift up** or **Lift down**. Residents use lifts automatically when following a route.
+
+Choose **Build → Apartment block** and place the template to create two furnished homes on consecutive stories with a shared lift. Connect the ground-floor door to the sidewalk. To add an office above the apartments, switch to the story above them, choose **Office → Use template**, align its footprint with the floor below, and add a shared lift above the existing lift. Use **Manage** to assign a resident to the office.
+
+To give one household several stories, edit its **Home**, switch stories, and build enclosed rooms within that same structure. Place matching **Private lifts** on consecutive stories to connect the rooms. The household can use a bed, fridge, and bathtub on different levels.
 
 ## Move into a house
 
@@ -72,9 +84,13 @@ Enclose a room with walls and cover the interior with flooring to create a house
 
 There are five styles each of bathtubs, floor lamps, decorative lights, couches, kitchen counters and fridges. Find couches and the television under **Furniture**, and counters, fridges and cooking appliances under **Appliances**. Every fridge style works with meals and refills.
 
+Exterior windows brighten enclosed rooms evenly during the day. Under **Walls**, choose the original window or a circle, square, arch, picture or diamond window, then place it on an existing wall. Tap or click a lamp or decorative light to open its controls at the bottom of the screen and set its intensity, choose a colour, or switch the room’s lights on or off. In **Play as**, approach a fixture and press **E** or tap the room lights action.
+
 Face a television toward a two-seat couch in an enclosed home and leave the two tiles in front of the couch clear. In **Play as**, approach the couch and choose **Invite a friend for movie night**. An available friend travels over, then the pair share popcorn while the film plays.
 
-Place the stand mixer, toaster, home oven or air fryer on a kitchen bench. Each bench holds one appliance, and neighboring benches join into a continuous worktop, even around corners. Approach the front of an appliance in **Play as** to cook and taste a snack. All four snacks restore half of the missing fullness, up to 85%. For a solo fridge meal in an equipped home, capybaras take turns using the available appliances to cook, then eat the finished dish. Cooking restores roughly half of the missing fullness and eating tops it up. The completed meal uses one fridge portion.
+Place the stand mixer, toaster, home oven or air fryer on a kitchen bench. Each bench has one countertop slot, and neighboring benches join into a continuous worktop, even around corners. Approach the front of an appliance in **Play as** to cook and taste a snack. All four snacks restore half of the missing fullness, up to 85%. For a solo fridge meal in an equipped home, capybaras take turns using the available appliances to cook, then eat the finished dish. Cooking restores roughly half of the missing fullness and eating tops it up. The completed meal uses one fridge portion.
+
+The **Stainless double sink** and **Stone kitchen sink** each take one countertop slot. Place the **Farmhouse sink** as a freestanding unit on a clear tile.
 
 In **Play as**, walk up to a usable object and press **E** or tap the on-screen action. Residents carry fridge meals to an available table or, if none is reachable, sit on an available bed. A free bed can be used without assigning it. Beds reserved for other residents stay private. Press **E** again to wake up, cancel a meal, or stand up from a seat. Residents restore hygiene by bathing in a reachable tub in their own home, either on their own or with **Take a bath** in **Play as**. You can also sit at tables or by a pond, check your outfit in a mirror, water a plant, and work out at an exercise mat.
 
@@ -82,7 +98,7 @@ Leave the workshop, select a resident and choose **Assign bed** on their card. P
 
 ## Needs and food stock
 
-Open **Residents** with the two-capybara icon in the top right to see everyone’s happiness and any alerts. The warning icon beside **Residents** shows how many capybaras need attention. Select it to open the first affected resident’s card. Select any flagged roster row to see the issue and available actions. Use the capybara-plus icon beside it to create a resident. Low needs lead to meals, sleep, play, chats or a wash. Capybaras finish their current activity before starting the next queued task. Needs can reach zero without harm.
+Open **Residents** with the two-capybara icon in the top right to see everyone’s happiness and any alerts. The warning icon beside **Residents** shows how many capybaras need attention. Select it to open the first affected resident’s card. Select any flagged roster row to see the issue and available actions. Low needs lead to meals, sleep, play, chats or a wash. Capybaras finish their current activity before starting the next queued task. Needs can reach zero without harm.
 
 Click or tap a fridge to see its portions and choose **Refill fridge**. At home, this gives the task to a random member of the household. Click the assigned capybara’s portrait to follow them and see their current activity and ordered **To-do list**. Fridges start with four portions and hold up to six. At one portion or fewer, an eligible capybara automatically visits the nearest reachable grocer with stock. At a grocery shop they collect a trolley, pick up an available item, check out, and return the trolley before carrying the groceries back. One checkout replenishes the destination fridge to six portions. A sold-out shop can supply refills again as soon as it is restocked. Each meal uses one portion. Hungry capybaras visit an open food cart when they have no food available at home. An open grocery stand can also supply fridge refills.
 
@@ -102,25 +118,33 @@ Friends look for places to eat together and reserve seats at the same table when
 
 ## Staff a roadside stand
 
-Place a **Fast food cart** or **Grocery stand** from **Build → Outdoors**. Leave space in front for customers and behind for operators. Click the cart in Town and use **Assign staff** to pick an operator. Use **Visit as** to send a customer, or walk up in **Play as** and interact. The customer calls the operator over when they reach the cart.
+Place a **Fast food cart** or **Grocery stand** from **Build → Outdoors**. Leave space in front for customers and behind for operators. Click an unstaffed cart in Town, then click an eligible capybara to assign them as an operator. Use **Visit as** to send a customer, or walk up in **Play as** and interact. The customer calls the operator over when they reach the cart.
 
-The Town clock starts at 08:00. One game hour is one real minute while the game runs. Customers can visit a staffed venue any time of day.
+The Town clock starts at 08:00. Most services close at 18:00. The restaurant, cinema and arcade stay open until midnight. Scheduled closures leave the town’s attention markers for staffing, equipment and access problems.
+
+One daytime hour takes one real minute. The evening runs four times faster, so the six hours from 18:00 to midnight take about 90 real seconds. Residents can eat from a stocked fridge, bathe, do laundry, go out, visit friends, watch TV or use an iPad in bed. Tired residents go home and sleep until morning. At midnight, remaining guests head home and the clock advances to 08:00 in about eight real seconds.
+
+Residents stagger their evening plans. Urgent needs take priority, and energetic friends sometimes choose the cinema or arcade. Last call depends on each visitor’s walk, the activity length, staff travel and the walk home. A tired resident can finish a meal or film already underway if there’s time before midnight. After waking, residents take a few moments to eat breakfast, wash or get dressed before resuming errands.
+
+Outdoor and window light dim for the evening and switch to night lighting at midnight. Birds settle into their birdhouses before dark and take flight shortly before dawn. Residents turn on fixtures in a dark room and switch them off when the last awake resident leaves or goes to sleep. The room switch is still available for manual control.
 
 ## Run town facilities
 
-Click a home in Town to see who lives there. For a business, click it in Town or choose **Manage** in Build. The panel shows staff portraits and whether the business is ready for visitors or serving customers. Open **Manage staff** and select a worker by name to replace or remove them. Choose **Add worker** to fill a free staff slot. Each capybara needs their own assigned, reachable bed before they can take a job, operate a stand, or enroll in school.
+Click a home in Town to see who lives there. For a business, click it in Town or choose **Manage** in Build. The panel shows staff portraits and whether the business is ready for visitors or serving customers. The staff picker opens automatically at unstaffed venues. Capybaras without a job or school enrollment are marked **Unassigned**. Click an eligible capybara to assign them. At a staffed venue, open **Manage staff** and select a worker to replace or remove, or choose **Add worker** to fill a free slot. Each capybara needs their own assigned, reachable bed before they can take a job, operate a stand, or enroll in school.
 
 Workers head over when a customer reaches the service spot. At grocery stores, shoppers call the cashier when they reach the register. After serving the waiting customers, workers return to their usual activities. Venues that need staffing or repairs are marked unavailable.
 
-New restaurant templates include a **Service counter** and a **Potted fern** by the entrance. Add a reachable service counter from **Restaurant → Appliances** to reopen an older restaurant. The **Bus cart** is in **Restaurant → Furniture**. Find potted ferns and the hovering **Delivery drone** under **Outdoors**.
+New restaurant templates include a **Service counter** and a **Potted fern** by the entrance. Add any missing appliances to older restaurants from **Restaurant → Appliances**. The **Bus cart** is in **Restaurant → Furniture**. Find potted ferns and the hovering **Delivery drone** under **Outdoors**.
+
+Café and restaurant templates include an empty food fridge. Add a reachable **Fridge** from **Appliances** to an existing venue. Staff shop at the grocery store when food runs low. To send someone sooner, click the fridge and choose **Refill fridge**. Each diner uses one portion, and the venue stops accepting diners when it runs out.
 
 | Facility | Required equipment | Resident activity |
 | --- | --- | --- |
 | Grocery store | Grocery shelf, fridge, register, trolley return | Shop for food or refill a fridge. Select **Shop as** in the facility panel or interact with the register in **Play as**. |
 | Clothes shop | Clothes rack, fitting mirror | Try on clothes to restore fun. |
 | Makeup shop | Salon chair and nearby mirror | Get rosy cheeks and restore beauty and skin care. |
-| Café | Coffee counter, café table | Have a meal to restore fullness and friendship. |
-| Restaurant | Range, service counter, drinks fridge, dining table and chairs that face it | Dine to restore fullness and friendship. Assign a chef. Use **Add waiter** to have a second worker bring drinks to the table. |
+| Café | Coffee counter, café table, food fridge | Have a meal to restore fullness and friendship. |
+| Restaurant | Range, service counter, food fridge, drinks fridge, dining table with adjacent chairs and a clear aisle | Dine to restore fullness and friendship. Assign a chef. Use **Add waiter** to have a second worker bring drinks to the table. |
 | Cinema | Ticket counter, movie screen and cinema seats facing the screen | Assign an attendant to run the show. Friends look for nearby seats facing the same screen. |
 | Sushi train | Range, a closed sushi belt, and chairs that face the belt | Assign a chef. Visitors sit beside the moving plates, and friends look for neighboring seats. |
 | Bakery | Bakery oven, pastry display, takeaway counter | Assign a baker. Visitors pick up two pastries, then look for a bench or picnic table to share with a friend. |
@@ -135,7 +159,7 @@ New restaurant templates include a **Service counter** and a **Potted fern** by 
 | School | Teacher desk, student desk | Children attend class to restore fun and friendship. Enroll a child to give them a school uniform and assign their school. |
 | Police station | Dispatch desk, evidence locker | Use **Report a case** or wait for the daily report after 08:30. The officer investigates a random lost item. When they return a parcel to its owner, the two gain a shared friendship heart. |
 | Gym | Weights rack, exercise mat | Work out to restore fitness. |
-| Doctor | Waiting chair, exam table | Wait for a check-up to restore health. Assign the doctor a reachable bed at home. A sticker dispenser awards a wearable sticker after a completed check-up. |
+| Doctor | Waiting chair, exam table | Wait for a check-up to restore health. Assign the doctor a reachable bed at home. Children play with the toys while they wait if the clinic has a toy basket. With a sticker dispenser in the clinic, patients earn a sticker after each completed check-up. |
 
 Residents choose services autonomously when relevant needs are low. You can send a chosen resident from the facility panel, or use a nearby service in **Play as**. In **Play as**, use **E** at a trolley return to take or return a trolley. Use the shelf or register to open the shopping panel. After you select a product, the shopper picks it up, checks out, and returns the trolley. Each register tracks its stock, and purchases are saved per resident. **Restock shelves and fridge** replenishes products.
 
@@ -153,17 +177,19 @@ Community gardens, picnic parks, and hot springs are staff-free outdoor sites. U
 
 ## Paint a fishing pond
 
-Choose **Build → Outdoor space → Outdoors → Water**. Tap to place one tile or drag to paint a rectangle. Leave an accessible bank beside the water. In **Play as**, walk to the shore and choose **Fish from the shore**. Fishing is free and needs no staff. Friends can choose to fish on their own where there are two nearby fishing spots.
+Choose **Water** in the outdoor Build catalogue. Tap to place one tile or drag to paint a rectangle. Leave an accessible bank beside the water. In **Play as**, walk to the shore and choose **Fish from the shore**. Fishing is free and needs no staff. Friends can choose to fish on their own where there are two nearby fishing spots.
 
 ## Lay out a sushi train
 
 Choose **Build → Sushi train**. **Use template** gives you a working belt layout you can rearrange. To lay your own, pick **Sushi belt straight** and **Sushi belt corner** under **Appliances**. Rotate the pieces until their ends meet in a closed loop. Place chairs facing the belt from adjacent tiles and leave walking space beside or behind each chair. Connect the room to the town and assign a chef in **Manage**.
 
+You can also place a **Sushi delivery robot** under **Appliances**. Leave a clear aisle from its dock to the seats so it can bring sushi to diners and return to recharge.
+
 ## Open a makeup shop
 
 Choose **Build → Makeup shop**. Place the template or build a floored room with a door and a path to the sidewalk. Put a **Mirror** next to the **Salon chair** and leave room on two sides of the chair for the customer and artist.
 
-Open **Manage** and use **Assign staff** to choose an adult makeup artist. Interested capybaras visit on their own and call the artist over when it’s their turn at the chair. They return when either **Beauty** or **Skin care** gets low, and each visit restores both needs. Use **Get makeup and skin care as** in the facility panel to send a chosen capybara. Customers wear their blush around town, in **Dress**, and after reopening the game. The town request counts down as first-time customers are served. If access breaks, repairing it resumes service automatically.
+Open **Manage** and click an eligible adult to assign them as the makeup artist. Interested capybaras visit on their own and call the artist over when it’s their turn at the chair. They return when either **Beauty** or **Skin care** gets low, and each visit restores both needs. Use **Get makeup and skin care as** in the facility panel to send a chosen capybara. Customers wear their blush around town, in **Dress**, and after reopening the game. The town request counts down as first-time customers are served. If access breaks, repairing it resumes service automatically.
 
 Choose **Paint Makeup** in the staffed shop, select a capybara, and press **Call Capybara**. Once they sit down, drag on their face with the powder, lipstick, or liner tool. Use **Eraser** on a specific area or **Delete All** to clear the face. **Save Makeup** keeps the result on that capybara, and **Cancel** discards the edits from this session.
 
@@ -172,24 +198,22 @@ Choose **Paint Makeup** in the staffed shop, select a capybara, and press **Call
 - `scenes/start.tscn` is the game entry point. It opens `scenes/town.tscn` after a start-screen choice. The street and HUD assemble at runtime.
 - `scripts/neighborhood.gd` holds the island terrain and lighting.
 - `assets/characters/doll_body.glb` contains the original upright body. The torso, arms and legs are independent pieces. Its Blender source is `art/capybara/sculpt_doll_body.py`.
-- `scripts/stl_head.gd` mounts the locally prepared capybara head and drives its expressions. `assets/characters/resident_sculpt.glb` is the original standalone character used when the local head is absent.
+- `assets/characters/capybara-head.glb` contains the original resident head and ears. Its Blender source is `art/capybara/sculpt_doll_head.py`.
 - `scripts/resident.gd` poses the head and limbs. `scripts/face_art.gd` fits expressions to the sculpt, and `scripts/wardrobe_art.gd` fits the clothes and extras. `scripts/town.gd` connects controls, camera modes, and nearby interactions.
 - `tests/start.gd` exercises New Town and Resume. `tests/smoke.gd` exercises the town with synthetic input.
 - [Design brief](DESIGN.md), [verification](VERIFICATION.md), and [milestone backlog](BACKLOG.md) capture the scope and next work.
 
 ## Character base
 
-The optional local prototype pairs the head from the supplied `inspiration/1 Color - Capibara.stl` with the upright doll body. Its sculpted nose and ears stay with the head as it turns. Happy and Surprised deform the muzzle. Shirts and coats fit the torso, sleeves follow the arms, and trouser legs follow the hips. The orange is a removable extra. To inspect the bare silhouette in game, select a resident, open **Dress**, choose **None** in both columns, and use **Turn around**.
+The resident model pairs the original capybara head and expressions with the smooth-pawed upright doll body. The same model is used in the editor and desktop exports. Shirts and coats fit the torso, sleeves follow the arms, and trouser legs follow the hips. The orange is a removable extra. To inspect the bare silhouette in game, select a resident, open **Dress**, choose **None** in both columns, and use **Turn around**.
 
-To rebuild the prototype head from the print, run the following from the repository root with Blender on your PATH.
+To rebuild the original resident head, run the following from the repository root with Blender on your PATH.
 
 ```sh
-blender -b -P art/capybara/prepare_stl_base.py
+blender -b -P art/capybara/sculpt_doll_head.py
 ```
 
 For clothing authoring, `godot --headless --path . --script art/capybara/export_doll.gd` writes a neutral, fully assembled `builds/stl-fit/capybara-doll.glb`. Import it into Blender to fit a garment around the body. The named shoulder, hip and head pivots match the in-game rig.
-
-The print converter writes `builds/stl-fit/capybara-head.glb`. The editor reads that file from the project. A local Linux export reads it from the `stl-fit` folder beside the executable. The supplied prints and converted head are kept locally. Public builds use the original standalone character. To preview it in a local build with the optional head installed, launch with `-- --original-sculpt`. The town, doll body and clothes use project-authored geometry.
 
 ## Export
 

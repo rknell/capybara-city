@@ -10,20 +10,18 @@ func _export_doll() -> void:
 	var doll := Resident.new()
 	root.add_child(doll)
 	doll.assemble("Base", "ffffff", "", Vector2i.ZERO, false)
-	if not doll.uses_stl:
-		printerr("Prepare the STL head before exporting the dressable doll.")
-		quit(1)
-		return
 	doll.body.name = "Capybara"
 	doll.clothing_mesh.free()
 	doll.accessory_mesh.free()
 	# glTF viewers do not share Godot's node visibility. Keep the neutral
-	# expression, its muzzle morphs and the five moveable dressing pivots.
+	# expression and the five moveable dressing pivots.
 	_keep_visible(doll.body)
 	var gltf := GLTFDocument.new()
 	var state := GLTFState.new()
 	var result := gltf.append_from_scene(doll.body, state)
 	var path := ProjectSettings.globalize_path("res://builds/stl-fit/capybara-doll.glb")
+	if result == OK:
+		result = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	if result == OK:
 		result = gltf.write_to_filesystem(state, path)
 	if result != OK:

@@ -18,6 +18,10 @@ static func disc(parent: Node3D, at: Vector3, size: Vector3, color: String) -> M
 
 static func draw(parent: Node3D, item: String, placed: bool, connections := []) -> void:
 	match item:
+		var table when table in Facilities.TABLE_VARIANTS:
+			draw_table(parent,table)
+		var chair when chair in Facilities.CHAIR_VARIANTS:
+			draw_chair(parent,chair)
 		var tub when tub in Facilities.BATHTUBS:
 			draw_tub(parent,Facilities.BATHTUBS.find(tub))
 		var counter when counter in Facilities.COUNTERS:
@@ -66,6 +70,82 @@ static func draw(parent: Node3D, item: String, placed: bool, connections := []) 
 		var light when light in Facilities.LAMPS + Facilities.LIGHTS:
 			draw_light(parent,light,placed)
 
+static func draw_table(parent: Node3D, item: String) -> void:
+	var top: float = Facilities.TABLETOP_HEIGHTS["Table"]
+	match item:
+		"Round oak table":
+			disc(parent,Vector3(0,.041,0),Vector3(.42,.082,.42),"9c6446")
+			disc(parent,Vector3(0,.29,0),Vector3(.13,.55,.13),"ad7651")
+			disc(parent,Vector3(0,top-.045,0),Vector3(.68,.09,.68),"d6a473")
+		"Farmhouse table":
+			for x in [-.25,.25]:
+				for z in [-.21,.21]:
+					Art.box(parent,Vector3(x,.28,z),Vector3(.085,.56,.085),"ece1c9")
+				Art.box(parent,Vector3(x,.16,0),Vector3(.07,.065,.44),"ece1c9")
+			Art.box(parent,Vector3(0,.16,0),Vector3(.48,.065,.075),"ece1c9")
+			for z in [-.213,0.0,.213]:
+				Art.box(parent,Vector3(0,top-.035,z),Vector3(.72,.07,.21),"af7958")
+		"Terrazzo table":
+			for x in [-.21,.21]:
+				Art.box(parent,Vector3(x,.28,0),Vector3(.13,.56,.39),"b97f71")
+			disc(parent,Vector3(0,top-.04,0),Vector3(.69,.08,.55),"f2e1d0")
+			var chips := [Vector2(-.20,-.07),Vector2(-.11,.14),Vector2(-.07,-.15),
+				Vector2(.06,.08),Vector2(.12,-.10),Vector2(.23,.04),Vector2(.02,-.18)]
+			for i in chips.size():
+				var chip: Vector2 = chips[i]
+				var color: String = ["cd8d7b","819e91","c5a16c"][i%3]
+				Art.box(parent,Vector3(chip.x,top,chip.y),Vector3(.057,.002,.037),color).rotation.y = i*.49
+		"Bistro table":
+			disc(parent,Vector3(0,.034,0),Vector3(.37,.068,.37),"405a53")
+			disc(parent,Vector3(0,.30,0),Vector3(.072,.53,.072),"405a53")
+			disc(parent,Vector3(0,top-.04,0),Vector3(.62,.066,.62),"bd9252")
+			disc(parent,Vector3(0,top-.014,0),Vector3(.58,.028,.58),"739d88")
+		"Glass-top table":
+			for x in [-.25,.25]:
+				for z in [-.19,.19]:
+					Art.box(parent,Vector3(x,.29,z),Vector3(.047,.58,.047),"617682")
+				Art.box(parent,Vector3(x,.547,0),Vector3(.048,.047,.44),"617682")
+			var glass := Art.box(parent,Vector3(0,top-.023,0),Vector3(.69,.046,.56),"a9d6d8")
+			var material := Art.material("a9d6d8").duplicate() as StandardMaterial3D
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			material.albedo_color.a = .58
+			material.roughness = .24
+			glass.material_override = material
+
+static func draw_chair(parent: Node3D, item: String) -> void:
+	var style := Facilities.CHAIR_VARIANTS.find(item)
+	var frame: String = ["a97249","b58757","825953","435e54","a68a65"][style]
+	var seat: String = ["d6a473","e4c389","c8849e","7da28f","e7d5af"][style]
+	for x in [-.19,.19]:
+		for z in [-.17,.17]:
+			Art.box(parent,Vector3(x,.15,z),Vector3(.052,.30,.052),frame)
+		Art.box(parent,Vector3(x,.535,-.196),Vector3(.052,.47,.052),frame)
+	if item == "Bistro chair":
+		disc(parent,Vector3(0,.325,0),Vector3(.48,.07,.46),seat)
+	else:
+		Art.box(parent,Vector3(0,.325,0),Vector3(.49,.07,.43),seat)
+	match item:
+		"Spindle chair":
+			Art.box(parent,Vector3(0,.755,-.196),Vector3(.48,.075,.075),frame)
+			for x in [-.105,0.0,.105]:
+				disc(parent,Vector3(x,.55,-.196),Vector3(.033,.36,.033),frame)
+		"Rattan chair":
+			Art.box(parent,Vector3(0,.585,-.208),Vector3(.43,.34,.055),seat)
+			for i in 6:
+				var inset := -.15+i*.06
+				Art.box(parent,Vector3(inset,.585,-.176),Vector3(.018,.32,.016),"b58757")
+				Art.box(parent,Vector3(0,.585+inset,-.166),Vector3(.40,.016,.014),"efd29f")
+		"Velvet chair":
+			Art.oval(parent,Vector3(0,.586,-.19),Vector3(.49,.43,.16),seat)
+			for x in [-.10,.10]:
+				Art.oval(parent,Vector3(x,.60,-.123),Vector3(.042,.043,.035),"a6647d")
+		"Bistro chair":
+			Art.oval(parent,Vector3(0,.679,-.196),Vector3(.48,.17,.09),seat)
+			Art.box(parent,Vector3(0,.48,-.196),Vector3(.40,.042,.045),frame)
+		"Ladderback chair":
+			for y in [.49,.62,.75]:
+				Art.box(parent,Vector3(0,y,-.196),Vector3(.43,.063,.055),frame)
+
 static func draw_laundry_appliance(parent: Node3D, dryer: bool) -> void:
 	var accent := "e6ae86" if dryer else "91bfb7"
 	Art.box(parent,Vector3(0,.04,0),Vector3(.57,.08,.50),"746675")
@@ -90,18 +170,50 @@ static func draw_wardrobe(parent: Node3D, style: int) -> void:
 	Art.box(parent,Vector3(0,.65,-.258),Vector3(.65,1.22,.07),frame)
 	for x in [-.295,.295]:
 		Art.box(parent,Vector3(x,.65,-.015),Vector3(.06,1.22,.53),frame)
-	for y in [.27,.61]:
-		Art.box(parent,Vector3(0,y,-.03),Vector3(.59,.038,.45),frame)
+	Art.box(parent,Vector3(0,.55,-.03),Vector3(.59,.038,.45),frame)
 	for y in [.075,1.28]:
 		Art.box(parent,Vector3(0,y,0),Vector3(.72,.095,.60),frame)
+	Art.box(parent,Vector3(0,1.10,.035),Vector3(.58,.025,.025),"e5c79f")
+	var hanging := laundry_shirt(parent,Vector3(-.08,1.10,.035))
+	hanging.name = "HangingClothes"
+	hanging.hide()
+	Art.box(parent,Vector3(0,.22,.244),Vector3(.57,.18,.10),door)
+	Art.oval(parent,Vector3(0,.22,.305),Vector3(.12,.032,.036),"f2ce98")
+	var drawer := Node3D.new()
+	drawer.name = "ClothesDrawer"
+	parent.add_child(drawer)
+	Art.box(drawer,Vector3(0,.34,.024),Vector3(.56,.035,.47),frame)
+	for x in [-.266,.266]:
+		Art.box(drawer,Vector3(x,.395,.015),Vector3(.025,.10,.44),panel)
+	Art.box(drawer,Vector3(0,.395,-.193),Vector3(.56,.10,.035),panel)
+	Art.box(drawer,Vector3(0,.425,.244),Vector3(.57,.19,.10),door)
+	Art.oval(drawer,Vector3(0,.425,.305),Vector3(.12,.032,.036),"f2ce98")
+	var folded := folded_clothes(drawer,Vector3(0,.36,.06))
+	folded.name = "DrawerClothes"
+	folded.hide()
 	for side in [-1,1]:
 		var hinge := Node3D.new()
 		hinge.name = "LeftDoor" if side == -1 else "RightDoor"
 		parent.add_child(hinge)
 		hinge.position = Vector3(side*.292,0,.263)
-		Art.box(hinge,Vector3(-side*.143,.70,0),Vector3(.283,1.03,.06),door)
-		Art.box(hinge,Vector3(-side*.143,.73,.035),Vector3(.215,.78,.018),panel)
-		Art.oval(hinge,Vector3(-side*.244,.66,.059),Vector3(.048,.05,.038),"f2ce98")
+		Art.box(hinge,Vector3(-side*.143,.88,0),Vector3(.283,.66,.06),door)
+		Art.box(hinge,Vector3(-side*.143,.895,.035),Vector3(.215,.51,.018),panel)
+		Art.oval(hinge,Vector3(-side*.244,.72,.059),Vector3(.048,.05,.038),"f2ce98")
+
+static func laundry_shirt(parent: Node3D, at: Vector3) -> Node3D:
+	var shirt := Node3D.new()
+	parent.add_child(shirt)
+	shirt.position = at
+	Art.box(shirt,Vector3(0,-.155,0),Vector3(.23,.20,.045),"d68fa6")
+	Art.box(shirt,Vector3(0,-.065,0),Vector3(.145,.023,.05),"efbdc9")
+	Art.box(shirt,Vector3(0,-.024,0),Vector3(.024,.065,.024),"e5c79f")
+	Art.box(shirt,Vector3(.018,.009,0),Vector3(.058,.017,.024),"e5c79f")
+	for side in [-1,1]:
+		var sleeve := Art.box(shirt,Vector3(side*.137,-.105,0),Vector3(.102,.075,.048),"d68fa6")
+		sleeve.rotation.z = -side*.42
+		var hanger := Art.box(shirt,Vector3(side*.060,-.046,0),Vector3(.132,.016,.020),"e5c79f")
+		hanger.rotation.z = -side*.34
+	return shirt
 
 static func folded_clothes(parent: Node3D, at: Vector3) -> Node3D:
 	var pile := Node3D.new()
@@ -114,16 +226,15 @@ static func folded_clothes(parent: Node3D, at: Vector3) -> Node3D:
 	return pile
 
 static func draw_sink(parent: Node3D, style: int) -> void:
-	var cabinet: String = ["79a18b","748998","966d57"][style]
-	var front: String = ["a4c4aa","a0b8c4","bb8a6a"][style]
 	var rim: String = ["fff2df","b8c3c7","8c8c84"][style]
 	var basin: String = ["cdc6b9","84999e","666e69"][style]
 	var metal: String = ["c49657","d3dcde","4d5152"][style]
-	Art.box(parent,Vector3(0,.04,0),Vector3(.64,.08,.48),"655657")
-	Art.box(parent,Vector3(0,.27,-.012),Vector3(.70,.40,.54),cabinet)
-	for x in [-.165,.165]:
-		Art.box(parent,Vector3(x,.27,.266),Vector3(.31,.35,.055),front)
-		Art.box(parent,Vector3(x*.44,.36,.305),Vector3(.055,.035,.03),metal)
+	if style == 0:
+		Art.box(parent,Vector3(0,.04,0),Vector3(.64,.08,.48),"655657")
+		Art.box(parent,Vector3(0,.27,-.012),Vector3(.70,.40,.54),"79a18b")
+		for x in [-.165,.165]:
+			Art.box(parent,Vector3(x,.27,.266),Vector3(.31,.35,.055),"a4c4aa")
+			Art.box(parent,Vector3(x*.44,.36,.305),Vector3(.055,.035,.03),metal)
 	Art.box(parent,Vector3(0,.49,0),Vector3(.66,.055,.52),basin)
 	for x in [-.336,.336]:
 		Art.box(parent,Vector3(x,.54,0),Vector3(.078,.14,.62),rim)
@@ -143,6 +254,9 @@ static func draw_sink(parent: Node3D, style: int) -> void:
 	Art.box(parent,Vector3(tap_x,.795,-.173),Vector3(.049,.043,.17),metal)
 	disc(parent,Vector3(tap_x,.778,-.095),Vector3(.047,.057,.047),metal)
 	Art.box(parent,Vector3(tap_x-.071,.65,-.24),Vector3(.09,.024,.031),metal)
+	if style != 0:
+		for part: MeshInstance3D in parent.get_children():
+			part.position.y -= .47
 
 static func draw_tv(parent: Node3D, style: int) -> void:
 	if style == 0:
@@ -260,6 +374,26 @@ static func draw_tub(parent: Node3D, style: int) -> void:
 	for x in [-.11,.11]:
 		Art.oval(parent,Vector3(x,rim+.026,-.29),Vector3(.064,.058,.066),"ba965d")
 
+static func start_bath_steam(tub: Node3D) -> CPUParticles3D:
+	var steam := tub.get_node_or_null("BathSteam") as CPUParticles3D
+	if steam == null:
+		steam = FacilityArt.puff_particles(Vector3(0,.43,.08),Vector2(.17,.19),1.6,14)
+		steam.name = "BathSteam"
+		steam.emission_sphere_radius = .15
+		steam.direction = Vector3.UP
+		steam.spread = 19.0
+		steam.initial_velocity_min = .33
+		steam.initial_velocity_max = .47
+		steam.gravity = Vector3(.04,.12,0)
+		steam.color_ramp.offsets = PackedFloat32Array([0.0,.16,.55,1.0])
+		steam.color_ramp.colors = PackedColorArray([Color("fffcf700"),Color("fffcf78f"),Color("fffcf769"),Color("fffcf700")])
+		steam.scale_amount_curve.max_value = 2.1
+		steam.scale_amount_curve.add_point(Vector2(0,.5))
+		steam.scale_amount_curve.add_point(Vector2(1,2.1))
+		tub.add_child(steam)
+	steam.emitting = true
+	return steam
+
 static func draw_counter(parent: Node3D, style: int, connections: Array) -> void:
 	var cabinet: String = ["b2855c","83b6a2","515975","94694b","6c6265"][style]
 	var front: String = ["d0a174","a4cbb5","697590","bb8251","908087"][style]
@@ -310,6 +444,42 @@ static func draw_couch(parent: Node3D, style: int) -> void:
 		if style == 3:
 			for z in [-.18,0,.18]:
 				Art.box(parent,Vector3(x,.30,z),Vector3(.147,.031,.038),"e0ad77")
+
+static func draw_window(parent: Node3D, style: String, ghost: bool) -> void:
+	var frame: String = "41e2ff" if ghost else {
+		"Circle window":"aa7650","Square window":"849b82","Arch window":"b48b64",
+		"Picture window":"ddbf96","Diamond window":"927994"
+	}[style]
+	var glass := "add4d5"
+	Art.box(parent,Vector3(0,.58,0),Vector3(.8,1.16,.09),"edbc99").transparency = .55 if ghost else 0.0
+	var at := Vector3(0,.75,0)
+	match style:
+		"Circle window":
+			disc(parent,at,Vector3(.65,.126,.65),frame).rotation.x = PI/2
+			disc(parent,at,Vector3(.53,.142,.53),glass).rotation.x = PI/2
+			Art.box(parent,at,Vector3(.035,.53,.156),frame)
+		"Square window":
+			Art.box(parent,at,Vector3(.64,.64,.13),frame)
+			Art.box(parent,at,Vector3(.52,.52,.146),glass)
+			Art.box(parent,at,Vector3(.52,.035,.16),frame)
+			Art.box(parent,at,Vector3(.035,.52,.16),frame)
+		"Arch window":
+			var spring := Vector3(0,.79,0)
+			disc(parent,spring,Vector3(.62,.124,.62),frame).rotation.x = PI/2
+			Art.box(parent,Vector3(0,.59,0),Vector3(.62,.40,.126),frame)
+			disc(parent,spring,Vector3(.50,.144,.50),glass).rotation.x = PI/2
+			Art.box(parent,Vector3(0,.62,0),Vector3(.50,.34,.146),glass)
+			Art.box(parent,spring,Vector3(.50,.03,.16),frame)
+		"Picture window":
+			Art.box(parent,at,Vector3(.75,.53,.13),frame)
+			Art.box(parent,at,Vector3(.65,.43,.146),glass)
+			for side in [-1,1]:
+				Art.box(parent,at+Vector3(side*.20,0,0),Vector3(.026,.43,.16),frame)
+			Art.box(parent,at-Vector3.UP*.27,Vector3(.77,.055,.19),frame)
+		"Diamond window":
+			Art.box(parent,at,Vector3(.47,.47,.13),frame).rotation.z = PI/4
+			Art.box(parent,at,Vector3(.38,.38,.146),glass).rotation.z = PI/4
+			Art.box(parent,at,Vector3(.52,.028,.16),frame)
 
 static func draw_light(parent: Node3D, item: String, placed: bool) -> void:
 	var bulb := Vector3(0,.35,0)
@@ -382,8 +552,10 @@ static func draw_light(parent: Node3D, item: String, placed: bool) -> void:
 				disc(parent,Vector3(0,.607,0),Vector3(.43,.054,.43),"927653")
 	if placed:
 		var glow := OmniLight3D.new()
+		glow.name = &"LampGlow"
 		glow.position = bulb + Vector3.UP*.13
 		glow.light_color = Color(warm)
-		glow.light_energy = .75
-		glow.omni_range = 2.1
+		glow.light_energy = 1.55
+		glow.omni_range = 3.0
+		glow.omni_attenuation = 1.5
 		parent.add_child(glow)

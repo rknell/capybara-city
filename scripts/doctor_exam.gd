@@ -37,7 +37,7 @@ func begin(guest: CharacterBody3D, worker: CharacterBody3D, table: Node3D, full_
 	tongue = Node3D.new()
 	tongue.name = "ExamTongue"
 	patient.head_space.add_child(tongue)
-	var mouth_y := 1.001 if patient.uses_stl else 1.023
+	var mouth_y := 1.023
 	tongue.position = patient.head_point(.001,mouth_y)
 	Art.oval(tongue,Vector3(0,0,.012),Vector3(.155,.083,.035),"553037")
 	Art.oval(tongue,Vector3(0,-.024,.087),Vector3(.133,.051,.183),"ef8096").rotation.x = .29
@@ -81,7 +81,7 @@ func pose() -> void:
 	for arm: Node3D in patient.arms:
 		arm.rotation.x = -.13 * shrugs
 	for leg: Node3D in patient.legs:
-		leg.position.y = .361 if patient.uses_stl else .31
+		leg.position.y = .361
 		leg.rotation = Vector3.ZERO
 	patient.legs[0 if side < 0 else 1].rotation.x = -.94 * kick
 	tongue.visible = say_ah > .03

@@ -1,5 +1,54 @@
 extends RefCounted
 
+static func newspaper(parent: Node3D) -> Node3D:
+	var paper := Node3D.new()
+	paper.name = "Newspaper"
+	paper.position = Vector3(0,.67,.48)
+	paper.rotation.x = .40
+	parent.add_child(paper)
+	for side: float in [-1.0,1.0]:
+		var page := Node3D.new()
+		page.position.x = side*.14
+		page.rotation.y = side*.12
+		paper.add_child(page)
+		Art.box(page,Vector3.ZERO,Vector3(.28,.36,.009),"f5eed9")
+		for face: float in [-1.0,1.0]:
+			var z := face*.006
+			Art.box(page,Vector3(0,.125,z),Vector3(.22,.044,.003),"6d6157")
+			for column: float in [-1.0,1.0]:
+				for row in 5:
+					Art.box(page,Vector3(column*.061,.071-row*.046,z),Vector3(.09-row%3*.012,.012,.003),"9c9180")
+	return paper
+
+static func coffee_cup(parent: Node3D, at: Vector3) -> Node3D:
+	var cup := Node3D.new()
+	cup.name = "CoffeeCup"
+	cup.position = at
+	parent.add_child(cup)
+	Art.disc(cup,Vector3.ZERO,Vector3(.159,.068,.159),"86c2b3")
+	Art.disc(cup,Vector3.UP*.064,Vector3(.174,.008,.174),"d6eddd")
+	Art.disc(cup,Vector3.UP*.071,Vector3(.137,.002,.137),"71472e")
+	var ring := TorusMesh.new()
+	ring.inner_radius = .021
+	ring.outer_radius = .040
+	ring.rings = 16
+	ring.ring_segments = 8
+	Art.piece(cup,ring,Vector3(.095,0,0),Vector3.ONE,"86c2b3").rotation.x = PI/2
+	return cup
+
+static func cake_slice(parent: Node3D, at: Vector3) -> Node3D:
+	var cake := Node3D.new()
+	cake.name = "CakeSlice"
+	cake.position = at
+	parent.add_child(cake)
+	var slice := PrismMesh.new()
+	for layer in 4:
+		var color := "d49364" if layer%2 == 0 else "f3c4bc"
+		var portion := Art.piece(cake,slice,Vector3(0,-.035+layer*.026,0),Vector3(.18,.19,.028),color)
+		portion.rotation.x = -PI/2
+	Art.oval(cake,Vector3(0,.073,.036),Vector3(.056,.046,.055),"b85a6a")
+	return cake
+
 static func boba_cup(parent: Node3D, at: Vector3, tea := "d6aa85") -> Node3D:
 	var cup := Node3D.new()
 	cup.name = "BobaCup"
@@ -12,6 +61,78 @@ static func boba_cup(parent: Node3D, at: Vector3, tea := "d6aa85") -> Node3D:
 		var angle := i*TAU/8
 		Art.oval(cup,Vector3(cos(angle)*.078,-.072+(i%2)*.019,sin(angle)*.078),Vector3.ONE*.030,"51373b")
 	return cup
+
+static func sushi_plate(parent: Node3D, at: Vector3, topping: String) -> Node3D:
+	var plate := Node3D.new()
+	plate.position = at
+	parent.add_child(plate)
+	Art.disc(plate,Vector3.ZERO,Vector3(.23,.035,.23),"f7e8c9")
+	Art.box(plate,Vector3.UP*.030,Vector3(.12,.035,.082),"fff7e6")
+	Art.box(plate,Vector3.UP*.055,Vector3(.13,.022,.087),topping)
+	return plate
+
+static func draw_sushi_robot(dock: Node3D) -> void:
+	Art.box(dock,Vector3(0,.012,0),Vector3(.61,.025,.55),"617b79")
+	Art.box(dock,Vector3(0,.026,.24),Vector3(.31,.008,.033),"b9dfcb")
+	var robot := Node3D.new()
+	robot.name = "SushiRobot"
+	dock.add_child(robot)
+	for x in [-.20,.20]:
+		for z in [-.15,.15]:
+			Art.disc(robot,Vector3(x,.10,z),Vector3(.14,.055,.14),"44545b").rotation.z = PI/2
+		Art.box(robot,Vector3(x,.34,-.04),Vector3(.055,.38,.25),"96bdb2")
+	Art.box(robot,Vector3(0,.18,0),Vector3(.48,.17,.45),"ebead8")
+	Art.box(robot,Vector3(0,.47,.035),Vector3(.51,.065,.43),"96bdb2")
+	Art.oval(robot,Vector3(0,.66,-.12),Vector3(.42,.29,.29),"ebead8")
+	Art.box(robot,Vector3(0,.66,.018),Vector3(.27,.12,.038),"44545b")
+	for x in [-.075,.075]:
+		Art.oval(robot,Vector3(x,.67,.039),Vector3(.040,.052,.018),"b5eddd")
+	var order := sushi_plate(robot,Vector3(0,.523,.104),"eb987d")
+	order.name = "Order"
+
+static func deliver_sushi(robot: Node3D, aisle: Array[Vector3], seat: Vector3, plate: Node3D) -> void:
+	var delivery := robot.create_tween()
+	robot.set_meta("delivery",delivery)
+	robot.set_meta("guest_plate",weakref(plate))
+	plate.hide()
+	var order := robot.get_node("Order") as Node3D
+	order.show()
+	var route := aisle.duplicate()
+	route.reverse()
+	route.pop_front()
+	route.append(robot.global_position)
+	var previous: Vector3 = robot.global_position
+	for point: Vector3 in aisle + route:
+		var direction := point-previous
+		if direction.length_squared() < .0001:
+			continue
+		delivery.tween_property(robot,"global_rotation:y",atan2(direction.x,direction.z),0.0)
+		delivery.tween_property(robot,"global_position",point,direction.length()/SUSHI_ROBOT_SPEED)
+		if point == aisle.back():
+			var facing := seat-point
+			delivery.tween_property(robot,"global_rotation:y",atan2(facing.x,facing.z),.15)
+			delivery.tween_callback(func():
+				if is_instance_valid(plate):
+					plate.show()
+				order.hide())
+			delivery.tween_interval(.65)
+		previous = point
+	delivery.finished.connect(reset_sushi_robot.bind(robot))
+
+static func reset_sushi_robot(robot: Node3D) -> void:
+	if not robot.has_meta("delivery"):
+		return
+	var delivery: Tween = robot.get_meta("delivery")
+	if delivery.is_running():
+		delivery.kill()
+	var plate := robot.get_meta("guest_plate").get_ref() as Node3D
+	if plate != null:
+		plate.show()
+	robot.remove_meta("delivery")
+	robot.remove_meta("guest_plate")
+	robot.position = Vector3.ZERO
+	robot.rotation.y = 0.0
+	robot.get_node("Order").show()
 
 static func draw_crop_bed(parent: Node3D) -> void:
 	Art.box(parent,Vector3(.4,.14,.4),Vector3(1.5,.28,1.5),"a16f4d")
@@ -81,6 +202,7 @@ const Clinic = preload("res://scripts/clinic_art.gd")
 const Facilities = preload("res://scripts/facilities.gd")
 const Playground = preload("res://scripts/playground_art.gd")
 const RANGE_BURNERS := [-.16,.16]
+const SUSHI_ROBOT_SPEED := 1.65
 
 static func draw(parent: Node3D, item: String, long_fixture := true, clear_table := false) -> void:
 	match item:
@@ -162,6 +284,8 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 				Art.box(parent,Vector3(.09,.738,.27),Vector3(.35,.023,.26),"6c7c82")
 			else:
 				Art.box(parent,Vector3(0,.738,0),Vector3(.38,.023,.80),"6c7c82")
+		Facilities.SUSHI_ROBOT:
+			draw_sushi_robot(parent)
 		"Range":
 			Art.box(parent,Vector3(0,.33,0),Vector3(.68,.66,.59),"d0dcd9")
 			Art.box(parent,Vector3(0,.29,.30),Vector3(.48,.29,.04),"617881")
@@ -299,8 +423,8 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 			Art.box(parent,Vector3(0,.23,0),Vector3(.47,.46,.44),"8aa6a0")
 			Art.disc(parent,Vector3(0,.49,0),Vector3(.60,.075,.60),"c5b6a3")
 			Art.disc(parent,Vector3(0,.54,0),Vector3(.19,.045,.19),"b98168")
-		Facilities.STICKER_DISPENSER:
-			Clinic.draw_dispenser(parent)
+		var clinic_item when clinic_item in Facilities.CLINIC_FURNITURE:
+			Clinic.draw(parent,clinic_item)
 		Facilities.EXAM_TABLE:
 			var center := .4 if long_fixture else 0.0
 			var length := 1.56 if long_fixture else .77
@@ -321,7 +445,7 @@ static func set_range_cooking(stove: Node3D, cooking: bool) -> void:
 		effects.name = "CookingEffects"
 		stove.add_child(effects)
 		for x: float in RANGE_BURNERS:
-			var flame := _range_particles(Vector3(x,.73,0),Vector2(.059,.13),.36,16)
+			var flame := puff_particles(Vector3(x,.73,0),Vector2(.059,.13),.36,16)
 			flame.emission_sphere_radius = .067
 			flame.direction = Vector3.UP
 			flame.spread = 14.0
@@ -333,7 +457,7 @@ static func set_range_cooking(stove: Node3D, cooking: bool) -> void:
 			flame.scale_amount_curve.add_point(Vector2(0,1))
 			flame.scale_amount_curve.add_point(Vector2(1,.13))
 			effects.add_child(flame)
-		var smoke := _range_particles(Vector3(.04,.88,-.03),Vector2(.18,.14),2.25,21)
+		var smoke := puff_particles(Vector3(.04,.88,-.03),Vector2(.18,.14),2.25,21)
 		smoke.name = "Smoke"
 		smoke.emission_sphere_radius = .10
 		smoke.direction = Vector3(.20,1,-.12)
@@ -350,7 +474,7 @@ static func set_range_cooking(stove: Node3D, cooking: bool) -> void:
 	for particles: CPUParticles3D in effects.get_children():
 		particles.emitting = cooking
 
-static func _range_particles(at: Vector3, dimensions: Vector2, lifetime: float, amount: int) -> CPUParticles3D:
+static func puff_particles(at: Vector3, dimensions: Vector2, lifetime: float, amount: int) -> CPUParticles3D:
 	var particles := CPUParticles3D.new()
 	particles.emitting = false
 	particles.position = at
@@ -385,13 +509,14 @@ static func play_movie(screen: Node3D, seconds: float) -> void:
 		return
 	var boat: Node3D = screen.get_node("MovieBoat")
 	var sail: Node3D = screen.get_node("MovieSail")
+	var travel := .26 * float(screen.get_meta("movie_width",1.0))
 	screen.set_meta("screening",true)
-	boat.position.x = -.26
-	sail.position.x = -.26
+	boat.position.x = -travel
+	sail.position.x = -travel
 	var movie := screen.create_tween().set_parallel(true)
 	screen.set_meta("movie_tween",movie)
-	movie.tween_property(boat,"position:x",.26,seconds)
-	movie.tween_property(sail,"position:x",.26,seconds)
+	movie.tween_property(boat,"position:x",travel,seconds)
+	movie.tween_property(sail,"position:x",travel,seconds)
 	movie.chain().tween_callback(func():
 		screen.remove_meta("movie_tween")
 		screen.set_meta("screening",false))
@@ -403,8 +528,9 @@ static func stop_movie(screen: Node3D) -> void:
 	movie.kill()
 	screen.remove_meta("movie_tween")
 	screen.set_meta("screening",false)
-	screen.get_node("MovieBoat").position.x = -.26
-	screen.get_node("MovieSail").position.x = -.26
+	var start := -.26 * float(screen.get_meta("movie_width",1.0))
+	screen.get_node("MovieBoat").position.x = start
+	screen.get_node("MovieSail").position.x = start
 
 static func draw_delivery_drone(parent: Node3D, placed: bool) -> void:
 	Art.disc(parent,Vector3(0,.035,0),Vector3(.66,.035,.66),"546a70")

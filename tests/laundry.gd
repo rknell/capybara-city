@@ -93,7 +93,7 @@ func run() -> void:
 	# Block just the wardrobe's front, leaving the washer and dryer reachable.
 	place(editor,"Chair",WARDROBE+Vector2i.LEFT,0)
 	town.set_view(Town.View.TOWN)
-	home.game_time += home.DAY
+	home.game_time = home.DAY+home.MORNING+Routine.MORNING_WINDOW
 	routine.choose_activity()
 	check(routine.queue.has(Routine.LAUNDRY),"a resident with free time starts laundry on a new day")
 	for frame in 750:
@@ -125,7 +125,50 @@ func run() -> void:
 	town.free()
 
 	town = open_town()
-	check(town.home.laundry_piles.size() == 1 and town.home.laundry_layer.get_child_count() == 1,"the floor pile survives reload")
+	editor = town.editor
+	home = town.home
+	host = town.residents[0]
+	routine = home.routines[host]
+	check(home.laundry_piles.size() == 1 and home.laundry_layer.get_child_count() == 1,"the floor pile survives reload")
+	var wardrobe_key := Vector4i(0,WARDROBE.x,WARDROBE.y,1)
+	editor.demolish(wardrobe_key)
+	editor.demolish(Vector4i(0,WARDROBE.x-1,WARDROBE.y,1))
+	editor.demolish(dryer_key)
+	editor.demolish(Vector4i(0,WASHER.x,WASHER.y,1))
+	routine.choose_activity()
+	check(routine.queue.is_empty(),"the resident leaves the pile until a wardrobe is added")
+	place(editor,Facilities.WARDROBES[0],WARDROBE,3)
+	home.next_decision = 0.0
+	var saw_pickup := false
+	for frame in 750:
+		await physics_frame
+		saw_pickup = saw_pickup or routine.message == "Picking up clothes"
+		if routine.floor_laundry_carried and routine.held_shirt != null and routine.held_shirt.visible:
+			break
+	check(saw_pickup and routine.floor_laundry_carried and home.laundry_layer.get_child_count() == 0
+		and is_instance_valid(routine.held_shirt) and routine.held_shirt.visible,"adding a wardrobe starts pickup and the hanging animation")
+	editor.demolish(wardrobe_key)
+	check(routine.queue.is_empty() and home.laundry_piles.size() == 1 and home.laundry_layer.get_child_count() == 1,
+		"removing the wardrobe mid-animation leaves the clothes available for another attempt")
+	place(editor,Facilities.WARDROBES[2],WARDROBE,3)
+	var wardrobe: Node3D = editor.nodes[wardrobe_key]
+	var drawer: Node3D = wardrobe.get_node("ClothesDrawer")
+	var saw_hung_shirt := false
+	var saw_filled_drawer := false
+	for frame in 750:
+		await physics_frame
+		saw_hung_shirt = saw_hung_shirt or (wardrobe.get_node("LeftDoor").rotation.y < -.5 and wardrobe.get_node("HangingClothes").visible)
+		saw_filled_drawer = saw_filled_drawer or (drawer.position.z > .15 and drawer.get_node("DrawerClothes").visible)
+		if home.laundry_piles.is_empty():
+			break
+	check(saw_hung_shirt and saw_filled_drawer and is_zero_approx(drawer.position.z),
+		"the resident hangs a shirt and puts folded clothes into a drawer before closing it")
+	check(home.laundry_piles.is_empty() and home.laundry_layer.get_child_count() == 0 and home.save_state(),
+		"putting away the clothes clears the visible pile and saves its removal")
+	town.free()
+
+	town = open_town()
+	check(town.home.laundry_piles.is_empty(),"the collected pile stays gone on reload")
 	town.free()
 	for ext in [".plots",".home",".wardrobe"]:
 		if FileAccess.file_exists(prefix+ext):

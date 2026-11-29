@@ -87,6 +87,11 @@ func run() -> void:
 		var cell := Vector2i(-20+2*(index%14),-10+2*floori(index/14.0))
 		var key := Vector4i(0,cell.x,cell.y,1)
 		var style: String = home_styles[index]
+		if style in facilities.COUNTERTOP_SINKS:
+			other.tool = facilities.COUNTERS[0]
+			other.aim(other.center(cell))
+			other.commit()
+			key += Editor.COUNTERTOP_OFFSET
 		other.tool = style
 		other.aim(other.center(cell))
 		other.commit()
@@ -98,8 +103,14 @@ func run() -> void:
 	check(wallpaper_reload.pieces == other.pieces,"new finishes and furniture styles survive reload")
 	wallpaper_reload.free()
 	DirAccess.remove_absolute(e.path)
+	await rug_workshop()
+	await wall_resize_workshop()
+	await room_resize_workshop()
+	await shared_wall_resize_workshop()
 	await touch_workshop()
+	await structure_workshop()
 	await expanded_island()
+	birdhouse_life()
 	street_crossings()
 	path_preference_and_wear()
 	legacy_layout()
@@ -135,6 +146,9 @@ func rug_placement(editor: Editor) -> void:
 		editor.aim(editor.center(cell+Vector2i.ONE))
 		check(editor.target == Editor.NONE,"another rug cannot overlap · "+style)
 	var circle := Vector4i(0,2,-18,Editor.RUG_LAYER)
+	var legacy := editor.pieces.duplicate()
+	legacy[circle] = [editor.pieces[circle][0],0]
+	editor.apply(legacy)
 	var circle_center: Vector3 = editor.nodes[circle].position
 	var lens := Camera3D.new()
 	editor.add_child(lens)
@@ -149,13 +163,16 @@ func rug_placement(editor: Editor) -> void:
 	var oval := Vector4i(0,26,-18,Editor.RUG_LAYER)
 	var anchor := Vector2i(oval.y,oval.z)
 	editor.grab(oval)
+	editor.resize_rug(Vector2i.LEFT)
 	editor.rotate_in_place()
-	check(editor.pieces[oval][1] == 1 and editor.rug_cells.get(anchor+Vector2i(5,-3)) == oval,
-		"rotating an oval rug swaps its footprint axes")
+	check(editor.rug_size(editor.pieces[oval]) == Vector2i(3,6) and editor.pieces[oval][1] == 1
+		and editor.rug_cells.get(anchor+Vector2i(5,-2)) == oval and not editor.rug_cells.has(anchor+Vector2i(5,-3)),
+		"rotating a resized oval rug swaps its footprint axes")
 	var moved := oval+Vector4i(0,0,1,0)
 	editor.aim(editor.center(Vector2i(moved.y,moved.z)))
 	editor.commit()
-	check(editor.pieces.has(moved) and not editor.pieces.has(oval),"move a rotated rug")
+	check(editor.rug_size(editor.pieces.get(moved,["",0])) == Vector2i(3,6) and not editor.pieces.has(oval),
+		"moving a rotated rug preserves its size")
 	editor.tool = "Chair"
 	var chair := Vector4i(0,moved.y+2,moved.z-2,1)
 	editor.aim(editor.center(Vector2i(chair.y,chair.z)))
@@ -184,6 +201,314 @@ func tap(at: Vector2) -> void:
 	touch(at,true)
 	touch(at,false)
 
+func structure_workshop() -> void:
+	var town = load("res://scenes/town.tscn").instantiate()
+	var editor: Editor = town.editor
+	editor.path = "user://structure-input-%s.cfg" % OS.get_process_id()
+	town.home.path = editor.path + ".home"
+	root.add_child(town)
+	var first := editor.structure_template(Vector2i(-7,1),Editor.Facilities.HOME)
+	var second := editor.structure_template(Vector2i(0,1),Editor.Facilities.HOME)
+	var local := Vector4i(0,-4,1,1)
+	var remote := Vector4i(0,3,1,1)
+	var layout := editor.pieces.duplicate(true)
+	town._build_action("Build")
+	town.use_structure(Editor.Facilities.HOME,first)
+	await process_frame
+	await process_frame
+	var center := editor.center(Vector2i(remote.y,remote.z))
+	town.camera.look_at_from_position(center+Vector3.UP*8,center,Vector3.FORWARD)
+	var at: Vector2 = town.camera.unproject_position(center)
+	check(editor.pick(town.camera,at) == remote and not town.hud.over_panel(at),"neighboring fridge is visible and under the pointer")
+	mouse(at,true)
+	mouse(at,false)
+	tap(at)
+	check(not town.hud.fridge_panel.visible and editor.pieces == layout,"mouse and touch ignore a neighboring fridge in structure mode")
+	town._build_action("Demolish")
+	tap(at)
+	check(editor.pieces == layout,"structure mode protects a neighboring fixture from demolition")
+	town._build_action("Undo")
+	check(editor.structures.has(second) and editor.pieces == layout,"structure mode protects a neighboring building from undo")
+	town._build_action("Floor")
+	town._build_action("Tile floor")
+	var local_center := editor.center(Vector2i(local.y,local.z))
+	editor.paint_area(local_center,center)
+	editor.commit()
+	check(editor.pieces == layout,"a floor stroke crossing the structure boundary is rejected as one edit")
+	town.camera.look_at_from_position(local_center+Vector3.UP*8,local_center,Vector3.FORWARD)
+	tap(town.camera.unproject_position(local_center))
+	check(town.hud.fridge_panel.visible and town.fridge_key == local,"the selected structure's fridge still opens")
+	town._build_action("Done")
+	town.camera.look_at_from_position(center+Vector3.UP*8,center,Vector3.FORWARD)
+	tap(at)
+	check(town.hud.fridge_panel.visible and town.fridge_key == remote,"the neighboring fridge opens from Town view")
+	for path in [editor.path,town.home.path]:
+		DirAccess.remove_absolute(path)
+	town.free()
+
+func rug_workshop() -> void:
+	var town = load("res://scenes/town.tscn").instantiate()
+	var editor: Editor = town.editor
+	editor.path = "user://rug-input-%s.cfg" % OS.get_process_id()
+	town.home.path = editor.path + ".home"
+	root.add_child(town)
+	var cell := Vector2i(0,0)
+	var fridge := Vector4i(0,cell.x,cell.y,1)
+	var rug := Vector4i(0,cell.x,cell.y,Editor.RUG_LAYER)
+	var layout := {fridge:["Fridge",0,editor.new_piece_id()]}
+	for x in 4:
+		for z in 5:
+			layout[Vector4i(0,x,z,0)] = ["Oak floor",0]
+	editor.apply(layout)
+	town._build_action("Build")
+	town._build_action("Type:Home")
+	town._build_action("Furniture")
+	town._build_action("Daisy rug")
+	await process_frame
+	await process_frame
+	var center := editor.center(cell)
+	town.camera.look_at_from_position(center+Vector3.UP*8,center,Vector3.FORWARD)
+	var at: Vector2 = town.camera.unproject_position(center)
+	check(editor.pick(town.camera,at) == fridge and not town.hud.over_panel(at),"rug placement targets a visible fridge")
+	for delta in [Vector2i.LEFT,Vector2i.UP]:
+		var resize: Button = town.hud.rug_resize_buttons[delta]
+		tap(resize.get_global_rect().get_center())
+	check(town.hud.rug_size_label.text.contains("3 × 3") and town.hud.rug_resize_buttons[Vector2i.UP].disabled,
+		"touch controls can shrink both sides to three tiles")
+	mouse(at,true)
+	mouse(at,false)
+	check(not town.hud.fridge_panel.visible and editor.pieces.has(rug) and editor.pieces[fridge] == layout[fridge],
+		"mouse places the rug under the fridge without opening it")
+	if editor.pieces.has(rug):
+		check(editor.cells(rug,editor.pieces[rug]).size() == 9,"placed rug uses the selected size")
+		town._build_action("Undo")
+		tap(at)
+		check(not town.hud.fridge_panel.visible and editor.pieces.has(rug),"touch places the rug without opening the fridge")
+		town._build_action("Move")
+		var rug_at: Vector2 = town.camera.unproject_position(editor.nodes[rug].position)
+		tap(rug_at)
+		await process_frame
+		await process_frame
+		var lengthen: Button = town.hud.rug_resize_buttons[Vector2i.DOWN]
+		tap(lengthen.get_global_rect().get_center())
+		tap(lengthen.get_global_rect().get_center())
+		tap(lengthen.get_global_rect().get_center())
+		check(editor.rug_size(editor.pieces[rug]) == Vector2i(3,5),"Move resizes a placed rug up to the floor edge")
+		town._build_action("Undo")
+		check(editor.rug_size(editor.pieces[rug]) == Vector2i(3,4),"undo restores the previous valid size")
+	town._build_action("Done")
+	town.camera.look_at_from_position(center+Vector3.UP*8,center,Vector3.FORWARD)
+	tap(at)
+	check(town.hud.fridge_panel.visible,"the fridge still opens outside rug placement")
+	for path in [editor.path,town.home.path]:
+		DirAccess.remove_absolute(path)
+	town.free()
+
+func wall_resize_workshop() -> void:
+	var town = load("res://scenes/town.tscn").instantiate()
+	var editor: Editor = town.editor
+	editor.path = "user://wall-resize-%s.cfg" % OS.get_process_id()
+	town.home.path = editor.path + ".home"
+	root.add_child(town)
+	var first := Vector4i(0,0,0,3)
+	var step := Vector4i(0,1,0,0)
+	var end := first+step
+	var window := first+step*4
+	var original := {first:["Sage wall",0],end:["Sage wall",0],window:["Window",0]}
+	editor.apply(original)
+	town._build_action("Build")
+	town._build_action("Type:Home")
+	town._build_action("Move")
+	await process_frame
+	await process_frame
+	var anchor: Vector3 = editor.nodes[end].position+Vector3.UP*.92
+	town.camera.look_at_from_position(anchor+Vector3.UP*9,anchor,Vector3.FORWARD)
+	var at: Vector2 = town.camera.unproject_position(anchor)
+	var outside: Vector2 = town.camera.unproject_position(anchor+Vector3.RIGHT*Editor.STEP*4)
+	motion(at)
+	check(editor.highlighted == end,"Move outlines a wall under the pointer")
+	var edits := editor.history.size()
+	mouse(at,true)
+	motion(outside)
+	check(editor.stroke == [end+step,end+step*2] and editor.pieces == original,"wall resize previews matching sections up to a window")
+	mouse(outside,false)
+	check(editor.pieces.get(end+step*2) == original[end] and editor.pieces.get(window) == original[window]
+		and not editor.pieces.has(window+step) and editor.history.size() == edits+1,"mouse extends a wall as one edit without replacing an opening")
+	var extended := editor.pieces.duplicate()
+	var outer: Vector2 = town.camera.unproject_position(anchor+Vector3.RIGHT*Editor.STEP*2)
+	mouse(outer,true)
+	motion(at)
+	mouse(at,false)
+	check(editor.pieces == extended and editor.history.size() == edits+1,"trimming from the window would leave a gap, so the wall stays joined")
+	var open_end: Vector2 = town.camera.unproject_position(anchor-Vector3.RIGHT*Editor.STEP)
+	var inward: Vector2 = town.camera.unproject_position(anchor+Vector3.RIGHT*Editor.STEP*3)
+	touch(open_end,true)
+	drag_touch(inward,inward-open_end)
+	check(editor.deletion.size() == 3 and editor.pieces == extended,"wall shrink previews the trim down to one section")
+	touch(inward,false)
+	check(editor.pieces == {end+step*2:original[first],window:original[window]},"touch trims only the open end")
+	town._build_action("Undo")
+	check(editor.pieces == extended,"undo restores the trimmed wall sections")
+	town._build_action("Undo")
+	check(editor.pieces == original,"undo removes the wall extension")
+	var joined := original.duplicate()
+	joined[Vector4i(0,0,-1,2)] = ["Wall",0]
+	editor.apply(joined)
+	mouse(open_end,true)
+	motion(at)
+	check(editor.deletion.is_empty() and editor.status.contains("joined"),"a wall meeting a corner has no shrink preview")
+	mouse(at,false)
+	var across: Vector2 = town.camera.unproject_position(anchor-Vector3.RIGHT*Editor.STEP+Vector3.BACK*Editor.STEP*3)
+	mouse(at,true)
+	motion(across)
+	mouse(across,false)
+	check(editor.pieces == joined,"dragging across a wall leaves the corner and wall intact")
+	for path in [editor.path,town.home.path]:
+		DirAccess.remove_absolute(path)
+	town.free()
+
+func room_resize_workshop() -> void:
+	var town = load("res://scenes/town.tscn").instantiate()
+	var editor: Editor = town.editor
+	editor.path = "user://room-resize-%s.cfg" % OS.get_process_id()
+	town.home.path = editor.path + ".home"
+	root.add_child(town)
+	var wall := Vector4i(0,2,0,3)
+	var door := Vector4i(0,1,0,3)
+	var window := Vector4i(0,0,0,3)
+	var chair := Vector4i(0,2,1,1)
+	var outward := Vector4i(0,0,-1,0)
+	var original := {chair:["Chair",0],Vector4i(0,1,-1,0):["Path",0]}
+	for tile in 4:
+		for z in 4:
+			original[Vector4i(0,tile,z,0)] = ["Oak floor",0]
+		original[Vector4i(0,tile,0,3)] = ["Sage wall",0]
+		original[Vector4i(0,tile,4,3)] = ["Wall",0]
+		original[Vector4i(0,0,tile,2)] = ["Cream wall",0]
+		original[Vector4i(0,4,tile,2)] = ["Cream wall",0]
+	original[door] = ["Door",0]
+	original[window] = ["Arch window",0]
+	var sites := {"room-test":{"type":Editor.Facilities.HOME,"cell":Vector2i.ZERO}}
+	editor.apply(original,false,sites)
+	town._build_action("Build")
+	town.use_structure(Editor.Facilities.HOME,"room-test")
+	town._build_action("Move")
+	await process_frame
+	await process_frame
+	var center: Vector3 = editor.nodes[wall].position
+	town.camera.look_at_from_position(center+Vector3.UP*9,center,Vector3.FORWARD)
+	var at: Vector2 = town.camera.unproject_position(center)
+	var outside: Vector2 = town.camera.unproject_position(center+Vector3.FORWARD*Editor.STEP)
+	var inside: Vector2 = town.camera.unproject_position(center+Vector3.BACK*Editor.STEP)
+	var blocked: Vector2 = town.camera.unproject_position(center+Vector3.BACK*Editor.STEP*2)
+	mouse(at,true)
+	motion(outside)
+	check(editor.status.begins_with("Expand room") and editor.pieces == original,"dragging outward previews a room expansion before release")
+	mouse(outside,false)
+	var expanded := Editor.indoor_areas(editor.pieces,editor.structures)
+	check(expanded.finished.get(Vector2i.ZERO,{}).size() == 20 and editor.pieces.get(door+outward) == original[door]
+		and editor.pieces.get(window+outward) == original[window] and editor.pieces.get(Vector4i(0,0,-1,2)) == ["Cream wall",0],
+		"expanding a selected home extends flooring and connecting walls and carries door and window along")
+	town._build_action("Undo")
+	check(editor.pieces == original,"one undo restores the room after expansion")
+	touch(at,true)
+	drag_touch(inside,inside-at)
+	touch(inside,false)
+	var shrunk := Editor.indoor_areas(editor.pieces,editor.structures)
+	check(shrunk.finished.get(Vector2i(0,1),{}).size() == 12 and editor.pieces.get(door-outward) == original[door]
+		and editor.pieces.get(Vector4i(0,1,0,0)) == ["Path",0] and editor.pieces.get(chair) == original[chair]
+		and editor.structures["room-test"].cell == Vector2i(0,1),"shrinking keeps the room closed, connects the door path and keeps its structure and furniture")
+	var reloaded := Editor.new()
+	reloaded.path = editor.path
+	root.add_child(reloaded)
+	check(reloaded.pieces == editor.pieces and reloaded.structures == editor.structures,"the resized room and moved anchor survive reload")
+	reloaded.free()
+	town._build_action("Undo")
+	check(editor.pieces == original and editor.structures == sites,"undo restores the room and its original anchor")
+	mouse(at,true)
+	motion(blocked)
+	mouse(blocked,false)
+	check(editor.pieces == original and editor.status.contains("Move items"),"resize cannot sweep through furniture")
+	for path in [editor.path,town.home.path]:
+		DirAccess.remove_absolute(path)
+	town.free()
+
+func shared_wall_resize_workshop() -> void:
+	var town = load("res://scenes/town.tscn").instantiate()
+	var editor: Editor = town.editor
+	editor.path = "user://shared-wall-resize-%s.cfg" % OS.get_process_id()
+	town.home.path = editor.path + ".home"
+	root.add_child(town)
+	var wall := Vector4i(0,3,0,2)
+	var door := Vector4i(0,3,1,2)
+	var step := Vector4i(0,1,0,0)
+	var original := {}
+	for x in 6:
+		for z in 3:
+			original[Vector4i(0,x,z,0)] = ["Oak floor" if x < 3 else "Tile floor",0]
+		original[Vector4i(0,x,0,3)] = ["Cream wall",0]
+		original[Vector4i(0,x,3,3)] = ["Cream wall",0]
+	for z in 3:
+		original[Vector4i(0,0,z,2)] = ["Wall",0]
+		original[Vector4i(0,3,z,2)] = ["Sage wall",0]
+		original[Vector4i(0,6,z,2)] = ["Wall",0]
+	original[door] = ["Door",0]
+	var sites := {"shared-test":{"type":Editor.Facilities.HOME,"cell":Vector2i(3,1)}}
+	editor.apply(original,false,sites)
+	town._build_action("Build")
+	town.use_structure(Editor.Facilities.HOME,"shared-test")
+	town._build_action("Move")
+	await process_frame
+	await process_frame
+	var center: Vector3 = editor.nodes[wall].position
+	town.camera.look_at_from_position(center+Vector3.UP*9,center,Vector3.FORWARD)
+	var at: Vector2 = town.camera.unproject_position(center)
+	var right: Vector2 = town.camera.unproject_position(center+Vector3.RIGHT*Editor.STEP)
+	var left: Vector2 = town.camera.unproject_position(center+Vector3.LEFT*Editor.STEP)
+	mouse(at,true)
+	motion(right)
+	check(editor.status.begins_with("Move shared wall") and editor.pieces == original,"a shared wall previews moving both enclosures")
+	mouse(right,false)
+	var rooms: Dictionary = Editor.indoor_areas(editor.pieces,editor.structures).enclosed
+	check(rooms.get(Vector2i(0,0),[]).size() == 12 and rooms.get(Vector2i(5,0),[]).size() == 6
+		and editor.pieces.get(door+step) == original[door] and editor.pieces.get(Vector4i(0,3,1,0)) == ["Oak floor",0]
+		and editor.structures["shared-test"].cell == Vector2i(4,1),"shared wall carries the door, transfers flooring, and keeps both rooms enclosed")
+	town._build_action("Undo")
+	check(editor.pieces == original and editor.structures == sites,"shared wall resize undoes as one edit")
+	touch(at,true)
+	drag_touch(left,left-at)
+	touch(left,false)
+	rooms = Editor.indoor_areas(editor.pieces,editor.structures).enclosed
+	check(rooms.get(Vector2i(0,0),[]).size() == 6 and rooms.get(Vector2i(5,0),[]).size() == 12
+		and editor.pieces.get(door-step) == original[door] and editor.pieces.get(Vector4i(0,2,1,0)) == ["Tile floor",0],
+		"touch can resize the shared wall in the opposite direction with the receiving room's floor")
+	town._build_action("Undo")
+	var past: Vector2 = town.camera.unproject_position(center+Vector3.RIGHT*3*Editor.STEP)
+	mouse(at,true)
+	motion(past)
+	mouse(past,false)
+	check(editor.pieces == original and editor.status.contains("Both rooms"),"a shared wall cannot erase one of the rooms")
+	town._build_action("Done")
+	var offset_rooms := original.duplicate()
+	for x in range(3,6):
+		offset_rooms.erase(Vector4i(0,x,3,3))
+		offset_rooms[Vector4i(0,x,5,3)] = ["Cream wall",0]
+		for z in [3,4]:
+			offset_rooms[Vector4i(0,x,z,0)] = ["Tile floor",0]
+	for z in [3,4]:
+		offset_rooms[Vector4i(0,3,z,2)] = ["Wall",0]
+		offset_rooms[Vector4i(0,6,z,2)] = ["Wall",0]
+	editor.apply(offset_rooms)
+	editor.grab(wall)
+	editor.preview_wall_resize(Vector3.RIGHT*Editor.STEP)
+	editor.commit()
+	rooms = Editor.indoor_areas(editor.pieces,editor.structures).enclosed
+	check(rooms.get(Vector2i(0,0),[]).size() == 12 and rooms.get(Vector2i(5,0),[]).size() == 12
+		and editor.pieces.get(Vector4i(0,3,3,3)) == ["Cream wall",0],"a shared wall extends the shorter room's corner when the rooms have different depths")
+	for path in [editor.path,town.home.path]:
+		DirAccess.remove_absolute(path)
+	town.free()
+
 func touch_workshop() -> void:
 	var town = load("res://scenes/town.tscn").instantiate()
 	town.editor.path = "user://plot-input-%s.cfg" % OS.get_process_id()
@@ -193,7 +518,8 @@ func touch_workshop() -> void:
 	await process_frame
 	var entry_tools := town.hud.build_entry.get_child(0) as HBoxContainer
 	var demolish_button := entry_tools.get_child(0) as Button
-	var build_button := entry_tools.get_child(1) as Button
+	var move_button := entry_tools.get_child(1) as Button
+	var build_button := entry_tools.get_child(2) as Button
 	var entry_rect: Rect2 = town.hud.build_entry.get_global_rect()
 	check(not town.hud.hint.visible and entry_rect.position.x == 26 and is_equal_approx(entry_rect.end.y,town.hud.surface.size.y - 20),"Town shows Build at the bottom left without a gesture prompt")
 	check(not town.hud.build_entry.get_global_rect().intersects(town.hud.zoom_panel.get_global_rect()),"Build and camera controls do not overlap")
@@ -204,16 +530,85 @@ func touch_workshop() -> void:
 	await process_frame
 	check(workshop_demolish.get_global_rect().is_equal_approx(demolish_button.get_global_rect()),"Bulldozer stays in place when the workshop opens")
 	town._build_action("Done")
-	tap(build_button.get_global_rect().get_center())
-	check(town.building,"touch opens workshop")
+	await process_frame
+	tap(move_button.get_global_rect().get_center())
+	check(town.building and town.category == "Move" and not town.hud.type_panel.visible,"Town Move opens Move directly")
+	var workshop_move := town.hud.edit_buttons["Move"] as Button
+	check(workshop_move.is_visible_in_tree() and workshop_move.button_pressed and workshop_move.icon == move_button.icon,"Workshop shows the same active Move button")
+	await process_frame
+	check(workshop_move.get_global_rect().is_equal_approx(move_button.get_global_rect()),"Move stays next to the bulldozer when the workshop opens")
+	town._build_action("Choose structure")
+	check(town.hud.type_panel.visible and not workshop_move.disabled,"Move stays available while choosing a structure")
+	tap(workshop_move.get_global_rect().get_center())
+	check(town.category == "Move" and not town.hud.type_panel.visible,"Move leaves the structure picker and activates the tool")
+	town._build_action("Done")
+	await process_frame
+	var build_at := build_button.get_global_rect().get_center()
+	mouse(build_at,true)
+	mouse(build_at,false)
+	check(town.building and town.category == "Outdoors" and town.structure_id.is_empty()
+		and town.hud.type_panel.is_visible_in_tree() and "Road" in town.hud.palette_options,
+		"clicking Build opens the outdoor tools and the structure picker together")
 	await process_frame
 	await process_frame
-	check(town.hud.type_panel.visible and town.hud.palette_options.is_empty(),"new build waits for a structure type")
-	var home_button: Button = town.hud.type_panel.get_child(0).get_child(2).get_child(0)
+	town._build_action("Bench")
+	var bench_at: Vector2 = town.camera.unproject_position(town.editor.ORIGIN+Vector3(2,.06,2))
+	tap(bench_at)
+	check(town.editor.pieces.get(Vector4i(0,2,2,1),[""])[0] == "Bench" and town.editor.structures.is_empty()
+		and town.hud.type_panel.visible,"outdoor pieces can be placed with the picker open")
+	town._build_action("Undo")
+	town._build_action("Path")
+	var path_end: Vector2 = town.camera.unproject_position(town.editor.ORIGIN+Vector3(2.8,.06,2))
+	mouse(bench_at,true)
+	motion(path_end)
+	mouse(path_end,false)
+	check(town.editor.pieces.get(Vector4i(0,2,2,0),[""])[0] == "Path"
+		and town.editor.pieces.get(Vector4i(0,3,2,0),[""])[0] == "Path","the outdoor path tool paints a dragged area")
+	town._build_action("Undo")
+	town._build_action("Bench")
+	var type_button: Button = town.hud.buttons.filter(func(button): return button.text == "Structure type")[0]
+	var close_picker: Button = town.hud.buttons.filter(func(button): return button.tooltip_text == "Close structure picker")[0]
+	await process_frame
+	await process_frame
+	var type_scroll: ScrollContainer = town.hud.type_scroll
+	var type_rows: Node = type_scroll.get_child(0)
+	var type_count: int = Editor.Facilities.TYPES.size()+2
+	check(type_rows is VBoxContainer and type_rows.get_child_count() == type_count
+		and type_rows.get_children().all(func(row): return row is Button and row.icon != null),
+		"one scroll column contains an icon row for every structure type")
+	var scroll_at := type_scroll.get_global_rect().get_center()
+	mouse(scroll_at,true,MOUSE_BUTTON_WHEEL_DOWN)
+	await process_frame
+	var wheel_offset := type_scroll.scroll_vertical
+	check(wheel_offset > 0,"mouse wheel scrolls the structure list")
+	touch(scroll_at,true)
+	var swipe := Vector2(0,-125)
+	drag_touch(scroll_at+swipe,swipe)
+	touch(scroll_at+swipe,false)
+	await process_frame
+	check(type_scroll.scroll_vertical > wheel_offset and town.structure_type == Editor.Facilities.OUTDOORS,
+		"dragging the list scrolls without choosing a structure")
+	tap(close_picker.get_global_rect().get_center())
+	check(not town.hud.type_panel.visible and town.category == "Outdoors" and town.editor.tool == "Bench",
+		"closing the picker keeps the outdoor tool active")
+	tap(type_button.get_global_rect().get_center())
+	type_scroll.scroll_vertical = 0
+	await process_frame
+	await process_frame
+	check(town.hud.type_panel.visible,"Structure type opens the picker")
+	var home_button: Button = type_rows.get_children().filter(func(button): return button.text == Editor.Facilities.HOME)[0]
 	tap(home_button.get_global_rect().get_center())
 	var pos: Vector2 = town.camera.unproject_position(town.editor.ORIGIN+Vector3(2,.06,2))
-	check(town.category == "Floor" and town.structure_id.is_empty() and not town.hud.category_buttons["Walls"].disabled,
+	check(town.category == "Floor" and town.structure_id.is_empty() and not town.hud.type_panel.visible
+		and not town.hud.category_buttons["Walls"].disabled
+		and not town.hud.category_buttons["Outdoors"].visible,
 		"choosing Home opens build tools immediately")
+	town._build_action("Choose structure")
+	await process_frame
+	tap(close_picker.get_global_rect().get_center())
+	check(not town.hud.type_panel.visible and town.structure_type == Editor.Facilities.HOME
+		and town.category == "Floor" and town.hud.checklist_panel.visible,
+		"closing the picker restores the checklist and keeps the chosen building tools")
 	town._build_action("Walls")
 	town._build_action("Door")
 	tap(pos)
@@ -287,8 +682,42 @@ func touch_workshop() -> void:
 	tap(build_button.get_global_rect().get_center())
 	check(town.building,"the Build button reopens the world workshop")
 	var door_header: Vector3 = town.editor.nodes[Vector4i(0,2,2,3)].position + Vector3.UP*1.12
+	var before_selection: Dictionary = town.editor.pieces.duplicate()
 	tap(town.camera.unproject_position(door_header))
-	check(town.structure_type == "Home","tap restores the site’s selected type")
+	check(town.structure_type == "Home" and town.category == "Floor" and not town.hud.category_buttons["Outdoors"].visible
+		and town.editor.pieces == before_selection,
+		"tapping a structure from outdoor mode restores its build tools")
+	var chair := Vector4i(0,3,2,1)
+	var chair_layout: Dictionary = town.editor.pieces.duplicate()
+	chair_layout[chair] = ["Spindle chair",2]
+	town.editor.apply(chair_layout)
+	town._build_action("Furniture")
+	await process_frame
+	tap(town.hud.palette_filter_buttons["Seating & tables"].get_global_rect().get_center())
+	await process_frame
+	tap(town.hud.palette_arrows[1].get_global_rect().get_center())
+	await process_frame
+	var velvet_choice: Button = town.hud.choices["Velvet chair"]
+	check(velvet_choice.is_visible_in_tree(),"velvet chair is available in the catalogue")
+	tap(velvet_choice.get_global_rect().get_center())
+	check(town.editor.tool == "Velvet chair" and town.editor.pieces == chair_layout,
+		"selecting a design leaves the placed chair alone until clicked")
+	var chair_center := Editor.center(Vector2i(chair.y,chair.z))
+	town.camera.look_at_from_position(chair_center+Vector3.UP*8,chair_center,Vector3.FORWARD)
+	var chair_at: Vector2 = town.camera.unproject_position(chair_center)
+	motion(chair_at)
+	check(town.editor.highlighted == chair and town.editor.pieces == chair_layout,
+		"hover outlines the matching chair without replacing it")
+	mouse(chair_at,true)
+	mouse(chair_at,false)
+	var velvet_layout := chair_layout.duplicate()
+	velvet_layout[chair] = ["Velvet chair",2]
+	check(town.editor.pieces == velvet_layout,"clicking with a new chair design selected replaces the chair and keeps its rotation")
+	town._build_action("Undo")
+	check(town.editor.pieces == chair_layout,"undo restores the original chair")
+	town.camera.look_at_from_position(chair_center+Vector3.UP*8,chair_center,Vector3.FORWARD)
+	tap(chair_at)
+	check(town.editor.pieces == velvet_layout,"touch also replaces the chair using the selected design")
 	var restored := Editor.new()
 	restored.path = town.editor.path
 	root.add_child(restored)
@@ -346,6 +775,13 @@ func touch_workshop() -> void:
 	drag_touch(pan_start+pan_change,pan_change)
 	touch(pan_start+pan_change,false)
 	check(focus != town.town_focus and town.editor.pieces == before_demolition,"touch Pan moves the camera without editing")
+	tap(type_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	var outdoor_button: Button = town.hud.buttons.filter(func(button): return button.text == "Outdoor space")[0]
+	tap(outdoor_button.get_global_rect().get_center())
+	check(town.category == "Outdoors" and town.structure_id.is_empty() and town.hud.category_buttons["Outdoors"].visible,
+		"Outdoor space returns to outdoor mode")
 	restored.free()
 	DirAccess.remove_absolute(town.editor.path)
 	town.free()
@@ -358,11 +794,11 @@ func expanded_island() -> void:
 	var editor: Editor = town.editor
 	var anchor := Vector2i(-24,-16)
 	var roadside := anchor + Vector2i(2,7)
-	town.town_focus = editor.center(anchor)
+	town.town_focus = editor.center(anchor+Vector2i(3,5))
 	town._build_action("Build")
+	town._build_action("Choose structure")
 	await process_frame
 	await process_frame
-	town._build_action("Type:Outdoor space")
 	town._build_action("Road")
 	var start: Vector2 = town.camera.unproject_position(editor.center(roadside)+Vector3.UP*.06)
 	var corner: Vector2 = town.camera.unproject_position(editor.center(roadside+Vector2i(5,0))+Vector3.UP*.06)
@@ -429,7 +865,8 @@ func expanded_island() -> void:
 		var key := Vector4i(0,cell.x,cell.y,1)
 		tap(town.camera.unproject_position(editor.center(cell)+Vector3.UP*.06))
 		check(editor.pieces.get(key,[""])[0] == item and editor.nodes.has(key),item+" places a model")
-		check(town.home.graph.blocked(cell),item+" reserves its tile for resident routing")
+		check(town.home.graph.blocked(cell) == (item not in Editor.OUTDOOR_LIGHTS),
+			item+" has the expected effect on resident routing")
 	var birdhouse := garden+Vector2i(2,6)
 	var birdhouse_key := Vector4i(0,birdhouse.x,birdhouse.y,1)
 	town._build_action("Move")
@@ -447,6 +884,71 @@ func expanded_island() -> void:
 	DirAccess.remove_absolute(editor.path)
 	DirAccess.remove_absolute(town.home.path)
 	town.free()
+
+func birdhouse_life() -> void:
+	var editor := Editor.new()
+	editor.path = "user://birdhouse-test-%d.cfg" % OS.get_process_id()
+	root.add_child(editor)
+	editor.open()
+	var house := Vector4i(0,4,3,1)
+	var second := Vector4i(0,4,4,1)
+	var tree := Vector4i(0,7,3,1)
+	editor.tool = "Birdhouse"
+	editor.aim(editor.center(Vector2i(house.y,house.z)))
+	check(editor.preview.find_children("*","Node3D",true,false).all(func(node): return not node is Editor.Bird),
+		"birdhouse preview has no birds")
+	editor.commit()
+	var model: Node3D = editor.nodes[house]
+	var birds := model.get_children().filter(func(node): return node is Editor.Bird)
+	check(birds.size() == 2,"a placed birdhouse starts with two birds")
+	editor.apply({house:["Birdhouse",0], second:["Birdhouse",1], tree:["Tree",0]})
+	var other: Node3D = editor.nodes[second]
+	check(other.get_children().filter(func(node): return node is Editor.Bird).size() == 2,
+		"a second birdhouse adds its own pair")
+	check(editor.nodes[house] == model,"an unrelated edit keeps existing birds")
+	for bird: Editor.Bird in birds:
+		var visited := false
+		for frame in 200:
+			bird._process(.05)
+			if bird.phase == Editor.Bird.Phase.PERCHING:
+				var perch: Node3D = editor.nodes[tree]
+				var spot := Editor.Bird.PERCHES["Tree"] + Vector3.RIGHT*(bird.index*2-1)*.07
+				visited = bird.visible and bird.global_position.is_equal_approx(perch.to_global(spot))
+			if visited and bird.phase == Editor.Bird.Phase.NESTING:
+				break
+		check(visited and not bird.visible and bird.position.is_equal_approx(Editor.Bird.ENTRANCE),
+			"each bird flies to the tree and returns through its own entrance")
+	if not birds.is_empty():
+		var bird: Editor.Bird = birds[0]
+		for frame in 200:
+			bird._process(.05)
+			if bird.phase == Editor.Bird.Phase.PERCHING:
+				break
+		editor.demolish(tree)
+		bird._process(.05)
+		check(bird.phase == Editor.Bird.Phase.RETURNING,"removing a perch sends the bird home")
+	editor.demolish(house)
+	check(not model.is_inside_tree(),"demolishing a birdhouse removes its pair")
+	editor.undo()
+	model = editor.nodes[house]
+	check(model.get_children().filter(func(node): return node is Editor.Bird).size() == 2,
+		"undo restores the pair")
+	var moved := Vector4i(0,6,3,1)
+	editor.grab(house)
+	editor.aim(editor.center(Vector2i(moved.y,moved.z)))
+	editor.commit()
+	check(not editor.nodes.has(house) and editor.nodes.has(moved) and not model.is_inside_tree(),
+		"moving a birdhouse moves its source without leaving birds behind")
+	var reloaded := Editor.new()
+	reloaded.path = editor.path
+	root.add_child(reloaded)
+	for key in [moved,second]:
+		var loaded: Node3D = reloaded.nodes[key]
+		check(loaded.get_children().filter(func(node): return node is Editor.Bird).size() == 2,
+			"each saved birdhouse reloads with two birds")
+	reloaded.free()
+	DirAccess.remove_absolute(editor.path)
+	editor.free()
 
 func street_crossings() -> void:
 	var town = load("res://scenes/town.tscn").instantiate()
@@ -544,12 +1046,22 @@ func path_preference_and_wear() -> void:
 		town.home.record_walk(start,editor.center(Vector2i.DOWN))
 		check(town.home.trail_layer.get_child_count() == (6 if pass_index+1 == town.home.TRAIL_PASSES else 0),
 			"traffic in both directions wears only the grass shortcut after enough passes")
+	var used_edge := Vector4i(0,0,1,0)
+	var idle_edge := Vector4i(1,0,2,0)
+	var fade_seconds: float = town.home.TRAIL_FADE_SECONDS
+	town.home.fade_trails(fade_seconds*.5)
+	town.home.record_walk(start,editor.center(Vector2i.RIGHT))
+	check(is_equal_approx(town.home.trail_strips[used_edge].material_override.albedo_color.a,1.0)
+		and is_equal_approx(town.home.trail_strips[idle_edge].material_override.albedo_color.a,.5),
+		"a new crossing restores only the segment it uses")
 	check(town.home.save_state(),"save grass wear with the town")
 	var reloaded = load("res://scenes/town.tscn").instantiate()
 	reloaded.editor.path = editor.path
 	reloaded.home.path = town.home.path
 	root.add_child(reloaded)
 	check(reloaded.home.trail_layer.get_child_count() == 6,"worn grass reappears after reopening the town")
+	check(is_equal_approx(reloaded.home.trail_strips[idle_edge].material_override.albedo_color.a,.5),
+		"the save preserves partial fading")
 	reloaded.free()
 	editor.tool = "Path"
 	editor.paint_area(start,finish)
@@ -557,6 +1069,11 @@ func path_preference_and_wear() -> void:
 	check(town.home.trail_layer.get_child_count() == 0,"paving the shortcut covers the worn grass")
 	editor.undo()
 	check(town.home.trail_layer.get_child_count() == 6,"undo uncovers the worn grass")
+	check(is_equal_approx(town.home.trail_strips[idle_edge].material_override.albedo_color.a,.5),
+		"undo restores the current wear level")
+	town.home.fade_trails(fade_seconds*.5)
+	check(town.home.trail_layer.get_child_count() == 1 and not town.home.trail_counts.has(idle_edge),
+		"unused segments disappear and clear their wear after fading")
 	editor.apply({Vector4i.ZERO:["Path",0],Vector4i(0,6,0,0):["Path",0]})
 	check(grass_middle in town.home.town_route(start,finish),"disconnected paths still allow reaching destinations over grass")
 	DirAccess.remove_absolute(editor.path)

@@ -40,9 +40,6 @@ func _run() -> void:
 		"Middle-drag orbits and tilts the Town camera around its focus, then releases")
 
 	var pip := town.residents[0]
-	var local_head := FileAccess.file_exists("res://builds/" + Resident.PrintHead.LOCAL_HEAD)
-	var expect_stl := local_head and not OS.get_cmdline_user_args().has("--original-sculpt")
-	_check(pip.uses_stl == expect_stl, "The installed character or requested fallback is active")
 	_check(_mounts_fit(pip) and _mounts_fit(town.residents[1]), "Each head, forepaw and hind leg has its own doll mount")
 	_check(_continuous_shell(pip) and _continuous_shell(town.residents[1]) and _continuous_shell(town.residents[2]),
 		"The starting garment shells have continuous surfaces around the torso")
@@ -174,38 +171,35 @@ func _run() -> void:
 	var saved_extra := bean.extra
 	var extra_choices := Resident.extra_choices()
 	var fruit_slot := extra_choices.find("Orange")
-	if bean.uses_stl:
-		_check(fruit_slot >= 0 and fruit_slot < extra_cards.size(), "The local orange has a wardrobe control")
-		if fruit_slot >= 0 and fruit_slot < extra_cards.size():
-			_tap(extras_category.get_global_rect().get_center())
-			await process_frame
-			_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
-			await process_frame
-			_check(extra_cards[fruit_slot].is_visible_in_tree() and extra_cards[fruit_slot].icon != null
-				and not extra_cards[0].is_visible_in_tree(), "More items opens the second page with the orange preview")
-			_tap(extra_cards[fruit_slot].get_global_rect().get_center())
-			_check(bean.head_space.get_node("Fruit").is_visible_in_tree() and _muzzle_matches(bean, "Happy")
-				and bean.clothes == 3, "The orange mounts on the head alongside the happy muzzle and coat")
-			_tap(expression_category.get_global_rect().get_center())
-			await process_frame
-			_tap(expression_cards[2].get_global_rect().get_center())
-			_check(_muzzle_matches(bean, "Surprised") and _muzzle_matches(pip, "Calm")
-				and not pip.head_space.get_node("Fruit").visible, "Changing Bean’s mouth and orange leaves Pip’s model neutral")
-			_tap(extras_category.get_global_rect().get_center())
-			await process_frame
-			_check(extra_cards[fruit_slot].button_pressed and extra_cards[fruit_slot].is_visible_in_tree(),
-				"Returning to Extras shows the page with the equipped item")
-			_tap(town.hud.wardrobe_arrows[0].get_global_rect().get_center())
-			await process_frame
-			_tap(extra_cards[5].get_global_rect().get_center())
-			_check(not bean.head_space.get_node("Fruit").visible and _muzzle_matches(bean, "Surprised"),
-				"Replacing the orange hides its sculpt and keeps the expression")
-			_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
-			await process_frame
-			_tap(extra_cards[fruit_slot].get_global_rect().get_center())
-			saved_extra = fruit_slot
-	else:
-		_check(fruit_slot == -1,"The fallback wardrobe omits the local-only orange")
+	_check(fruit_slot >= 0 and fruit_slot < extra_cards.size(), "The orange has a wardrobe control")
+	if fruit_slot >= 0 and fruit_slot < extra_cards.size():
+		_tap(extras_category.get_global_rect().get_center())
+		await process_frame
+		_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
+		await process_frame
+		_check(extra_cards[fruit_slot].is_visible_in_tree() and extra_cards[fruit_slot].icon != null
+			and not extra_cards[0].is_visible_in_tree(), "More items opens the second page with the orange preview")
+		_tap(extra_cards[fruit_slot].get_global_rect().get_center())
+		_check(bean.accessory_mesh.has_node("Fruit") and bean.accessory_mesh.get_node("Fruit").is_visible_in_tree() and _expression_matches(bean, "Happy")
+			and bean.clothes == 3, "The orange mounts on the head alongside the happy expression and coat")
+		_tap(expression_category.get_global_rect().get_center())
+		await process_frame
+		_tap(expression_cards[2].get_global_rect().get_center())
+		_check(_expression_matches(bean, "Surprised") and _expression_matches(pip, "Calm")
+			and not pip.accessory_mesh.has_node("Fruit"), "Changing Bean’s mouth and orange leaves Pip’s model neutral")
+		_tap(extras_category.get_global_rect().get_center())
+		await process_frame
+		_check(extra_cards[fruit_slot].button_pressed and extra_cards[fruit_slot].is_visible_in_tree(),
+			"Returning to Extras shows the page with the equipped item")
+		_tap(town.hud.wardrobe_arrows[0].get_global_rect().get_center())
+		await process_frame
+		_tap(extra_cards[5].get_global_rect().get_center())
+		_check(not bean.accessory_mesh.has_node("Fruit") and _expression_matches(bean, "Surprised"),
+			"Replacing the orange hides its sculpt and keeps the expression")
+		_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
+		await process_frame
+		_tap(extra_cards[fruit_slot].get_global_rect().get_center())
+		saved_extra = fruit_slot
 	var expected_extras: Array[int] = []
 	for index in range(1,extra_choices.size()):
 		if index != fruit_slot and index != Resident.SANTA_HAT and not extra_choices[index].is_empty():
@@ -253,7 +247,7 @@ func _run() -> void:
 		_tap(choice.get_global_rect().get_center())
 		_check(bean.expression == index and bean.faces[index].visible and bean.faces[index].get_child_count() > 0
 			and choice.button_pressed and bean.clothes == 3 and bean.extra == saved_extra
-			and (not bean.uses_stl or _muzzle_matches(bean, label)),
+			and _expression_matches(bean, label),
 			label + " changes the face and preserves the outfit")
 	var saved_expression := bean.expression
 	var previous_angle := town.dress_angle
@@ -261,13 +255,6 @@ func _run() -> void:
 	_check(town.dress_angle != previous_angle, "Turn around changes the preview angle")
 	_tap(town.hud.done.get_global_rect().get_center())
 	_check(town.view == Town.View.TOWN and not town.hud.wardrobe.visible, "Done returns to the prior view")
-	if not bean.uses_stl:
-		# Simulate a save from an installation with the optional orange.
-		var saved := ConfigFile.new()
-		var loaded := saved.load(wardrobe_path) == OK
-		if loaded:
-			saved.set_value(pip.resident_name, "extra", Resident.EXTRAS.size())
-		_check(loaded and saved.save(wardrobe_path) == OK, "A saved local-only orange is present in the fallback fixture")
 	town.free()
 	town = load("res://scenes/town.tscn").instantiate()
 	town.wardrobe_save_path = wardrobe_path
@@ -281,16 +268,15 @@ func _run() -> void:
 		"Bean’s coat, outfit and expression survive reopening the town")
 	_check(pip.clothes == 3 and pip.extra == 2 and pip.expression == 0 and clover.clothes == 4 and clover.extra == 3,
 		"The other residents retain their own outfits and supported extras")
-	if bean.uses_stl:
-		_check(bean.head_space.get_node("Fruit").visible and _muzzle_matches(bean, "Sad")
-			and not pip.head_space.get_node("Fruit").visible and _muzzle_matches(pip, "Calm"),
-			"Reload restores each resident’s orange visibility and mouth shape")
+	_check(bean.accessory_mesh.has_node("Fruit") and _expression_matches(bean, "Sad")
+		and not pip.accessory_mesh.has_node("Fruit") and _expression_matches(pip, "Calm"),
+		"Reload restores each resident’s orange and expression")
 	DirAccess.remove_absolute(wardrobe_path)
 	print("Starter street smoke: %d failures (%d checks)" % [failures, checks])
 	quit(1 if failures else 0)
 
 func _mounts_fit(doll: Resident) -> bool:
-	var head_parts := ["Skull", "Muzzle", "EyesL", "EyesR", "EarL", "EarR", "Fruit"] if doll.uses_stl else ["Head", "EarL", "EarR"]
+	var head_parts := ["Head", "EarL", "EarR"]
 	if not doll.head_joint.is_ancestor_of(doll.head_space) or doll.arms.size() != 2 or doll.legs.size() != 2:
 		return false
 	for part: String in head_parts:
@@ -321,17 +307,11 @@ func _continuous_shell(doll: Resident) -> bool:
 				return false
 	return not indices.is_empty()
 
-func _muzzle_matches(doll: Resident, pose: String) -> bool:
-	var muzzle := doll.head_space.get_node_or_null("Muzzle") as MeshInstance3D
-	if muzzle == null:
-		return false
-	if pose != "Calm" and muzzle.find_blend_shape_by_name(pose) < 0:
-		return false
-	for index in muzzle.get_blend_shape_count():
-		var name: StringName = muzzle.mesh.get_blend_shape_name(index)
-		if not is_equal_approx(muzzle.get_blend_shape_value(index), 1.0 if pose == name else 0.0):
+func _expression_matches(doll: Resident, pose: String) -> bool:
+	for face in doll.faces:
+		if face.visible != (face.name == pose):
 			return false
-	return true
+	return doll.faces[doll.expression].name == pose and doll.eyes[0].visible == (pose == "Surprised")
 
 func _check(condition: bool, detail: String) -> void:
 	checks += 1

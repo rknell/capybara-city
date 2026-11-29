@@ -49,7 +49,9 @@ The grocery test runs with `godot --headless --fixed-fps 60 --script tests/groce
 
 Run `godot --headless --fixed-fps 60 --path . --script tests/facilities.gd` to verify the type picker and filtered catalogue, template requirements, unreachable fixture feedback, visit cancellation and recovery after a path edit, staffed grocery checkout, need recovery at each venue, class enrollment, police response, and assignment, layout and uniform persistence. The type picker, grocery checklist and management panel were also inspected in a 1120 × 700 Linux window with the Mobile and Compatibility renderers.
 
-Run `godot --headless --fixed-fps 60 --path . --script tests/stands.gd` to verify that a customer can visit at night, calls the worker at the stand, waits for their arrival, and leaves the worker free to resume a queued errand after service.
+Run `godot --headless --fixed-fps 60 --path . --script tests/stands.gd` to verify that stands close at 18:00 and reopen at 08:00. During opening hours a customer calls the worker at the stand and waits for them to arrive. The worker can resume a queued errand after service.
+
+Run `godot --headless --fixed-fps 60 --path . --script tests/night_routine.gd` for scheduled closures without warnings, staggered evenings and mornings, evening dining and chores, TV and iPad use, route-based last call, leisure outings, bedtime after an ongoing meal, and the accelerated clock. Run `godot --headless --fixed-fps 60 --path . --script tests/lighting.gd` for twilight, overnight darkness and room lights responding to occupancy.
 
 ## Friendships
 

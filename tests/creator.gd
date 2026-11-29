@@ -27,27 +27,45 @@ func run() -> void:
 	root.add_child(town)
 	await process_frame
 	await process_frame
-	tap(town.hud.create_button.get_global_rect().get_center())
-	await process_frame
-	await process_frame
-	check(town.hud.creator.visible,"create button opens the form")
-	check(town.hud.confirm_creation.disabled and town.hud.creator_error.text.contains("free bed"),"creator explains the housing requirement on an empty island")
-	town.hud.creator_name.text = "Maple"
 	town.hud.creator_name.text_submitted.emit("Maple")
-	check(town.residents.size() == 3 and not FileAccess.file_exists(path),"Enter cannot create or save a capybara without housing")
-	town.hud.creator.hide()
+	check(not town.hud.creator.visible and town.residents.size() == 3 and not FileAccess.file_exists(path),
+		"an empty island has no creator and cannot add a resident")
 	town.editor.home_template(Vector2i(1,1))
-	town._create_resident("Maple","ecc38e",0,0)
-	check(town.residents.size() == 3,"a furnished home without road access does not qualify")
+	var first_bed_key: Vector4i = town.editor.pieces.keys().filter(func(key): return town.editor.pieces[key][0] == "Bed")[0]
+	town._open_bed_picker(first_bed_key)
+	check(not town.hud.bed_create_button.is_visible_in_tree() and not town.hud.bed_status.text.is_empty(),
+		"a furnished home without road access explains why the bed is unavailable")
 	town.editor.tool = "Road"
 	town.editor.start_road(town.editor.center(Vector2i(-25,7)))
 	town.editor.extend_road(town.editor.center(Vector2i(24,7)))
 	town.editor.commit()
-	tap(town.hud.create_button.get_global_rect().get_center())
+	town.editor.home_template(Vector2i(7,1))
+	check(town.home.free_beds().size() == 2,"both homes have a free bed")
+	var other_bed: String = town.home.free_beds()[0]
+	var bed_id: String = town.home.free_beds()[1]
+	var bed_key: Vector4i = town.home.bed_plot(bed_id).bed_locations[bed_id]
+	await open_creator(town,bed_key)
+	check(town.hud.creator.visible and not town.hud.confirm_creation.disabled
+		and town.hud.creator_home.text.ends_with("%d, %d" % [bed_key.y,bed_key.z]),"the free bed opens the creator and identifies the chosen bed")
+	var escape := InputEventKey.new()
+	escape.physical_keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape,true)
+	town.hud.creator_name.text_submitted.emit("Maple")
+	check(not town.hud.creator.visible and town.home.bed_owner(bed_id) == null and town.residents.size() == 3,
+		"canceling leaves the chosen bed free")
+	await open_creator(town,bed_key)
+	town.editor.demolish(bed_key)
+	town.hud.creator_name.text = "Maple"
+	town.hud.creator_name.text_submitted.emit("Maple")
+	check(town.residents.size() == 3 and town.home.free_beds() == [other_bed] and town.hud.confirm_creation.disabled,
+		"submission rejects a removed bed even if another bed is free")
+	town.hud.creator.hide()
+	town.editor.undo()
+	town._build_action("Build")
+	await open_creator(town,bed_key)
 	await process_frame
 	await process_frame
-	check(not town.hud.confirm_creation.disabled and town.home.free_beds().size() == 1,"connecting the house unlocks creation")
-	var bed_id: String = town.home.free_beds()[0]
 	check(town.hud.creator_model.coat_color == "ecc38e" and not town.hud.creator_model.is_child,"preview starts with the default look")
 	var random_button := town.hud.random_name_button.get_global_rect().get_center()
 	tap(random_button)
@@ -69,34 +87,40 @@ func run() -> void:
 		tap(coat_button.get_global_rect().get_center())
 	for button in town.hud.creation_buttons.slice(1):
 		tap(button.get_global_rect().get_center())
+	var beanie := Town.Resident.extra_choices().find("Frog beanie")
+	var extra_button := town.hud.creation_buttons[2]
+	for step in range(1, town.hud._creation_choices(2).find("Frog beanie")):
+		tap(extra_button.get_global_rect().get_center())
 	var preview := town.hud.creator_model
-	check(preview.coat_color == "a5afb4" and preview.clothes == 1 and preview.extra == 1 and preview.is_child,"each appearance choice updates the preview before Create")
+	check(preview.coat_color == "a5afb4" and preview.clothes == 1 and preview.extra == beanie and preview.is_child
+		and preview.accessory_mesh.get_child_count() > 0,"each appearance choice updates the child preview before Create")
 	var clothes_button := town.hud.creation_buttons[1]
-	var outfits := Town.Resident.default_clothes()
-	for label: String in outfits.slice(2):
-		await process_frame
+	var default_clothes := Town.Resident.default_clothes()
+	var new_outfits := default_clothes.slice(6)
+	check(new_outfits.size() == 20, "the creator has twenty additional default outfits")
+	for label: String in default_clothes.slice(2):
 		tap(clothes_button.get_global_rect().get_center())
-		check(clothes_button.text.begins_with(label) and town.hud.creator_model.outfit_name.begins_with(label),
-			"creator previews the selected outfit · "+label)
+		preview = town.hud.creator_model
+		check(clothes_button.text.begins_with(label) and preview.outfit_name.begins_with(label)
+			and preview.clothing_mesh.get_child_count() > 0, "the creator fits and previews " + label)
 	for step in 2:
-		await process_frame
 		tap(clothes_button.get_global_rect().get_center())
-	await process_frame
 	town.wardrobe_save_path = path.path_join("missing-folder/wardrobe.cfg")
 	tap(town.hud.confirm_creation.get_global_rect().get_center())
 	var home_save := ConfigFile.new()
-	check(town.residents.size() == 3 and town.home.free_beds() == [bed_id]
+	check(town.residents.size() == 3 and bed_id in town.home.free_beds()
 		and home_save.load(town.home.path) == OK and home_save.get_value("home","beds").is_empty(),
 		"a failed wardrobe save leaves the resident unpublished and the bed available")
 	town.wardrobe_save_path = path
 	tap(town.hud.confirm_creation.get_global_rect().get_center())
-	check(town.residents.size() == 4 and town.view == Town.View.DRESS,"create resident and enter wardrobe")
+	check(town.residents.size() == 4 and town.view == Town.View.DRESS and not town.building,
+		"creating from a bed in Build opens the wardrobe")
 	if town.residents.size() == 4:
 		var maple := town.residents[3]
-		check(maple.resident_name == "Maple" and maple.clothes == 1 and maple.extra == 1 and maple.coat_color == "a5afb4" and maple.is_child,"custom name and previewed appearance applied")
+		check(maple.resident_name == "Maple" and maple.clothes == 1 and maple.extra == beanie and maple.coat_color == "a5afb4" and maple.is_child,"custom name and previewed appearance applied")
 		check(town.home.bed_owner(bed_id) == maple and town.home.has_reachable_bed(maple),"creation reserves the bed and moves the capybara in")
-		town._create_resident("Peaches","ecc38e",0,0)
-		check(town.residents.size() == 4 and town.home.free_beds().is_empty(),"an occupied bed cannot be reused to create another capybara")
+		town._create_resident(bed_id,"Peaches","ecc38e",0,0)
+		check(town.residents.size() == 4 and town.home.free_beds() == [other_bed],"creation never substitutes a different free bed")
 		await process_frame
 		tap(town.hud.wardrobe_categories["Coat"].get_global_rect().get_center())
 		await process_frame
@@ -112,12 +136,27 @@ func run() -> void:
 		await process_frame
 		tap(coat_cards[6].get_global_rect().get_center())
 		check(maple.coat_color == "5c555d" and maple.coat_material.get_shader_parameter("coat_color") == Color("5c555d")
-			and coat_cards[6].button_pressed and maple.clothing_mesh == clothes_mesh and maple.extra == 1
+			and coat_cards[6].button_pressed and maple.clothing_mesh == clothes_mesh and maple.extra == beanie
 			and town.hud.resident_coat_icons[3].self_modulate == Color("5c555d") and town.hud.wardrobe_error.text.is_empty(),
 			"changing an existing resident's coat updates the model and roster and keeps their clothes and extra")
-		var final_outfit := Town.Resident.CLOTHES.find(outfits.back())
-		town._wear_selected(false,final_outfit)
+		tap(town.hud.wardrobe_categories["Clothes"].get_global_rect().get_center())
+		var clothes_cards: Array = town.hud.wardrobe_cards["Clothes"]
+		for page in 4:
+			tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
+			await process_frame
+		var final_card: Button = clothes_cards.back()
+		var final_outfit := Town.Resident.CLOTHES.find(new_outfits.back())
+		check(final_card.is_visible_in_tree() and final_card.icon != null, "the final clothes page previews the last new outfit")
+		tap(final_card.get_global_rect().get_center())
+		check(maple.clothes == final_outfit and final_card.button_pressed and maple.extra == beanie,
+			"a wardrobe card equips the new outfit and keeps the extra")
+		var boba_hat := Town.Resident.extra_choices().find("Boba tea hat")
+		town._wear_selected(true,boba_hat)
 		var id := maple.resident_id
+		town.set_view(Town.View.TOWN)
+		town._open_bed_picker(bed_key)
+		check(not town.hud.bed_create_button.is_visible_in_tree() and town.hud.bed_options.visible,
+			"an occupied bed keeps the existing assignment options")
 		town.free()
 
 		var reloaded := Town.new()
@@ -128,12 +167,13 @@ func run() -> void:
 		check(reloaded.residents.size() == 4,"custom resident reloads")
 		if reloaded.residents.size() == 4:
 			var restored := reloaded.residents[3]
-			check(restored.resident_id == id and restored.resident_name == "Maple" and restored.clothes == final_outfit and restored.extra == 1 and restored.coat_color == "5c555d","stable ID and edited appearance reload")
+			check(restored.resident_id == id and restored.resident_name == "Maple" and restored.clothes == final_outfit
+				and restored.extra == boba_hat and restored.coat_color == "5c555d","stable ID and edited appearance reload")
 			check(reloaded.home.bed_owner(bed_id) == restored,"bed assignment reloads for custom resident")
-		for x in [-23,-17,-11,-5,7,13,19]:
+		for x in [-23,-17,-11,-5,13,19]:
 			reloaded.editor.home_template(Vector2i(x,1))
 		for label in ["Peaches","Poppy","Biscuit","Honey","Mochi","Wren","Sandy"]:
-			reloaded._create_resident(label,"ecc38e",0,0)
+			reloaded._create_resident(reloaded.home.free_beds()[0],label,"ecc38e",0,0)
 		reloaded.set_view(Town.View.TOWN)
 		reloaded.select_index(0)
 		await process_frame
@@ -186,3 +226,11 @@ func run() -> void:
 		DirAccess.remove_absolute(file)
 	print("Creator failures: ",failed)
 	quit(int(failed != 0))
+
+func open_creator(town: Town, bed: Vector4i) -> void:
+	town._open_bed_picker(bed)
+	await process_frame
+	await process_frame
+	tap(town.hud.bed_create_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame

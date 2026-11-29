@@ -2,6 +2,7 @@ extends RefCounted
 
 const HOME := "Home"
 const OFFICE := "Office"
+const OFFICE_DESK := "Office desk"
 const GROCERY := "Grocery store"
 const SCHOOL := "School"
 const POLICE := "Police station"
@@ -9,7 +10,13 @@ const MAKEUP := "Makeup shop"
 const MAKEUP_CHAIR := "Salon chair"
 const MAKEUP_COUNTER := "Makeup counter"
 const EXAM_TABLE := "Exam table"
+const PAW_SCALE := "Paw-print scale"
+const TOY_BASKET := "Waiting-room toy basket"
 const STICKER_DISPENSER := "Sticker dispenser"
+const EYE_CHART := "Capybara eye chart"
+const XRAY_LIGHTBOX := "X-ray lightbox"
+const CLINIC_WALL_DECOR := [EYE_CHART,XRAY_LIGHTBOX]
+const CLINIC_FURNITURE := ["Supply trolley",PAW_SCALE,TOY_BASKET,STICKER_DISPENSER,"Frosted privacy screen"]
 const OUTDOORS := "Outdoor space"
 const RESTAURANT := "Restaurant"
 const CINEMA := "Cinema"
@@ -18,11 +25,14 @@ const FISHING := "Fishing"
 const MALL := "Mall"
 const TREE_POSE := "Pose by the tree"
 const TRACK := ["Sushi belt straight","Sushi belt corner"]
+const SUSHI_ROBOT := "Sushi delivery robot"
 const DRINKS := "Drinks fridge"
 const SERVICE_COUNTER := "Service counter"
 const BUS_CART := "Bus cart"
 const FERN := "Potted fern"
 const SIDE_TABLE := "Side table"
+const TABLE_VARIANTS := ["Round oak table","Farmhouse table","Terrazzo table","Bistro table","Glass-top table"]
+const CHAIR_VARIANTS := ["Spindle chair","Rattan chair","Velvet chair","Bistro chair","Ladderback chair"]
 const TABLETOP_HEIGHTS := {
 	"Table": .62, SIDE_TABLE: .43, "Café table": .595, "Dining table": .595,
 	"Picnic table": .5925, "Pottery worktable": .7675
@@ -39,7 +49,9 @@ const LAUNDRY_APPLIANCES := [WASHER,DRYER]
 const LAUNDRY_FIXTURES := LAUNDRY_APPLIANCES + [WARDROBE]
 const FRIDGES := ["Fridge","Retro fridge","Futuristic fridge","Glass-door fridge","Country fridge"]
 const COUNTERS := ["Oak kitchen counter","Mint kitchen counter","Slate kitchen counter","Butcher-block counter","Marble kitchen counter"]
-const SINKS := ["Farmhouse sink","Stainless double sink","Stone kitchen sink"]
+const FARMHOUSE_SINK := "Farmhouse sink"
+const COUNTERTOP_SINKS := ["Stainless double sink","Stone kitchen sink"]
+const SINKS := [FARMHOUSE_SINK] + COUNTERTOP_SINKS
 const LAMPS := ["Pleated floor lamp","Arc floor lamp","Tripod lamp","Mushroom lamp","Reading lamp"]
 const LIGHTS := ["Globe light","Paper lantern light","Glass lantern","Star light","Bamboo light"]
 const COUCH := "Couch"
@@ -58,6 +70,7 @@ const KITCHEN_USE := {
 	"Air fryer":"Air-fry potato bites",
 }
 const KITCHEN_APPLIANCES := ["Stand mixer","Toaster","Home oven","Air fryer"]
+const COUNTERTOP_FIXTURES := KITCHEN_APPLIANCES + COUNTERTOP_SINKS
 const BAKERY := "Bakery"
 const LIBRARY := "Library"
 const GARDEN := "Community garden"
@@ -86,9 +99,9 @@ const TYPES := {
 	GROCERY: {"fixtures":["Grocery shelf","Fridge","Register","Trolley return"], "uniform":6, "role":"Grocer"},
 	"Clothes shop": {"finish":["Rose floor","Cream wall"], "fixtures":["Clothes rack","Fitting mirror"], "uniform":7, "role":"Shop assistant",
 		"activity":"Try on clothes", "needs":["Boredom"]},
-	"Café": {"finish":["Ivory floor","Sage wall"], "fixtures":["Coffee counter","Café table"], "uniform":12, "role":"Barista",
-		"activity":"Have a café meal", "needs":["Friendship","Hunger"]},
-	RESTAURANT: {"finish":["Cocoa floor","Cream wall"], "fixtures":["Range","Dining table","Chair",DRINKS,SERVICE_COUNTER],
+	"Café": {"finish":["Ivory floor","Sage wall"], "fixtures":["Coffee counter","Café table","Fridge"], "uniform":12, "role":"Barista",
+		"furniture":["Chair"], "activity":"Have a café meal", "needs":["Friendship","Hunger"]},
+	RESTAURANT: {"finish":["Cocoa floor","Cream wall"], "fixtures":["Range","Dining table","Chair",DRINKS,SERVICE_COUNTER,"Fridge"],
 		"furniture":[BUS_CART], "uniform":8, "role":"Chef",
 		"activity":"Dine at the restaurant", "needs":["Friendship","Hunger"]},
 	SCHOOL: {"finish":["Honey floor","Sky wall"], "fixtures":["Teacher desk","Student desk"], "uniform":9, "role":"Teacher",
@@ -97,13 +110,13 @@ const TYPES := {
 	"Gym": {"finish":["Lilac floor","Mint wall"], "fixtures":["Weights rack","Exercise mat"], "uniform":10, "role":"Trainer",
 		"activity":"Work out", "needs":["Fitness"]},
 	"Doctor": {"finish":["Tile floor","Ivory wall"], "fixtures":["Waiting chair",EXAM_TABLE], "uniform":3, "extra":2, "role":"Doctor",
-		"activity":"Get a check-up", "needs":["Health"], "furniture":[STICKER_DISPENSER]},
+		"activity":"Get a check-up", "needs":["Health"], "furniture":CLINIC_FURNITURE},
 	MAKEUP: {"finish":["Rose floor","Cream wall"], "fixtures":["Mirror",MAKEUP_CHAIR], "uniform":7, "role":"Makeup artist",
 		"furniture":[MAKEUP_COUNTER], "activity":"Get makeup and skin care", "needs":["Beauty","Skin care"]},
 	CINEMA: {"finish":["Slate floor","Ivory wall"], "fixtures":["Ticket counter","Movie screen","Cinema seat"], "uniform":7,
 		"role":"Cinema attendant", "activity":"Watch a movie", "needs":["Boredom","Friendship"]},
 	SUSHI: {"finish":["Ivory floor","Sage wall"], "fixtures":["Range","Sushi belt","Chair"], "uniform":8,
-		"role":"Chef", "activity":"Eat at the sushi train", "needs":["Friendship","Hunger"]},
+		"furniture":[SUSHI_ROBOT], "role":"Chef", "activity":"Eat at the sushi train", "needs":["Friendship","Hunger"]},
 	BAKERY: {"finish":["Honey floor","Cream wall"], "fixtures":["Bakery oven","Takeaway counter","Pastry display"],
 		"activity":"Pick up pastries", "needs":["Hunger"], "role":"Baker", "uniform":8},
 	LIBRARY: {"finish":["Oak floor","Sage wall"], "fixtures":["Return desk","Reading chair","Bookshelf","Story rug"],
@@ -120,15 +133,21 @@ const TYPES := {
 	SPRINGS: {"fixtures":["Changing booth",WARM_POOL,"Towel rack"],
 		"activity":"Soak in the hot springs", "needs":["Tiredness","Friendship"]},
 	PLAYGROUND: {"fixtures":PLAY_EQUIPMENT, "activity":"Play at the playground", "needs":["Boredom"]},
+	OFFICE: {"finish":["Ivory floor","Sky wall"], "fixtures":[OFFICE_DESK], "role":"Office worker", "uniform":0, "furniture":["Chair","Table"]},
 }
-const APPLIANCES := ["Coffee counter","Range","Evidence locker","Weights rack",DRINKS,"Ticket counter",SERVICE_COUNTER,MAKEUP_COUNTER] + TRACK + LEISURE_APPLIANCES
+const APPLIANCES := ["Coffee counter","Range","Evidence locker","Weights rack",DRINKS,"Ticket counter",SERVICE_COUNTER,MAKEUP_COUNTER] + TRACK + [SUSHI_ROBOT] + LEISURE_APPLIANCES
 const FURNITURE := ["Clothes rack","Fitting mirror","Café table","Dining table","Teacher desk","Student desk",
-	"Dispatch desk","Exercise mat","Waiting chair",EXAM_TABLE,"Movie screen","Cinema seat",BUS_CART,CROP_BED,STICKER_DISPENSER] + LEISURE_FURNITURE
+	"Dispatch desk","Exercise mat","Waiting chair",EXAM_TABLE,"Movie screen","Cinema seat",BUS_CART,CROP_BED,OFFICE_DESK] + LEISURE_FURNITURE + CLINIC_FURNITURE
 const FIXTURES := APPLIANCES + FURNITURE + PLAY_EQUIPMENT
 const PUPIL_UNIFORM := 11
+const STOCKED_MEAL_VENUES := ["Café",RESTAURANT]
 const MEAL_VENUES := ["Café",RESTAURANT,SUSHI,PICNIC,BAKERY]
 
 static func fixture_kind(item: String) -> String:
+	if item in TABLE_VARIANTS:
+		return "Table"
+	if item in CHAIR_VARIANTS:
+		return "Chair"
 	if item in FRIDGES:
 		return "Fridge"
 	if item in BATHTUBS:

@@ -85,10 +85,10 @@ func run() -> void:
 	editor.extend_road(editor.center(Vector2i(18,7)))
 	editor.commit()
 	var house := editor.structure_template(Vector2i(-9,1),Facilities.HOME)
-	town._create_resident("Peaches","f1d29e",0,0)
+	var bed: String = home.graph.structure_rooms[house].beds.keys()[0]
+	town._create_resident(bed,"Peaches","f1d29e",0,0)
 	town.set_view(Town.View.TOWN)
 	var peaches := town.residents[3]
-	var bed: String = home.graph.structure_rooms[house].beds.keys()[0]
 	check(home.bed_owner(bed) == peaches and home.has_reachable_bed(peaches),"player-created customer moves into a reachable home")
 	editor.structure_template(Vector2i(-3,1),Facilities.HOME)
 	home.move_in(artist)
@@ -149,9 +149,8 @@ func run() -> void:
 	town.select_index(0)
 	check(town._open_facility(id),"manage the new makeup shop")
 	check(town.hud.facility_visit.disabled,"opening requires a makeup artist")
-	await tap(town.hud.facility_staff.toggle)
+	check(town.hud.facility_staff.menu.visible,"an unstaffed makeup shop opens with the picker visible")
 	await tap(town.hud.facility_picker.rows[0])
-	await tap(town.hud.facility_assign)
 	check(home.facility_worker(id) == artist and home.facility_ready(id),"staff the chair using the management panel")
 	check(home.makeup_demand() == 3,"the assigned artist is excluded from their own shop's demand")
 	town._close_furniture()
@@ -159,22 +158,37 @@ func run() -> void:
 	var clover := town.residents[1]
 	var bean := town.residents[2]
 	var customers := [clover,bean,peaches]
-	var saw_facial := false
+	var seated: Town.Resident
 	for frame in 1200:
 		await physics_frame
 		for customer in customers:
 			var facial: Node3D = home.routines[customer].skin_care
 			if customer.sitting and facial != null and facial.slices.size() == 2:
-				saw_facial = facial.slices.all(func(slice): return slice.visible and slice.scale.x > .98)
-				if saw_facial:
+				if facial.slices.all(func(slice): return slice.visible and slice.scale.x > .98):
+					seated = customer
 					break
-		if saw_facial:
+		if seated != null:
 			break
-	check(saw_facial,"a customer sits and the cucumbers settle over both eyes without a Visit command")
+	check(seated != null,"a customer sits and the cucumbers settle over both eyes without a Visit command")
+	var do_makeup: Button = town.hud.home_buttons["Do makeup"]
+	check(not do_makeup.visible,"the salon artist has no direct makeup action")
+	if seated != null:
+		var aim := seated.position + Vector3.UP*.9
+		town.town_focus = aim
+		town.town_orbit_tilt = deg_to_rad(45.0)
+		town._update_camera()
+		tap_at(town.camera.unproject_position(aim))
+		check(town.selected == seated and do_makeup.is_visible_in_tree(),"tapping the seated customer shows Do makeup")
+		await tap(do_makeup)
+		check(town.salon.visible and town.salon.workspace.visible and town.salon_guest == seated,
+			"Do makeup opens the editor directly for the tapped customer")
+		town._close_salon()
+		check(seated.sitting and home.routines[seated].visit_id == id,"closing the editor keeps the existing visit")
 	var path_tile := Vector4i(0,anchor.x+2,anchor.y+3,0)
 	editor.demolish(path_tile)
 	check(not home.facility_ready(id),"blocked access pauses service")
-	check("! Unreachable Salon chair" in home.building_checklist(id,Facilities.MAKEUP),"a disconnected chair is unreachable")
+	check(home.building_checklist(id,Facilities.MAKEUP).back() == "○ Connect the door to a road or sidewalk",
+		"a disconnected salon shows the path step")
 	check(customers.all(func(customer): return not customer.has_blush and home.routines[customer].visit_id.is_empty()),"breaking the path cancels visits without granting blush")
 	check(customers.all(func(customer): return not customer.head_space.has_node("SkinCare")),"canceling removes the facial immediately")
 	for frame in 180:

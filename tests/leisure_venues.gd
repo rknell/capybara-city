@@ -35,7 +35,9 @@ func done(routine, companion = null) -> bool:
 
 func go_together(id: String, first, second) -> bool:
 	var home := town.home
-	home.game_time += 100
+	var type := home.facility_type(id)
+	first.next_outing.erase(type)
+	second.next_outing.erase(type)
 	var seats := home.visit_options(id,first.resident)
 	if seats.is_empty():
 		return false
@@ -79,7 +81,7 @@ func run() -> void:
 		return
 	var primary_bed: String = home.graph.structure_rooms[home_a].beds.keys()[0]
 	check(home.assign_bed(first.resident,primary_bed),"assign pottery display home")
-	town._create_resident("Poppy","ecc38e",0,0)
+	town._create_resident(town.home.free_beds()[0],"Poppy","ecc38e",0,0)
 	var worker: CharacterBody3D = town.residents.back()
 	var worker_routine = home.routines[worker]
 	town.set_view(Town.View.TOWN)

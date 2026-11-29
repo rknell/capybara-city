@@ -25,9 +25,13 @@ func run() -> void:
 	var adult := town.residents[1]
 	var child := town.residents[2]
 	var parcel_owner_id := ""
+	var workwear_roles: Array = Facilities.TYPES.keys().filter(func(type): return Facilities.TYPES[type].has("role"))
+	workwear_roles.append_array(editor.STANDS + ["Waiter","Pupil","Shop duty"])
+	for role: String in workwear_roles:
+		check(Town.Resident.Wardrobe.WORKWEAR.get(role,{}).size() == 2,"two new workwear options · "+role)
 	home.next_decision = 10000.0
 	town._build_action("Build")
-	check(town.hud.type_panel.visible,"Build opens the type picker")
+	check(town.hud.type_panel.visible,"Build opens the structure picker")
 	town._build_action("Type:Grocery store")
 	check(town.category == "Floor" and town.hud.checklist_panel.visible and town.structure_id.is_empty(),
 		"type opens flooring and the checklist before the first placement")
@@ -38,12 +42,12 @@ func run() -> void:
 	var grocery_tools: Array = town.hud.palette_options.duplicate()
 	grocery_tools.sort()
 	var grocery_fixtures: Array = Facilities.TYPES[Facilities.GROCERY].fixtures.duplicate()
-	grocery_fixtures.append_array(Facilities.FRIDGES.slice(1))
+	grocery_fixtures.append_array(Facilities.FRIDGES.slice(1) + Facilities.LAMPS + Facilities.LIGHTS)
 	grocery_fixtures.sort()
 	check(grocery_tools == grocery_fixtures,"grocery shows its own appliances")
 	town._build_action("Bed")
 	check(editor.tool != "Bed","a hidden item cannot be selected")
-	check("○ Missing Grocery shelf" in home.building_checklist(grocery_id,Facilities.GROCERY),"draft reports missing fixtures")
+	check(home.building_checklist(grocery_id,Facilities.GROCERY) == ["○ Enclose the walls"],"draft shows the first building step")
 	editor.undo()
 	check(not editor.structures.has(grocery_id),"undo removes a site designation")
 	town._build_action("Done")
@@ -57,6 +61,34 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(not town.workplace_signs[house].sign.visible,"a ready home has no warning")
+	var house_floor: Vector3 = editor.center(editor.structures[house].cell+Vector2i(2,2))+Vector3.UP*.06
+	var house_at := town.camera.unproject_position(house_floor)
+	for pressed in [true,false]:
+		var click := InputEventMouseButton.new()
+		click.position = house_at
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		root.push_input(click,true)
+	check(town.building and town.structure_id == house and town.hud.facility_panel.visible
+		and town.hud.facility_title.text == Facilities.HOME,"clicking a home opens editing and its stats")
+	town._build_action("Walls")
+	town._begin_build(town.camera.unproject_position(house_floor))
+	check(town.hud.facility_panel.visible,"choosing and using editing tools keeps the stats open")
+	await process_frame
+	await process_frame
+	var close: Button = town.hud.buttons.filter(func(button):
+		return button.text == "Close" and town.hud.facility_panel.is_ancestor_of(button))[0]
+	for pressed in [true,false]:
+		var tap := InputEventScreenTouch.new()
+		tap.position = close.get_global_rect().get_center()
+		tap.pressed = pressed
+		root.push_input(tap,true)
+	check(town.building and town.structure_id == house and not town.hud.facility_panel.visible,
+		"closing the stats keeps the house open for editing")
+	town.hud.manage_button.pressed.emit()
+	check(town.hud.facility_panel.visible,"Manage reopens the edited building's stats")
+	town._build_action("Done")
+	check(not town.hud.facility_panel.visible,"leaving the editor dismisses the stats")
 	var ids := {}
 	# This fixture has room for the original staffing venues. Larger venues have their own layout tests.
 	var staffed_types := [Facilities.GROCERY,"Clothes shop","Café",Facilities.RESTAURANT,
@@ -67,6 +99,37 @@ func run() -> void:
 		ids[type] = editor.structure_template(anchor,type)
 		check(not ids[type].is_empty(),"place template · "+type)
 		check(home.building_checklist(ids[type],type).filter(func(line): return String(line).begins_with("✓")).size() == 4+Facilities.TYPES[type].fixtures.size(),"template has a door, pathway and reachable fixtures · "+type)
+
+	var clinic_id: String = ids["Doctor"]
+	var clinic_anchor: Vector2i = editor.structures[clinic_id].cell
+	town.use_structure("Doctor",clinic_id)
+	for item: String in Facilities.CLINIC_FURNITURE:
+		check(item in town.build_options("Furniture"),"clinic furniture is placeable · "+item)
+	for item: String in Facilities.CLINIC_WALL_DECOR:
+		check(item in town.build_options("Walls"),"clinic wall decor is placeable · "+item)
+	var chart_wall := Vector4i(0,clinic_anchor.x,clinic_anchor.y+1,2)
+	var chart_key := chart_wall+Vector4i(0,0,0,2)
+	editor.tool = Facilities.EYE_CHART
+	editor.aim_wall_decor(chart_wall)
+	editor.rotate_piece()
+	editor.commit()
+	check(editor.pieces[chart_key] == [Facilities.EYE_CHART,1],"clinic wall decor can switch sides")
+	editor.undo()
+	check(editor.pieces[chart_key] == [Facilities.EYE_CHART,0],"undo restores the original chart side")
+	check(Town.Resident.STETHOSCOPE in Town.Resident.extra_choices(),"duck stethoscope is available in Dress")
+	editor.turns = 0
+	var scale_cell := clinic_anchor+Vector2i(2,0)
+	var scale_needle: Node3D = editor.nodes[Vector4i(0,scale_cell.x,scale_cell.y,1)].get_node("ScaleNeedle")
+	check(not home.graph.blocked(scale_cell),"residents can step onto the paw-print scale")
+	var original_position := adult.position
+	adult.position = editor.center(scale_cell)
+	for frame in 34:
+		await physics_frame
+	check(is_equal_approx(scale_needle.rotation.y,.23),"the scale needle settles when a resident steps on")
+	adult.position = original_position
+	for frame in 34:
+		await physics_frame
+	check(is_equal_approx(scale_needle.rotation.y,-.83),"the scale needle resets when a resident steps off")
 
 	var bed: String = home.graph.structure_rooms[house].beds.keys()[0]
 	check(not home.assign_facility(ids["Café"],worker,true),"a free but unassigned bed does not qualify a worker")
@@ -82,7 +145,7 @@ func run() -> void:
 
 	town.select_index(0)
 	check(town._open_facility(ids["Café"]),"open café staffing before testing home access")
-	town.hud.facility_staff.toggle.pressed.emit()
+	var barista_row := town.hud.facility_picker.rows[0]
 	editor.demolish(Vector4i(0,-17,4,0))
 	town._update_facility()
 	var home_warning: Dictionary = town.workplace_signs[house]
@@ -91,12 +154,13 @@ func run() -> void:
 		and home_sign.get_global_rect().get_center().is_equal_approx(town.camera.unproject_position(home_warning.center)),
 		"breaking the home path puts an exclamation mark over the home")
 	check(home.bed_owner(bed) == worker and not home.assign_facility(ids["Café"],worker,true)
-		and town.hud.facility_assign.disabled and town.hud.facility_assign.text.contains("reachable bed"),
-		"an assigned but unreachable bed blocks staffing and explains why")
+		and barista_row.disabled and "Connect the door to a road or sidewalk" in barista_row.text
+		and "Can’t reach their bed" not in barista_row.text,
+		"a disconnected home blocks staffing and shows the path fix")
 	editor.undo()
 	town._update_facility()
 	check(not town.workplace_signs[house].sign.visible,"repairing the home path clears the warning")
-	check(not town.hud.facility_assign.disabled,"repairing the path restores eligibility")
+	check(not barista_row.disabled,"repairing the path restores eligibility")
 	town._close_furniture()
 	var pupil_home := editor.structure_template(Vector2i(-25,1),Facilities.HOME)
 	home.move_in(child)
@@ -119,21 +183,27 @@ func run() -> void:
 	town.select_index(1)
 	check(town.hud.location_buttons["Find home"].disabled and town.hud.location_buttons["Find business"].disabled,
 		"an unassigned resident has no location jumps")
+	town.set_view(Town.View.DRESS)
+	check(not town.hud.wardrobe_categories["Workwear"].visible,"unassigned residents have no workwear tab")
+	town.set_view(Town.View.TOWN)
 	town.select_index(2)
 	check(town._open_facility(ids[Facilities.GROCERY]),"open grocery assignment panel")
-	check(not town.hud.facility_staff.menu.visible,"staff editor starts collapsed")
+	check(town.hud.facility_staff.menu.visible,"unstaffed venues open with the staff picker visible")
 	check(town.hud.facility_visit.text == "Shop as " + child.resident_name,"children can still visit workplaces")
-	town.hud.facility_staff.toggle.pressed.emit()
-	check("Café" in town.hud.facility_picker.rows[0].text and "Barista" in town.hud.facility_picker.rows[0].text
-		and town.hud.facility_picker.rows[0].button_pressed and not town.hud.facility_picker.rows[2].visible,
-		"the job picker defaults to an adult and excludes the child")
-	check(town.hud.facility_assign.text == "Reassign as grocer","call out an existing job change")
-	town.hud.facility_assign.pressed.emit()
-	check(home.facility_worker(ids[Facilities.GROCERY]) == worker and home.facility_worker(ids["Café"]) == null,"selecting and reassigning moves the worker")
+	var grocery_picker := town.hud.facility_picker
+	check("Café" in grocery_picker.rows[0].text and "Barista" in grocery_picker.rows[0].text
+		and "Reassign as grocer" in grocery_picker.rows[0].text and "Unassigned" in grocery_picker.rows[1].text
+		and not grocery_picker.rows[2].visible,"the picker distinguishes assigned and unassigned adults")
+	grocery_picker.rows[0].pressed.emit()
+	check(home.facility_worker(ids[Facilities.GROCERY]) == worker and home.facility_worker(ids["Café"]) == null,"one click reassigns the worker")
+	check(town.hud.facility_visit.text == "Shop as " + child.resident_name,"staff assignment keeps the current visitor")
 	check(town._open_facility(ids[Facilities.SCHOOL]),"open school enrollment")
-	town.hud.facility_staff.toggle.pressed.emit()
-	check(town.hud.facility_picker.rows[2].visible and town.hud.facility_picker.rows[2].button_pressed
-		and town.hud.facility_assign.text == "Remove pupil","children still appear for school enrollment")
+	var pupil_row := town.hud.facility_picker.rows[2]
+	check(pupil_row.is_visible_in_tree() and "Remove pupil" in pupil_row.text,"children still appear for school enrollment")
+	pupil_row.pressed.emit()
+	check(home.facility_jobs.get(child.resident_id) == null and "Assign as pupil" in pupil_row.text,"the pupil row removes enrollment")
+	pupil_row.pressed.emit()
+	check(home.facility_jobs.get(child.resident_id) == ids[Facilities.SCHOOL],"one click enrolls a pupil")
 	town._close_furniture()
 
 	for type: String in ids:
@@ -143,13 +213,15 @@ func run() -> void:
 		var visitor := child if type == Facilities.SCHOOL else adult
 		var guest = home.routines[visitor]
 		check(home.assign_facility(id,worker,true),"assign trade · "+type)
+		if type in Facilities.STOCKED_MEAL_VENUES:
+			home.set_food(room.fridges.keys()[0],home.CAPACITY)
 		check(worker.uniform == Facilities.TYPES[type].uniform,"wear trade uniform · "+type)
 		if type == Facilities.SCHOOL:
 			check(not home.assign_facility("missing",child,true),"invalid assignments rejected")
 			check(home.assign_facility(id,child,true) and child.uniform == Facilities.PUPIL_UNIFORM,"enroll child and wear school uniform")
 		worker.position = editor.center(anchor+Vector2i(2,5))
 		visitor.position = editor.center(anchor+Vector2i(1,5))
-		home.game_time = 23.0*home.HOUR
+		home.game_time = home.MORNING
 		check(home.facility_ready(id) and home.called_worker(id) == null,"staff wait for a service call · "+type)
 		if type == Facilities.GROCERY:
 			guest.buy(room.register_id,"Milk")
@@ -222,19 +294,42 @@ func run() -> void:
 				guest.needs[need] = 10.0
 			guest.choose_activity()
 			check(not guest.visit_id.is_empty(),"autonomous visit starts · "+type)
+			if type == "Doctor":
+				var overflow = home.routines[child]
+				child.position = editor.center(anchor+Vector2i(3,5))
+				overflow.request("Sleep")
+				check(overflow.visit_facility(id),"queue a second check-up behind another task")
+				overflow.request("Play")
+				overflow.cancel("Sleep")
+				check(overflow.queue == ["Play"],"a patient skips the clinic when its only chair is reserved en route")
+				overflow.cancel("Play")
+				routine.being_carried = true
 			if type == "Clothes shop":
 				guest.needs.Hygiene = 20.0
 				var path_tile := Vector4i(0,anchor.x+2,anchor.y+3,0)
 				editor.demolish(path_tile)
 				check(not home.facility_ready(id) and guest.visit_id.is_empty(),"disconnecting a path cancels the visit")
-				check("! Unreachable Fitting mirror" in home.building_checklist(id,type),"fixture is marked unreachable")
+				check(home.building_checklist(id,type).back() == "○ Connect the door to a road or sidewalk",
+					"the checklist shows the path step when a venue is disconnected")
 				editor.undo()
 				check(guest.visit_facility(id),"restoring the path allows a new visit")
 			var saw_waiting := false
+			var saw_sitting_down := false
 			var exam_beats := {}
 			for frame in 900:
 				await physics_frame
-				saw_waiting = saw_waiting or guest.message == "Waiting for the doctor"
+				if type == "Doctor" and guest.doctor_wait >= 0.0:
+					var chair: Node3D = editor.nodes[guest.slot.key]
+					var seat := chair.position + Vector3.UP*.35
+					saw_sitting_down = saw_sitting_down or (visitor.sitting and guest.doctor_wait > 0.0
+						and not visitor.position.is_equal_approx(seat) and visitor.legs[0].rotation.x < 0.0)
+					if guest.doctor_wait >= 3.0 and not saw_waiting:
+						check(visitor.sitting and visitor.position.is_equal_approx(seat)
+							and is_zero_approx(angle_difference(visitor.visual.rotation.y,chair.rotation.y)),
+							"the patient stays seated facing out while the doctor is unavailable")
+						check(guest.exam == null and guest.needs.Health < 20.0,"waiting does not restore health")
+						saw_waiting = true
+						routine.being_carried = false
 				if guest.exam != null:
 					var exam = guest.exam
 					if visitor.sitting and is_equal_approx(visitor.visual.rotation.x,-PI/2):
@@ -253,26 +348,72 @@ func run() -> void:
 			if type == "Gym":
 				check(routine.needs.Fitness > 95.0,"hosting a completed gym workout restores the trainer's fitness")
 			if type == "Doctor":
-				check(saw_waiting,"doctor visit uses the waiting chair before the exam")
+				routine.being_carried = false
+				check(saw_sitting_down and saw_waiting,"the patient animates into the waiting chair before the exam")
 				var table: Array = editor.pieces[room.work_slot.key]
 				check(editor.cells(room.work_slot.key,table).size() == 2,"the exam table takes up two tiles")
 				check(exam_beats.size() == 3,"the patient lies on the table through the poke, tongue and reflex kick")
 				check(guest.exam == null and not visitor.sitting and is_zero_approx(visitor.visual.rotation.x),
 					"the patient gets up after the exam")
-				check(visitor.clinic_sticker == 1,"the completed check-up awards a wearable sticker")
+				check(visitor.clinic_sticker == 1,"completing a check-up awards a wearable sticker")
+				check(guest.snapshot().clinic_sticker == 1,"the resident snapshot includes the sticker")
+				editor.demolish(Vector4i(0,anchor.x+1,anchor.y+2,1))
+				editor.tool = "Waiting chair"
+				editor.aim(editor.center(anchor+Vector2i(1,2)))
+				editor.commit()
+				var second = home.routines[child]
+				routine.being_carried = true
 				check(guest.visit_facility(id),"start another check-up to test cancellation")
+				for frame in 360:
+					await physics_frame
+					if guest.doctor_wait >= 0.0:
+						break
+				check(second.visit_facility(id),"an added chair lets a second patient join the queue")
+				for frame in 360:
+					await physics_frame
+					if second.doctor_wait >= 0.0:
+						break
+				check(child.sitting and second.slot.get("key") != guest.slot.get("key"),"patients sit in separate reserved chairs")
+				for frame in 60:
+					await physics_frame
+					if second.waiting_toys != null:
+						break
+				var toys: Node3D = second.waiting_toys
+				check(toys != null and toys.get_node("PlushCapybara").visible and child.arms[0].rotation.x < -.5,
+					"the child holds a toy capybara while waiting")
+				check(guest.waiting_toys == null,"the adult waits without picking up clinic toys")
+				for frame in 150:
+					await physics_frame
+					if second.message == "Playing with the bead maze":
+						break
+				check(is_instance_valid(toys) and toys.get_node("BeadMaze").visible and not toys.get_node("PlushCapybara").visible,
+					"the child switches to the bead maze during a longer wait")
+				routine.being_carried = false
 				for frame in 900:
 					await physics_frame
 					if guest.exam != null and guest.exam.tongue.visible:
 						break
 				check(guest.exam != null and guest.exam.tongue.visible,"reach the tongue check before canceling")
+				check(child.sitting and second.doctor_wait >= 0.0 and second.exam == null,"the second patient stays seated during the first exam")
 				guest.cancel(guest.FACILITY+id)
 				await physics_frame
 				check(guest.exam == null and not visitor.sitting and not visitor.head_space.has_node("ExamTongue")
 					and worker.arms.all(func(arm): return arm.scale.is_equal_approx(Vector3.ONE)),
 					"canceling clears the tongue and restores both characters' poses")
-				check(visitor.clinic_sticker == 1,"canceling a check-up leaves the sticker unchanged")
-		check(home.visitors_today(id) == (0 if type == Facilities.POLICE else 1),"count only customer arrivals at this venue · "+type)
+				for frame in 360:
+					await physics_frame
+					if second.exam != null:
+						break
+				check(second.exam != null,"the next seated patient takes the freed exam table")
+				check(second.waiting_toys == null and not child.visual.has_node("ClinicToys")
+					and child.arms.all(func(arm): return is_zero_approx(arm.rotation.z)),
+					"the child puts the toys away and releases the pose before the exam")
+				second.cancel(second.FACILITY+id)
+				check(visitor.clinic_sticker == 1 and child.clinic_sticker == 0,"canceling a check-up grants no sticker")
+				editor.undo()
+				editor.undo()
+		var expected_visitors := 0 if type == Facilities.POLICE else (2 if type == "Doctor" else 1)
+		check(home.visitors_today(id) == expected_visitors,"count only customer arrivals at this venue · "+type)
 		if type == "Café":
 			check(town._open_facility(id) and "Visitors today · 1" in town.hud.facility_status.text,"the facility panel shows this venue's count")
 			town._close_furniture()
@@ -290,9 +431,9 @@ func run() -> void:
 	for x in [-19,-13,-7,-1]:
 		staff_homes.append(editor.structure_template(Vector2i(x,-12),Facilities.HOME))
 	home.move_in(adult)
-	town._create_resident("Sandy","ecc38e",0,0)
-	town._create_resident("Mochi","f1d29e",0,0)
-	town._create_resident("Wren","c49267",0,0)
+	town._create_resident(town.home.free_beds()[0],"Sandy","ecc38e",0,0)
+	town._create_resident(town.home.free_beds()[0],"Mochi","f1d29e",0,0)
+	town._create_resident(town.home.free_beds()[0],"Wren","c49267",0,0)
 	town.set_view(Town.View.TOWN)
 	var later := town.residents[3]
 	var evening := town.residents[4]
@@ -307,7 +448,10 @@ func run() -> void:
 	gym_staff.toggle.pressed.emit()
 	var gym_picker := town.hud.facility_picker
 	check(gym_picker.previous.visible and not gym_picker.previous.disabled and gym_picker.next.disabled
-		and gym_picker.rows[0].button_pressed and not gym_picker.rows[2].visible,"the last page shows the remaining adults")
+		and gym_picker.rows[0].text.begins_with(evening.resident_name) and not gym_picker.rows[2].visible,"the last page shows the remaining adults")
+	gym_picker.previous.pressed.emit()
+	gym_picker.next.pressed.emit()
+	check(home.workplace_staff(gym) == [adult,later],"paging through candidates leaves staffing unchanged")
 	await process_frame
 	var tap := InputEventScreenTouch.new()
 	tap.position = gym_staff.staff_add.get_global_rect().get_center()
@@ -316,31 +460,46 @@ func run() -> void:
 	tap.pressed = false
 	town._touch(tap)
 	check(gym_staff.worker_index == -1,"touching Add worker selects an extra staff slot")
-	town.hud.facility_assign.pressed.emit()
+	gym_picker.rows[0].pressed.emit()
 	check(home.workplace_staff(gym) == [adult,later,evening] and gym_staff.portraits.get_child_count() == 3,"adding a worker keeps the earlier workers and displays the new portrait")
 	check(gym_staff.worker_choices[2].text == evening.resident_name,"manage staff shows each worker by name")
 	gym_staff.worker_choices[2].pressed.emit()
 	check(town.hud.facility_unassign.text == "Remove " + evening.resident_name,"staff actions name the selected worker")
-	town.hud.facility_picker.rows[1].pressed.emit()
-	check(town.hud.facility_visit.text == "Work out as Wren","gym visit label follows the capybara picker")
-	town.hud.facility_assign.pressed.emit()
+	gym_picker.rows[1].pressed.emit()
 	check(home.workplace_staff(gym) == [adult,later,replacement],"reassigning replaces just the selected worker")
+	town.hud.facility_change_visitor.pressed.emit()
+	check(town.hud.facility_visit.text == "Work out as Wren" and home.workplace_staff(gym) == [adult,later,replacement],"changing the visitor leaves staffing unchanged")
 	town._close_furniture()
 
 	home.game_time = 23.0*home.HOUR
 	town._update_workplace_signs()
 	var map_entry: Dictionary = town.workplace_signs[gym]
 	var mesh: MeshInstance3D = map_entry.meshes.keys()[0]
-	check(home.called_worker(gym) == null and not map_entry.sign.visible and mesh.material_override == map_entry.meshes[mesh],"the staffed gym is available at night without holding staff on site")
+	check(home.called_worker(gym) == null and not home.facility_ready(gym) and not map_entry.needs_attention and mesh.material_override == map_entry.meshes[mesh],
+		"the gym closes quietly in the evening when it has staff and equipment")
+	home.game_time = home.MORNING
 
 	town.select_index(0)
 	town.set_view(Town.View.DRESS)
-	town.hud.wardrobe_categories["Workwear"].pressed.emit()
-	var uniforms: Array = town.hud.wardrobe_cards["Workwear"]
-	check(uniforms.size() == 3 and uniforms[0].button_pressed,"the doctor has three workwear choices")
-	var clinic_style: String = uniforms[1].text
-	uniforms[1].pressed.emit()
-	check(worker.uniform_style == clinic_style and uniforms[1].button_pressed,"selecting workwear equips the chosen clinic coat")
+	var workwear_tab: Button = town.hud.wardrobe_categories["Workwear"]
+	workwear_tab.pressed.emit()
+	var workwear_cards: Array = town.hud.wardrobe_cards["Workwear"]
+	check(workwear_tab.visible and workwear_cards.size() == 3 and workwear_cards[0].button_pressed,
+		"workwear opens three previews for the assigned doctor")
+	workwear_cards[1].pressed.emit()
+	var clinic_style: String = workwear_cards[1].text
+	check(worker.uniform_style == clinic_style and clinic_style in worker.outfit_name and workwear_cards[1].button_pressed,
+		"selecting a new uniform equips and previews it")
+	town.wardrobe_save_path = path.path_join("missing-folder/wardrobe.cfg")
+	workwear_cards[2].pressed.emit()
+	check(worker.uniform_style == clinic_style and workwear_cards[1].button_pressed and not town.hud.wardrobe_error.text.is_empty(),
+		"a failed workwear save keeps the prior selection")
+	town.wardrobe_save_path = path+".wardrobe"
+	town.hud.wardrobe_categories["Clothes"].pressed.emit()
+	check(worker.wearing_casual and worker.clothes == 3 and worker.extra == 2,"casual clothes are previewed independently")
+	town.set_view(Town.View.TOWN)
+	check(clinic_style in worker.outfit_name,"leaving Dress equips the selected uniform")
+
 	check(home.save_state(),"save facilities")
 	town.free()
 	var restored := Town.new()
@@ -351,19 +510,20 @@ func run() -> void:
 	check(restored.editor.structures.size() == ids.size()+2+staff_homes.size() and restored.editor.structures.has(pupil_home),"all designations reload")
 	var doctor: String = ids["Doctor"]
 	var doctor_resident := restored.residents[0]
+	check(restored.residents[1].clinic_sticker == 1,"the clinic sticker survives reload")
+	check(restored.editor.pieces.get(chart_key,[]) == [Facilities.EYE_CHART,0],"clinic wall decor survives reload")
 	var parcel_owner: CharacterBody3D = restored.home.residents_by_id.get(parcel_owner_id)
 	check(parcel_owner != null and restored.home.friendship_hearts(doctor_resident,parcel_owner) == 1,"the parcel friendship survives reload")
 	var restored_table: Vector4i = restored.home.duty_slot(doctor).key
 	check(restored.editor.cells(restored_table,restored.editor.pieces[restored_table]).size() == 2,"the full-size exam table reloads")
-	check(restored.home.facility_worker(doctor) == doctor_resident and doctor_resident.uniform == 3 and doctor_resident.uniform_style == clinic_style,"trade and selected workwear reload")
+	check(restored.home.facility_worker(doctor) == doctor_resident and doctor_resident.uniform == 3
+		and doctor_resident.uniform_style == clinic_style,"trade and selected workwear reload")
 	check(restored.home.workplace_staff(gym).map(func(member): return member.resident_name) == ["Clover","Sandy","Wren"],"all gym workers reload in order")
 	check(restored.residents[2].uniform == Facilities.PUPIL_UNIFORM,"enrollment and pupil uniform reload")
 	check(restored.home.assign_facility(doctor,doctor_resident,false) and doctor_resident.uniform == -1,"unassign restores casual wardrobe")
-
-	check(restored.residents[1].clinic_sticker == 1,"the clinic sticker survives reload")
 	check(restored.home.assign_facility(doctor,doctor_resident,true) and doctor_resident.uniform_style == clinic_style,
-		"reassigning the same job restores the chosen workwear")
-	restored.home.assign_facility(doctor,doctor_resident,false)
+		"returning to the same job reapplies the saved workwear")
+	check(restored.home.assign_facility(doctor,doctor_resident,false),"remove the doctor's temporary assignment")
 
 	var grocery: String = ids[Facilities.GROCERY]
 	restored.town_focus = restored.editor.center(grocery_anchor)

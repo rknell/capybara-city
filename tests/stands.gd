@@ -47,25 +47,29 @@ func run() -> void:
 	check(town.hud.stand_visit.disabled and not town.home.workplace_ready(id),"unassigned stand stays closed")
 	var mesh: MeshInstance3D = map_entry.meshes.keys()[0]
 	check(map_entry.sign.visible and mesh.material_override != map_entry.meshes[mesh],"closed stand is dark and has a closed icon")
-	check(not town.hud.stand_staff.menu.visible,"cart staff editor starts collapsed")
-	town.hud.stand_staff.toggle.pressed.emit()
-	check(town.hud.stand_picker.rows[1].text == worker.resident_name+"\nNo work or school assignment · No bed assigned."
+	check(town.hud.stand_staff.menu.visible,"an unstaffed cart opens with the operator picker visible")
+	var operator_row := town.hud.stand_picker.rows[1]
+	check(operator_row.text == worker.resident_name+"\nUnassigned · No bed assigned."
 		and not town.hud.stand_picker.rows[2].visible,"the picker shows adult operators and excludes children")
-	town.hud.stand_picker.rows[1].pressed.emit()
-	check(town.hud.stand_assign.disabled and town.hud.stand_assign.text.contains("reachable bed")
-		and not town.home.assign_stand(id,worker),"a capybara without an assigned bed cannot operate a stand")
+	operator_row.pressed.emit()
+	check(operator_row.disabled and town.home.stand_worker(id) == null,"a capybara without an assigned bed cannot operate a stand")
 	town.editor.home_template(Vector2i(1,1))
 	town.home.move_in(worker)
 	for action: String in town.home.routines[worker].queue.duplicate():
 		town.home.routines[worker].cancel(action)
 	town._update_stand()
-	town.hud.stand_assign.pressed.emit()
-	check(town.home.stand_worker(id) == worker,"choose and assign a specific capybara")
-	check(town.hud.stand_picker.rows[1].text.ends_with("Assigned here · Operator"),"assignment appears immediately beside its operator")
+	operator_row.pressed.emit()
+	check(town.home.stand_worker(id) == worker,"one click assigns the operator")
+	check(operator_row.disabled and operator_row.text.ends_with("Assigned here · Operator"),"assignment appears immediately beside its operator")
 	town.home.game_time = 23.0*town.home.HOUR
 	var worker_routine = town.home.routines[worker]
 	var guest_routine = town.home.routines[visitor]
-	check(not town.hud.stand_visit.disabled and town.home.called_worker(id) == null,"staffed cart accepts night visits while workers do their own errands")
+	town._update_stand()
+	check(town.hud.stand_visit.disabled and not town.home.workplace_ready(id) and "Closed" in town.hud.stand_status.text,
+		"staffed carts close in the evening")
+	town.home.game_time = town.home.MORNING
+	town._update_stand()
+	check(not town.hud.stand_visit.disabled and town.home.called_worker(id) == null,"the cart reopens when staff are available on call in the morning")
 	town._update_workplace_signs()
 	check(not map_entry.sign.visible and mesh.material_override == map_entry.meshes[mesh],"staffed cart displays normal materials while idle")
 	town.hud.stand_visit.pressed.emit()
@@ -89,6 +93,14 @@ func run() -> void:
 	await physics_frame
 	check(town.home.called_worker(id) == null and worker_routine.work_id.is_empty() and "Sleep" in worker_routine.queue,"the worker resumes their queued errand after service")
 
+	town.select_index(1)
+	town.set_view(Town.View.DRESS)
+	town.hud.wardrobe_categories["Workwear"].pressed.emit()
+	var workwear: Array = town.hud.wardrobe_cards["Workwear"]
+	check(workwear.size() == 3,"stand operators have three uniforms")
+	workwear[2].pressed.emit()
+	var stand_style: String = workwear[2].text
+	town.set_view(Town.View.TOWN)
 	town.editor.grab(key)
 	var moved := Vector4i(0,8,9,1)
 	town.editor.aim(town.editor.center(Vector2i(moved.y,moved.z)))
@@ -97,8 +109,10 @@ func run() -> void:
 	town._open_stand(moved)
 	town.hud.stand_delete.pressed.emit()
 	check(not town.home.stands.has(id) and not town.hud.stand_panel.visible,"deleting from the popup removes the stand")
+	check(worker.uniform == -1,"deleting the stand removes the operator's uniform")
 	town.editor.undo()
-	check(town.home.stands.has(id) and town.home.stand_worker(id) == worker,"undo restores the stand and its worker")
+	check(town.home.stands.has(id) and town.home.stand_worker(id) == worker and worker.uniform_style == stand_style,
+		"undo restores the stand, worker and selected uniform")
 	check(town.home.save_state(),"save stand assignment and clock")
 	var legacy := ConfigFile.new()
 	if legacy.load(town.home.path) == OK:
@@ -112,6 +126,7 @@ func run() -> void:
 	town.wardrobe_save_path = path+".wardrobe"
 	root.add_child(town)
 	check(town.home.stand_worker(id) == town.residents[1] and is_equal_approx(time,town.home.game_time),"reloading preserves the worker, and clock")
+	check(town.residents[1].uniform_style == stand_style,"stand uniform reloads with a legacy worker record")
 	check(town.home.visitors_today(id) == 1,"reloading preserves today's count for the moved stand")
 	check(town.home.graph.paving.has(north) and town.editor.sidewalks.has(south),"the home path and sidewalk remain connected on reload")
 	town.editor.tool = "Road"
@@ -121,22 +136,21 @@ func run() -> void:
 	town.editor.home_template(Vector2i(7,1))
 	town.home.move_in(town.residents[0])
 	town.editor.home_template(Vector2i(13,1))
-	town._create_resident("Sandy","ecc38e",0,0)
+	town._create_resident(town.home.free_beds()[0],"Sandy","ecc38e",0,0)
 	town.set_view(Town.View.TOWN)
 	town._open_stand(moved)
 	town.home.game_time = town.home.DAY
 	town._update_stand()
 	check("Visitors today · 0" in town.hud.stand_status.text,"the count resets at the next in-game midnight")
+	town.home.game_time = town.home.DAY+town.home.MORNING+town.home.Routine.MORNING_WINDOW
 	var picker := town.hud.stand_picker
 	town.hud.stand_staff.toggle.pressed.emit()
-	check(picker.rows[2].visible and picker.rows[2].text.begins_with("Sandy\n") and not picker.next.visible,
+	check(picker.rows[2].visible and picker.rows[2].text.begins_with("Sandy · Assign as operator") and not picker.next.visible,
 		"the third adult fits on the first page")
 	picker.rows[2].pressed.emit()
-	town.hud.stand_assign.pressed.emit()
-	check(town.home.stand_worker(id) == town.residents[3],"the assign button replaces the selected worker")
+	check(town.home.stand_worker(id) == town.residents[3],"clicking Sandy replaces the selected operator")
 	town.hud.stand_staff.staff_add.pressed.emit()
 	picker.rows[0].pressed.emit()
-	town.hud.stand_assign.pressed.emit()
 	check(town.home.workplace_staff(id) == [town.residents[3],town.residents[0]],"adding a backup operator keeps the earlier operator")
 	check(town.home.called_worker(id) == null,"two assigned workers are free when the cart has no customers")
 	var child := town.residents[2]

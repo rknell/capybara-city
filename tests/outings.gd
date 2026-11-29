@@ -41,8 +41,8 @@ func run() -> void:
 	editor.commit()
 	for i in 2:
 		editor.structure_template(Vector2i(-24+i*6,1),Facilities.HOME)
-	town._create_resident("Chef","ecc38e",0,0)
-	town._create_resident("Waiter","f1d29e",0,0)
+	town._create_resident(town.home.free_beds()[0],"Chef","ecc38e",0,0)
+	town._create_resident(town.home.free_beds()[0],"Waiter","f1d29e",0,0)
 	var chef := town.residents[3]
 	var waiter := town.residents[4]
 	town.set_view(Town.View.TOWN)
@@ -54,6 +54,7 @@ func run() -> void:
 	var restaurant := editor.structure_template(Vector2i(-6,1),Facilities.RESTAURANT)
 	var cinema := editor.structure_template(Vector2i(0,1),Facilities.CINEMA)
 	var sushi := editor.structure_template(Vector2i(8,0),Facilities.SUSHI)
+	var grocery := editor.structure_template(Vector2i(24,1),Facilities.GROCERY)
 	check(not cafe.is_empty() and not restaurant.is_empty() and not cinema.is_empty() and not sushi.is_empty(),"place outing venue templates")
 	if failures > 0:
 		quit(1)
@@ -77,6 +78,45 @@ func run() -> void:
 	check(home.graph.surface(water) == "Water" and home.graph.surface(water+Vector2i(1,1)) == "Water","paint one connected water area")
 	check(home.town_route(editor.center(water-Vector2i.RIGHT),editor.center(water)).is_empty(),"water tiles block walking")
 	check(home.can_visit(Facilities.FISHING,first.resident),"shore fishing needs no workers")
+	town.use_structure("Café",cafe)
+	check("Chair" in town.build_options("Furniture"),"the café catalog offers chairs")
+	var cafe_layout := editor.pieces.duplicate()
+	cafe_layout[Vector4i(0,-10,1,1)] = ["Chair",1]
+	cafe_layout[Vector4i(0,-9,2,1)] = ["Chair",0]
+	cafe_layout[Vector4i(0,-3,2,1)] = ["Chair",0]
+	editor.apply(cafe_layout)
+	check(home.assign_facility(grocery,waiter,true),"assign a grocer for ingredient trips")
+	var register: int = home.graph.structure_rooms[grocery].register_id
+	var food_fridges := {}
+	for id in [cafe,restaurant]:
+		check(home.assign_facility(id,chef,true),"assign someone to stock the venue")
+		var kitchen = home.graph.structure_rooms[id]
+		var food_fridge: String = kitchen.fridges.keys()[0]
+		food_fridges[id] = food_fridge
+		var food_key: Vector4i = kitchen.fridges[food_fridge].key
+		check(home.food_stock(food_fridge) == 0 and not home.can_visit(id,first.resident),"a new venue starts with an empty fridge")
+		editor.demolish(food_key)
+		check(not home.facility_ready(id) and "○ Missing Fridge" in home.building_checklist(id,home.facility_type(id)),
+			"a food fridge is required at " + home.facility_type(id))
+		editor.undo()
+		check(home.facility_ready(id) and home.dining_stock(id) == 0,"undo restores the empty fridge")
+		var apples := home.product_stock(register,"Apples")
+		if id == cafe:
+			home.next_decision = 0.0
+			home.decide(0.0)
+			home.next_decision = 10000.0
+			check(home.refill_assignee(food_fridge) == chef,"an empty venue fridge dispatches assigned staff")
+		else:
+			check(town._open_fridge(food_key) and not town.hud.refill_button.disabled,"a manager can request a grocery trip")
+			town.hud.refill_button.pressed.emit()
+			town._close_fridge()
+		check(await wait_for(func(): return home.food_stock(food_fridge) == home.CAPACITY,2600),
+			"staff bring groceries back to " + home.facility_type(id))
+		check(home.product_stock(register,"Apples") == apples-1,"the refill buys stock through grocery checkout")
+		for action in first.queue.duplicate():
+			first.cancel(action)
+		for action in second.queue.duplicate():
+			second.cancel(action)
 	check(home.assign_facility(restaurant,chef,true) and home.facility_ready(restaurant),"restaurant opens with a chef alone")
 	check(home.assign_facility(restaurant,waiter,true) and home.restaurant_waiter(restaurant) == waiter,"assign optional waiter")
 	check(home.assign_facility(restaurant,chef,false) and not home.facility_ready(restaurant),"a waiter keeps the role when the chef leaves")
@@ -86,8 +126,13 @@ func run() -> void:
 	town.use_structure(Facilities.RESTAURANT,restaurant)
 	check(Facilities.SERVICE_COUNTER in town.build_options("Appliances") and Facilities.BUS_CART in town.build_options("Furniture"),
 		"restaurant catalog offers the service counter and bus cart")
-	check(Facilities.FERN in town.build_options("Furniture") and Facilities.FERN in town.build_options("Outdoors")
-		and Facilities.DELIVERY_DRONE in town.build_options("Outdoors"),"the build catalog offers potted ferns and the delivery drone")
+	check(Facilities.SUSHI_ROBOT not in town.build_options("Appliances"),"the sushi robot belongs to the sushi train")
+	check(Facilities.FERN in town.build_options("Furniture") and town.build_options("Outdoors").is_empty(),
+		"the restaurant offers potted ferns in Furniture")
+	town.use_structure(Facilities.OUTDOORS)
+	check(Facilities.FERN in town.build_options("Outdoors") and Facilities.DELIVERY_DRONE in town.build_options("Outdoors"),
+		"outdoor tools offer potted ferns and the delivery drone")
+	town.use_structure(Facilities.RESTAURANT,restaurant)
 	var counter := Vector4i(0,-5,1,1)
 	check(room.slots.get(Facilities.SERVICE_COUNTER,{}).get("key") == counter,"restaurant template has a reachable service counter")
 	editor.demolish(counter)
@@ -118,6 +163,9 @@ func run() -> void:
 	home.change_friendship(first.resident,second.resident,2)
 	check(not home.start_friendly_visit(first,restaurant),"two hearts cannot reserve a joint dinner")
 	home.change_friendship(first.resident,second.resident,1)
+	home.set_food(food_fridges[restaurant],1)
+	check(not home.start_friendly_visit(first,restaurant),"one portion cannot feed a pair")
+	home.set_food(food_fridges[restaurant],2)
 	first.needs.Hunger = 20.0
 	first.choose_activity()
 	check(first.outing_partner == second.resident and first.visit_id == restaurant,"a hungry resident prefers dining with a friend")
@@ -126,21 +174,87 @@ func run() -> void:
 	check(await wait_for(func(): return home.routines[waiter].message == "Serving drinks at the table"),"waiter reaches the diners")
 	check(await wait_for(func(): return first.visit_id.is_empty() and second.visit_id.is_empty()),"both diners finish together")
 	check(first.needs.Hunger > 95 and second.needs.Hunger > 95,"the meal restores both residents' fullness")
+	check(home.food_stock(food_fridges[restaurant]) == 0 and not home.can_visit(restaurant,first.resident),
+		"dinner uses the last two portions and the restaurant stops accepting guests")
 	check(home.save_state(),"save the waiter and friendship roles")
 
+	town.use_structure(Facilities.SUSHI,sushi)
+	check(Facilities.SUSHI_ROBOT in town.build_options("Appliances"),"the sushi train offers the optional delivery robot")
+	var sushi_origin: Vector2i = editor.structures[sushi].cell
+	var chair_cell := sushi_origin+Vector2i(2,2)
+	var chair_key := Vector4i(0,chair_cell.x,chair_cell.y,1)
+	var chair: Node3D = editor.nodes[chair_key]
+	town.select_index(0)
+	town.set_view(Town.View.PLAY)
+	for approach in [Vector2i.LEFT,Vector2i.DOWN]:
+		var aisle := editor.center(chair_cell+approach)
+		first.relocate(aisle)
+		check(town.interaction_label() == "Sit in chair","Play as offers the belt-facing chair from the aisle without a chef")
+		town.interact()
+		check(first.resident.sitting and first.manual_seat == chair
+			and first.resident.visual.basis.z.is_equal_approx(Vector3.FORWARD),"the seated resident faces the belt")
+		if first.resident.sitting:
+			town.interact()
+			check(not first.resident.sitting and first.resident.position.is_equal_approx(aisle),"standing returns the resident to the aisle")
+	town.set_view(Town.View.TOWN)
+	var dock_cell: Vector2i = editor.structures[sushi].cell+Vector2i(0,3)
+	var dock_key := Vector4i(0,dock_cell.x,dock_cell.y,1)
+	town._build_action("Appliances")
+	town._build_action(Facilities.SUSHI_ROBOT)
+	editor.aim(editor.center(dock_cell))
+	editor.commit()
+	var dock := editor.nodes.get(dock_key) as Node3D
+	var robot := dock.get_node_or_null("SushiRobot") as Node3D if dock != null else null
+	check(robot != null,"place the sushi delivery robot")
 	for id in [cafe,cinema,sushi]:
 		check(home.assign_facility(id,chef,true) and home.facility_ready(id),"open "+home.facility_type(id))
+		if not home.facility_ready(id):
+			continue
 		var target: Vector2i = editor.structures[id].cell
 		first.relocate(editor.center(target+Vector2i(2,5)))
 		second.relocate(editor.center(target+Vector2i(1,5)))
 		chef.position = editor.center(home.duty_slot(id).at)
 		check(home.start_friendly_visit(first,id),"reserve joint seats at "+home.facility_type(id))
 		check(await wait_for(func(): return first.resident.sitting and second.resident.sitting),"friends sit together at "+home.facility_type(id))
+		if id == cafe:
+			check(first.slot.has("chair") and second.slot.has("chair") and first.slot.get("chair") != second.slot.get("chair"),
+				"friends use separate chairs at the café table")
+			var lifts := {}
+			for frame in 190:
+				for guest in [first,second]:
+					if guest.food == null:
+						continue
+					for prop in ["CoffeeCup","CakeSlice"]:
+						var item: Node3D = guest.food.get_node_or_null(prop)
+						if item != null and item.position.y > .85:
+							lifts[guest.resident.resident_id+prop] = true
+				if lifts.size() == 4:
+					break
+				await physics_frame
+			check(lifts.size() == 4 and first.message.begins_with("Chatting over coffee and cake"),
+				"both café friends sip coffee and eat cake while chatting")
 		if id == cinema:
 			var screen: Vector2i = first.slot.group
 			check(editor.nodes[Vector4i(0,screen.x,screen.y,1)].get_meta("screening",false),"cinema plays the animated short")
+		if id == sushi and robot != null:
+			var guest = first if not first.food.visible else second
+			check(not guest.food.visible and robot.has_meta("delivery"),"the guest waits for the robot's sushi")
+			check(await wait_for(func(): return robot.position.length() > .2),"the robot leaves its dock")
+			check(await wait_for(func(): return guest.food.visible),"the robot delivers the guest's sushi")
+			check(await wait_for(func(): return not robot.has_meta("delivery") and robot.position.is_zero_approx()),"the robot returns to its dock")
 		first.cancel(first.FACILITY+id)
 		check(first.visit_id.is_empty() and second.visit_id.is_empty() and not first.resident.sitting and not second.resident.sitting,"canceling a visit frees both seats")
+		if id == cafe:
+			check(home.food_stock(food_fridges[cafe]) == home.CAPACITY,"canceling a meal releases its reserved portions")
+			check(first.food == null and second.food == null,"canceling the café outing clears both sets of refreshments")
+			first.request(first.FACILITY+id)
+			check(await wait_for(func(): return first.message == "Reading the newspaper" and first.resident.head_joint.rotation.x > .1),
+				"a solo café guest sits and looks down to read")
+			check(first.resident.sitting and first.food != null and first.food.name == &"Newspaper",
+				"the solo café guest holds an open newspaper")
+			check(await wait_for(func(): return first.visit_id.is_empty()),"the solo café visit finishes")
+			check(first.food == null and not first.resident.sitting,"finishing the solo visit clears the newspaper and seat")
+			check(home.food_stock(food_fridges[cafe]) == home.CAPACITY-1,"a solo café visit uses one portion")
 
 	var track: Vector2i = editor.structures[sushi].cell+Vector2i(2,0)
 	check(editor.sushi_loops.size() == 4 and editor.sushi_plates.get_child_count() == 4,"the sushi train has plates on its closed circuit")
@@ -160,6 +274,13 @@ func run() -> void:
 		widened[middle] = [Facilities.TRACK[0],1]
 	editor.apply(widened)
 	check(editor.sushi_loops.size() == 6 and home.facility_ready(sushi),"straight pieces extend a custom working loop")
+	var served_belt := Vector4i(0,track.x+1,track.y+1,1)
+	check(not editor.nodes[served_belt].has_node("UnreachableWarning"),
+		"a belt segment boxed in by track and a reachable chair has no warning")
+	editor.demolish(Vector4i(0,track.x,track.y,1))
+	check(editor.nodes[served_belt].has_node("UnreachableWarning"),
+		"the boxed-in segment warns again when the loop breaks")
+	editor.undo()
 	editor.undo()
 
 	first.relocate(editor.center(water+Vector2i(0,-1)))
@@ -183,7 +304,10 @@ func run() -> void:
 	town.free()
 
 	town = open_town()
+	check(town.home.food_stock(food_fridges[cafe]) == town.home.CAPACITY-1
+		and town.home.food_stock(food_fridges[restaurant]) == 0,"both fridges retain their own stock on reload")
 	check(town.editor.sushi_loops.size() == 4 and town.home.can_visit(Facilities.FISHING,town.residents[0]),"the sushi circuit and water survive reload")
+	check(town.editor.pieces.get(dock_key,[""])[0] == Facilities.SUSHI_ROBOT,"the sushi robot survives reload")
 	check(town.home.restaurant_waiter(restaurant) != null,"waiter role survives reload")
 	check(town.editor.pieces.get(counter,[""])[0] == Facilities.SERVICE_COUNTER
 		and town.editor.pieces.get(Vector4i(0,-6,4,1),[""])[0] == Facilities.FERN,

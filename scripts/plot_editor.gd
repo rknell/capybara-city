@@ -2,11 +2,14 @@ extends Node3D
 
 signal layout_changed
 signal christmas_season_changed
-const OPENINGS := ["Door","Window"]
+const WINDOWS := ["Window","Circle window","Square window","Arch window","Picture window","Diamond window"]
+const DOORS := ["Door"]
+const OPENINGS := DOORS + WINDOWS
 
 const FacilityArt = preload("res://scripts/facility_art.gd")
 const HomeArt = preload("res://scripts/home_art.gd")
 const Landscape = preload("res://scripts/landscape_art.gd")
+const Bird = preload("res://scripts/bird.gd")
 const Facilities = preload("res://scripts/facilities.gd")
 const Christmas = preload("res://scripts/christmas_art.gd")
 const Art = preload("res://scripts/toy_art.gd")
@@ -14,8 +17,15 @@ const FLOOR_COLORS := {
 	"Oak floor": "cc9a73", "Tile floor": "b8d5c6", "Honey floor": "eac07b",
 	"Peach floor": "e6a887", "Rose floor": "d895a3", "Lilac floor": "b9a3cf",
 	"Sky floor": "9cbdd7", "Mint floor": "9dcbab", "Olive floor": "9fa66b",
-	"Cocoa floor": "96735f", "Slate floor": "788da3", "Ivory floor": "eadfca"
+	"Cocoa floor": "96735f", "Slate floor": "788da3", "Ivory floor": "eadfca",
+	"Dirt": "997357", "Concrete": "b8b5ab"
 }
+const FARM_GROUND := ["Dirt","Concrete"]
+const FENCES := ["Split-rail fence","Ranch fence","Picket fence","Crossbuck fence"]
+const GATES := ["Split-rail gate","Picket gate","Crossbuck gate"]
+const GATE_FENCE_STYLES := [0,2,3]
+const FARM_EDGES := FENCES + GATES
+const FENCE_HEIGHTS := [.50,.59,.65,.55]
 const WALL_COLORS := {
 	"Wall": "edbc99", "Sage wall": "a2bba2", "Cream wall": "f3dfb3",
 	"Honey wall": "efca7b", "Peach wall": "f2a790", "Rose wall": "dc99ad",
@@ -35,9 +45,18 @@ const FLOOR_FINISHES := [
 	"Oak floor", "Tile floor", "Honey floor", "Peach floor", "Rose floor", "Lilac floor",
 	"Sky floor", "Mint floor", "Olive floor", "Cocoa floor", "Slate floor", "Ivory floor"
 ]
-const WALLS := WALL_FINISHES + OPENINGS
+const WALLS := WALL_FINISHES + OPENINGS + FARM_EDGES
 const ORIGIN := Vector3(-2.62, 0, -4.87)
 const WORLD := Rect2i(-35,-24,76,60)
+const STORY_HEIGHT := 1.6
+const MAX_STORIES := 20
+# Leave a border between stories so existing tile offsets stay on the same story.
+const STORY_STRIDE := WORLD.size.y+4
+const STORY_OFFSET := Vector2i(0,STORY_STRIDE)
+const LIFT := "Shared lift"
+const PRIVATE_LIFT := "Private lift"
+const LIFTS := [LIFT,PRIVATE_LIFT]
+const APARTMENTS := "Apartment block"
 const STEPS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 const STREETS := ["Road","Crosswalk"]
 const PAVING := ["Path"] + STREETS
@@ -46,11 +65,14 @@ const NONE := Vector4i(-1,0,0,0)
 const SHOP_FIXTURES := ["Grocery shelf","Register","Trolley return"]
 const COUNTERTOP_LAYER := 6
 const RUG_LAYER := 7
+const MIN_RUG_SIDE := 3
+const MAX_RUG_SIDE := maxi(WORLD.size.x,WORLD.size.y)
 const COUNTERTOP_OFFSET := Vector4i(0,0,0,COUNTERTOP_LAYER-1)
 const PERSISTENT_PIECES := ["Bed","Raised bed",Facilities.CROP_BED] + Facilities.FRIDGES + STANDS
 const MAKEUP_POSTERS := ["Lipstick poster","Blush poster","Eyeshadow poster","Mascara poster",
 	"Nail polish poster","Makeup brushes poster","Lip gloss poster","Skin care poster"]
-const WALL_DECOR := Christmas.WALL_DECOR + MAKEUP_POSTERS
+const SOLID_WALL_DECOR := MAKEUP_POSTERS + Facilities.CLINIC_WALL_DECOR
+const WALL_DECOR := Christmas.WALL_DECOR + SOLID_WALL_DECOR
 const POSTER_TEXTURES := [
 	preload("res://assets/plot/makeup-posters/lipstick.webp"),
 	preload("res://assets/plot/makeup-posters/blush.webp"),
@@ -61,31 +83,100 @@ const POSTER_TEXTURES := [
 	preload("res://assets/plot/makeup-posters/lip-gloss.webp"),
 	preload("res://assets/plot/makeup-posters/skin-care.webp"),
 ]
+const KITCHEN := Facilities.FRIDGES + Facilities.COUNTERS + Facilities.SINKS + Facilities.KITCHEN_APPLIANCES
+const LIGHTING := Facilities.LAMPS + Facilities.LIGHTS
+const OUTDOOR_LIGHTS := ["Garden lantern"] + Facilities.LIGHTS
+const BEDROOM := ["Bed"] + Facilities.WARDROBES
+const SEATING_AND_TABLES := ["Table",Facilities.SIDE_TABLE] + Facilities.TABLE_VARIANTS + ["Chair"] + Facilities.CHAIR_VARIANTS + Facilities.COUCHES
+const DECOR := ["Plant",Facilities.FERN,"Mirror"] + Facilities.RUGS
+const STYLE_FAMILIES := [
+	["Chair"] + Facilities.CHAIR_VARIANTS,
+	["Table"] + Facilities.TABLE_VARIANTS,
+	[Facilities.BATHTUB] + Facilities.BATHTUBS,
+	[Facilities.WARDROBE] + Facilities.WARDROBES,
+	Facilities.COUCHES, Facilities.RUGS, Facilities.FRIDGES, Facilities.COUNTERS,
+	Facilities.COUNTERTOP_SINKS, Facilities.TVS, Facilities.LAMPS, Facilities.LIGHTS,
+	Landscape.TREES, Landscape.BEDS, Landscape.FOUNTAINS,
+]
+const BUILD_GROUPS := {
+	"Floor": {
+		"Paths": ["Path"],
+		"Flooring": FLOOR_FINISHES,
+		"Lifts": LIFTS,
+	},
+	"Walls": {
+		"Doors": DOORS,
+		"Windows": WINDOWS,
+		"Wall finishes": WALL_FINISHES,
+		"Wall decorations": SOLID_WALL_DECOR,
+		"Fences": FENCES,
+		"Gates": GATES,
+	},
+	"Furniture": {
+		"Beds & wardrobes": BEDROOM,
+		"Baths": Facilities.BATHTUBS,
+		"Seating & tables": SEATING_AND_TABLES,
+		"Decor": DECOR,
+		"Other furniture": ["Salon chair"] + Facilities.FURNITURE,
+	},
+	"Appliances": {
+		"Kitchen": KITCHEN,
+		"Laundry": Facilities.LAUNDRY_APPLIANCES,
+		"TVs": Facilities.TVS,
+		"Lighting": LIGHTING,
+		"Venue equipment": SHOP_FIXTURES + Facilities.APPLIANCES,
+	},
+	"Outdoors": {
+		"Trees": Landscape.TREES,
+		"Garden beds": Landscape.BEDS,
+		"Fountains": Landscape.FOUNTAINS,
+		"Roads & paths": STREETS + ["Path"],
+		"Accessories": ["Bench","Clipped hedge","Birdhouse","Capybara statue",Facilities.FERN],
+		"Lighting": OUTDOOR_LIGHTS,
+	},
+}
 const CATALOG := {
-	"Floor": ["Path"] + FLOOR_FINISHES,
-	"Walls": OPENINGS + WALL_FINISHES + MAKEUP_POSTERS,
-	"Appliances": Facilities.FRIDGES + Facilities.COUNTERS + Facilities.SINKS + Facilities.KITCHEN_APPLIANCES + Facilities.LAUNDRY_APPLIANCES + SHOP_FIXTURES + Facilities.APPLIANCES,
-	"Furniture": ["Bed","Table",Facilities.SIDE_TABLE,"Chair","Plant",Facilities.FERN,"Salon chair","Mirror"] + Facilities.WARDROBES + Facilities.TVS + Facilities.RUGS + Facilities.BATHTUBS + Facilities.LAMPS + Facilities.LIGHTS + Facilities.COUCHES + Facilities.FURNITURE,
+	"Floor": BUILD_GROUPS["Floor"]["Paths"] + FLOOR_FINISHES + LIFTS,
+	"Walls": OPENINGS + WALL_FINISHES + SOLID_WALL_DECOR,
+	"Appliances": KITCHEN + Facilities.LAUNDRY_APPLIANCES + Facilities.TVS + LIGHTING + BUILD_GROUPS["Appliances"]["Venue equipment"],
+	"Furniture": ["Bed"] + Facilities.BATHTUBS + Facilities.WARDROBES + SEATING_AND_TABLES + DECOR + BUILD_GROUPS["Furniture"]["Other furniture"],
 	"Outdoors": Facilities.PLAY_EQUIPMENT + STREETS + ["Fast food cart",Facilities.BOBA_CART,"Bench","Pond","Grocery stand","Water",Facilities.WARM_POOL,Facilities.DELIVERY_DRONE] + Landscape.ITEMS,
 	"Christmas": Christmas.DECOR
 }
-const TOOLS := CATALOG["Floor"] + CATALOG["Walls"] + CATALOG["Appliances"] + CATALOG["Furniture"] + CATALOG["Outdoors"] + Christmas.DECOR
+const TOOLS := CATALOG["Floor"] + CATALOG["Walls"] + CATALOG["Appliances"] + CATALOG["Furniture"] + CATALOG["Outdoors"] + Christmas.DECOR + FARM_GROUND + FARM_EDGES
 const WALLPAPER = preload("res://assets/plot/capybara-wallpaper.png")
 var wallpaper_materials := {}
 var wallpaper_face := QuadMesh.new()
 var poster_materials := {}
 var nodes := {}
+var bird_perches: Dictionary[Node3D, Vector3] = {}
+var bird_flight_allowed := true
 var sushi_loops := {}
 var sushi_plates := Node3D.new()
 var lowered_walls := {}
+var visible_story := -1
 var highlighted := NONE
 var deletion := {}
 var outline := ShaderMaterial.new()
 var footprint := PlaneMesh.new()
 var footprint_material := ShaderMaterial.new()
 const STEP := 0.8
+const OUTDOOR_LIGHT_LAYER := 1
+const INDOOR_LIGHT_LAYER := 2
+const WALL_SHADOW_LAYER := 4
+const DAYLIT_ROOM_LAYER := 8
+const MAX_LAMP_ENERGY := 1.55
+var room_lighting := Node3D.new()
+var window_light := DirectionalLight3D.new()
+var room_fixtures := {}
+var daylit_cells := {}
+var room_lighting_state := {}
+var automatic_room_power := {}
+var unpowered_fixtures := {}
+var legacy_powered_fixtures: Variant = null
 var pieces := {}
 var structures := {}
+var allow_layout_edit: Callable
 var history: Array[Dictionary] = []
 var models := Node3D.new()
 var grid := Node3D.new()
@@ -106,11 +197,14 @@ var road_preview_fits := false
 var tool := "Oak floor"
 var filling := false
 var turns := 0
+var rug_dimensions := Vector2i.ZERO
 var target := NONE
 var stroke: Array[Vector4i] = []
 var point := Vector3.ZERO
 var moving := false
 var source_key := NONE
+var resize_room: Variant = null
+var room_resize_plan := {}
 var has_point := false
 var status := "Tap a grid square"
 var save_ok := true
@@ -139,8 +233,10 @@ func _ready() -> void:
 	footprint.size = Vector2(.79,.79)
 	footprint_material.shader = marker
 	footprint.material = footprint_material
-	for layer in [models, sidewalk_layer, grid, preview,sushi_plates]:
+	for layer in [models, sidewalk_layer, grid, preview,sushi_plates,room_lighting,window_light]:
 		add_child(layer)
+	window_light.light_cull_mask = DAYLIT_ROOM_LAYER
+	window_light.hide()
 	var cfg := ConfigFile.new()
 	var err := cfg.load(path)
 	if err == OK:
@@ -156,7 +252,11 @@ func _ready() -> void:
 					item = item + ["legacy:%d:%d:%d" % [key.x,key.y,key.z]]
 				if item[0] == "Register" and item.size() == 2:
 					item = item + [key.x if legacy else new_register_id()]
-				if item.size() == 3 and not ((item[0] in PERSISTENT_PIECES and item[2] is String) or (item[0] == "Register" and item[2] is int) or (item[0] == Facilities.EXAM_TABLE and item[2] == "wide")):
+				var sized_rug: bool = key.w == RUG_LAYER and item[0] in Facilities.RUGS and item.size() == 3 and item[2] is Vector2i and item[2] == clamp_rug_size(item[2])
+				var tuned_light: bool = (key.w == 1 and item[0] in Facilities.LAMPS + Facilities.LIGHTS
+					or key.w == COUNTERTOP_LAYER and item[0] in Facilities.LIGHTS) and item.size() == 3 and valid_light_settings(item[2])
+				var gate_state: bool = key.w in [2,3] and item[0] in GATES and item.size() == 3 and item[2] is bool
+				if item.size() == 3 and not (sized_rug or tuned_light or gate_state or (item[0] in PERSISTENT_PIECES and item[2] is String) or (item[0] == "Register" and item[2] is int) or (item[0] == Facilities.EXAM_TABLE and item[2] == "wide") or (key.w == 1 and wide_tv(item))):
 					save_ok = false
 					continue
 				var at := Vector4i(0,key.y+8*key.x,key.z,key.w)
@@ -180,17 +280,26 @@ func _ready() -> void:
 		if saved_structures is Dictionary:
 			for id in saved_structures:
 				var structure = saved_structures[id]
-				if id is String and structure is Dictionary and structure.get("type") in Facilities.TYPES and structure.get("cell") is Vector2i and WORLD.has_point(structure.cell):
+				if id is String and structure is Dictionary and structure.get("type") in Facilities.TYPES and structure.get("cell") is Vector2i and on_board(structure.cell):
 					structures[id] = structure
 				else:
 					save_ok = false
 		else:
 			save_ok = false
+		var saved_off = cfg.get_value("lighting","unpowered_fixtures",false)
+		if saved_off is Array:
+			for key in saved_off:
+				if key is Vector4i and pieces.get(key,[""])[0] in Facilities.LAMPS + Facilities.LIGHTS:
+					unpowered_fixtures[key] = true
+		else:
+			var saved_power = cfg.get_value("lighting","powered_fixtures",false)
+			if saved_power is Array:
+				legacy_powered_fixtures = saved_power
 	elif err != ERR_FILE_NOT_FOUND:
 		save_ok = false
 	for key: Vector4i in pieces.keys():
 		var item: Array = pieces[key]
-		if key.w == 1 and item[0] in Facilities.KITCHEN_APPLIANCES:
+		if key.w == 1 and item[0] in Facilities.COUNTERTOP_FIXTURES:
 			pieces[key+COUNTERTOP_OFFSET] = item
 			pieces[key] = [Facilities.COUNTERS[0],item[1]]
 	redraw(true)
@@ -220,12 +329,37 @@ func clear(layer: Node3D) -> void:
 		layer.remove_child(child)
 		child.queue_free()
 
+static func story_at(height: float) -> int:
+	return clampi(roundi(height/STORY_HEIGHT),0,MAX_STORIES-1)
+
+static func story_of(cell: Vector2i) -> int:
+	return floori(float(cell.y-WORLD.position.y+1)/STORY_STRIDE)
+
+static func story_bounds(story: int) -> Rect2i:
+	return Rect2i(WORLD.position+STORY_OFFSET*story,WORLD.size)
+
+static func on_board(cell: Vector2i) -> bool:
+	var story := story_of(cell)
+	return story >= 0 and story < MAX_STORIES and story_bounds(story).has_point(cell)
+
 static func cell_at(world: Vector3) -> Vector2i:
 	var local := (world-ORIGIN)/STEP
-	return Vector2i(floori(local.x),floori(local.z))
+	var z := clampi(floori(local.z),WORLD.position.y-1,WORLD.end.y)
+	return Vector2i(floori(local.x),z)+STORY_OFFSET*story_at(world.y)
 
 static func center(cell: Vector2i) -> Vector3:
-	return ORIGIN + Vector3(cell.x+.5,0,cell.y+.5)*STEP
+	var story := story_of(cell)
+	return ORIGIN + Vector3((cell.x+.5)*STEP,story*STORY_HEIGHT,(cell.y-story*STORY_STRIDE+.5)*STEP)
+
+static func floor_at(layout: Dictionary, cell: Vector2i) -> bool:
+	return layout.get(Vector4i(0,cell.x,cell.y,0),[""])[0] in FLOOR_FINISHES
+
+static func lift_at(layout: Dictionary, cell: Vector2i) -> String:
+	return layout.get(Vector4i(0,cell.x,cell.y,1),[""])[0]
+
+static func lift_connects(layout: Dictionary, a: Vector2i, b: Vector2i) -> bool:
+	var kind := lift_at(layout,a)
+	return kind in LIFTS and lift_at(layout,b) == kind and floor_at(layout,a) and floor_at(layout,b)
 
 static func edge_key(a: Vector2i, b: Vector2i) -> Vector4i:
 	return Vector4i(0,maxi(a.x,b.x),maxi(a.y,b.y),2 if a.x != b.x else 3)
@@ -236,36 +370,54 @@ static func indoor_areas(layout: Dictionary, sites: Dictionary) -> Dictionary:
 	var rooms: Array[Dictionary] = []
 	if not layout.keys().any(is_wall_layer):
 		return {"enclosed":enclosed,"finished":finished,"rooms":rooms}
-	var bounds := WORLD.grow(1)
 	var visited := {}
-	# The padded border connects the outdoor tiles around the island.
-	wall_enclosure(bounds.position,bounds,layout,visited)
 	var starts: Array[Vector2i] = []
+	var stories := {}
 	for key: Vector4i in layout:
-		if key.w == 0 and layout[key][0] in FLOOR_FINISHES:
-			starts.append(Vector2i(key.y,key.z))
+		var cell := Vector2i(key.y,key.z)
+		if key.w in [2,3]:
+			stories[story_of(cell)] = true
+		if key.w == 0 and floor_at(layout,cell):
+			starts.append(cell)
 	for site: Dictionary in sites.values():
 		starts.append(site.cell)
+	# The padded border connects the open tiles around each story.
+	for story: int in stories:
+		var bounds := story_bounds(story).grow(1)
+		wall_enclosure(bounds.position,bounds,layout,visited)
 	for start in starts:
-		if visited.has(start):
+		var story := story_of(start)
+		if not stories.has(story) or visited.has(start):
 			continue
-		var inside := wall_enclosure(start,bounds,layout,visited)
+		var inside := wall_enclosure(start,story_bounds(story).grow(1),layout,visited)
 		for cell in inside:
 			enclosed[cell] = inside
-		if inside.all(func(cell: Vector2i): return layout.get(Vector4i(0,cell.x,cell.y,0),[""])[0] in FLOOR_FINISHES):
-			var tiles := {}
-			rooms.append(tiles)
-			for cell in inside:
-				tiles[cell] = true
-				finished[cell] = tiles
-	# Doors between finished rooms let them function as one household.
-	for key: Vector4i in layout:
-		if layout[key][0] != "Door":
+		if not inside.all(func(cell: Vector2i): return floor_at(layout,cell)):
 			continue
+		var tiles := {}
+		rooms.append(tiles)
+		for cell in inside:
+			tiles[cell] = true
+			finished[cell] = tiles
+	# Join rooms on each story before testing which private lifts keep a single structure.
+	var doors: Array[Vector4i] = []
+	var lifts: Array[Vector4i] = []
+	for key: Vector4i in layout:
+		if layout[key][0] == "Door":
+			doors.append(key)
+		elif layout[key][0] == PRIVATE_LIFT:
+			var cell := Vector2i(key.y,key.z)
+			if lift_connects(layout,cell,cell+STORY_OFFSET):
+				lifts.append(key)
+	for key: Vector4i in doors+lifts:
 		var cell := Vector2i(key.y,key.z)
+		var private_lift: bool = layout[key][0] == PRIVATE_LIFT
+		var other := cell+STORY_OFFSET if private_lift else cell-(Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN)
 		var a: Dictionary = finished.get(cell,{})
-		var b: Dictionary = finished.get(cell-(Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN),{})
+		var b: Dictionary = finished.get(other,{})
 		if a.is_empty() or b.is_empty() or is_same(a,b):
+			continue
+		if private_lift and sites.values().filter(func(site): return a.has(site.cell) or b.has(site.cell)).size() > 1:
 			continue
 		for tile: Vector2i in b:
 			a[tile] = true
@@ -279,7 +431,11 @@ static func wall_enclosure(start: Vector2i, bounds: Rect2i, layout: Dictionary, 
 	for cell in queue:
 		for step: Vector2i in STEPS:
 			var neighbor := cell+step
-			if bounds.has_point(neighbor) and not visited.has(neighbor) and not layout.has(edge_key(cell,neighbor)):
+			if not bounds.has_point(neighbor) or visited.has(neighbor):
+				continue
+			var edge := edge_key(cell,neighbor)
+			# Fences block movement but leave their enclosure outdoors.
+			if not layout.has(edge) or layout[edge][0] in FARM_EDGES:
 				visited[neighbor] = true
 				queue.append(neighbor)
 	return queue
@@ -317,9 +473,7 @@ func open() -> void:
 
 func cancel() -> void:
 	deletion_area = Rect2i()
-	for key: Vector4i in deletion:
-		set_outline(key,null)
-	deletion.clear()
+	clear_deletion()
 	if nodes.has(source_key):
 		nodes[source_key].show()
 		var attachment := source_key+COUNTERTOP_OFFSET
@@ -328,10 +482,12 @@ func cancel() -> void:
 	highlight(NONE)
 	moving = false
 	source_key = NONE
+	resize_room = null
 	reset_preview()
 
 func reset_preview() -> void:
 	stroke.clear()
+	room_resize_plan = {}
 	road_drag_axis = -1
 	has_point = false
 	target = NONE
@@ -343,10 +499,13 @@ func aim(world: Vector3) -> void:
 		start_road(world)
 		return
 	reset_preview()
+	var story := story_at(world.y)
+	var offset := story*STORY_STRIDE
 	var local: Vector3 = (world - ORIGIN) / STEP
+	local.z += offset
 	var x := floori(local.x)
 	var z := floori(local.z)
-	if not WORLD.has_point(Vector2i(x,z)):
+	if not story_bounds(story).has_point(Vector2i(x,z)):
 		status = "Choose a square on the island"
 		return
 	point = world
@@ -361,13 +520,15 @@ func aim(world: Vector3) -> void:
 		status = "Preview · Crosswalk"
 		return
 
-	var layer := 0 if tool in ["Water",Facilities.WARM_POOL] or tool in CATALOG["Floor"] else 1
+	var layer := 0 if tool in ["Water",Facilities.WARM_POOL,"Path"] or FLOOR_COLORS.has(tool) else 1
 	if tool in Facilities.RUGS:
 		layer = RUG_LAYER
-	var support_key := Vector4i(0,x,z,1)
+	var support_key: Vector4i = occupied_cells.get(Vector2i(x,z),Vector4i(0,x,z,1))
 	var support: Array = pieces.get(support_key,["",0])
-	if tool in Facilities.KITCHEN_APPLIANCES or (tool == Facilities.FERN and supports_surface_item(support[0],tool)):
+	if tool in Facilities.COUNTERTOP_FIXTURES or supports_surface_item(support[0],tool):
 		layer = COUNTERTOP_LAYER
+		x = support_key.y
+		z = support_key.z
 	if tool in WALLS or tool in WALL_DECOR:
 		if absf(local.x-x-.5) > absf(local.z-z-.5):
 			layer = 2
@@ -381,61 +542,81 @@ func aim(world: Vector3) -> void:
 	target = Vector4i(0,x,z,layer)
 	if layer == 0 and not ground_accepts(Vector2i(x,z)):
 		target = NONE
-		status = "Choose clear ground for water" if tool in ["Water",Facilities.WARM_POOL] else "Choose a tile off the road"
+		status = "Build flooring directly below this tile first" if story > 0 else ("Choose clear ground for water" if tool in ["Water",Facilities.WARM_POOL] else "Choose a tile off the road")
 		return
 	if is_wall_layer(target) and not wall_fits(target):
 		target = NONE
-		status = "This wall needs clear space"
+		status = "This fence needs clear space" if tool in FENCES else "This wall needs clear space"
 		return
 	if tool in OPENINGS and not is_wall(target):
 		target = NONE
 		status = "Place a %s on an existing wall" % tool.to_lower()
 		return
 	var item := [tool,turns]
+	if layer == RUG_LAYER:
+		item.append(active_rug_size())
 	if tool == Facilities.EXAM_TABLE:
+		item.append("wide")
+	if moving and wide_tv(pieces[source_key]):
 		item.append("wide")
 	if layer in [1,RUG_LAYER]:
 		var valid := fits(target,item)
 		for cell: Vector2i in cells(target,item):
 			var tile := MeshInstance3D.new()
 			tile.mesh = footprint
-			tile.position = ORIGIN+Vector3((cell.x+.5)*STEP,.095,(cell.y+.5)*STEP)
+			tile.position = center(cell)+Vector3.UP*.095
 			tile.set_instance_shader_parameter("tint",Color("6be4ae") if valid else Color("fc846e"))
 			preview.add_child(tile)
 		if not valid:
 			target = NONE
-			status = "This rug needs clear flooring without walls or other rugs" if layer == RUG_LAYER else "This piece needs clear space"
+			status = "Place the lift on a clear floor tile" if tool in LIFTS else ("This rug needs clear flooring without walls or other rugs" if layer == RUG_LAYER else "This piece needs clear space")
 			return
 	if layer == COUNTERTOP_LAYER:
 		if not fits(target,item):
-			if tool == Facilities.FERN:
+			if supports_surface_item(support[0],tool):
 				status = "This surface already has an item"
+			elif tool in Facilities.COUNTERTOP_SINKS:
+				status = "Place this sink on a kitchen counter"
 			else:
-				status = "This kitchen bench already has an appliance" if support[0] in Facilities.COUNTERS else "Place this appliance on a kitchen bench"
+				status = "Place this appliance on a kitchen bench"
 			target = NONE
 			return
 		item[1] = posmod(turns+support[1],4)
-		item.append(surface_height(support[0]))
+		item.append(surface_offset(support[0],support[1]))
 	elif moving and source_key.w == COUNTERTOP_LAYER and layer == 1:
 		item[1] = posmod(turns+pieces[source_key-COUNTERTOP_OFFSET][1],4)
-	if filling and (tool in FLOOR_FINISHES or tool in WALL_FINISHES):
+	if filling and (FLOOR_COLORS.has(tool) or tool in WALL_FINISHES or tool in FENCES):
 		preview_fill(target)
 	else:
 		var carries_item := moving and source_key.w == 1 and pieces.has(source_key+COUNTERTOP_OFFSET)
 		if tool in Facilities.COUNTERS:
-			item.append(counter_connections(target,turns,source_key))
+			item.append(piece_connections(target,turns,Facilities.COUNTERS,source_key))
+		elif tool == Landscape.HEDGE:
+			item.append(piece_connections(target,turns,[Landscape.HEDGE],source_key))
 		elif tool in ["Café table","Dining table"]:
 			item.append(carries_item)
 		draw_piece(preview,target,item,true)
 		if carries_item:
-			draw_piece(preview,target+COUNTERTOP_OFFSET,moved_surface_item(turns)+[surface_height(tool)],true)
+			draw_piece(preview,target+COUNTERTOP_OFFSET,moved_surface_item(turns)+[surface_offset(tool,turns)],true)
 		status = "Preview · " + tool
+
+func aim_farm_edge(key: Vector4i) -> void:
+	reset_preview()
+	if not wall_fits(key):
+		status = "This fence or gate needs clear space"
+		return
+	if filling:
+		preview_fill(key)
+		return
+	target = key
+	draw_piece(preview,key,[tool,0],true)
+	status = "Preview · " + tool
 
 func aim_wall_decor(wall: Vector4i) -> void:
 	if wall.w in [4,5]:
 		wall.w -= 2
 	if not is_wall_layer(wall) or not valid_wall_decor(tool,pieces.get(wall,[""])[0]):
-		status = "Choose a solid wall" if tool in MAKEUP_POSTERS else "Choose a wall or shopfront"
+		status = "Choose a solid wall" if tool in SOLID_WALL_DECOR else "Choose a wall or shopfront"
 		return
 	target = wall + Vector4i(0,0,0,2)
 	draw_piece(preview,target,[tool,turns],true)
@@ -477,19 +658,81 @@ func rotate_in_place() -> void:
 	next[key] = item
 	if key.w == 1 and pieces.has(key+COUNTERTOP_OFFSET):
 		next[key+COUNTERTOP_OFFSET] = moved_surface_item(item[1])
+	var merged := merge_tv(next,key) if item[0] in Facilities.TVS else NONE
+	var rotated := key if merged == NONE else merged
 	apply(next)
-	if pieces[key] == item:
-		grab(key)
-		status = "%s · %d°" % [tool,turns*90]
+	if pieces.get(rotated) == next[rotated]:
+		grab(rotated)
+		status = "%s · %d°" % [tool,turns*90] if merged == NONE else "Combined into a larger TV"
+
+static func style_family(style: String) -> Array:
+	for family: Array in STYLE_FAMILIES:
+		if style in family:
+			return family
+	return []
+
+func can_replace_style(key: Vector4i, style: String) -> bool:
+	var previous: String = pieces.get(key,[""])[0]
+	return previous != style and previous in style_family(style)
+
+func replace_style(key: Vector4i, style: String) -> void:
+	if not can_replace_style(key,style):
+		return
+	var item: Array = pieces[key].duplicate()
+	if key.w == RUG_LAYER and item.size() == 2:
+		item.append(rug_size(item))
+	item[0] = style
+	if not fits(key,item,key):
+		status = "This design needs clear space"
+		return
+	var next := pieces.duplicate()
+	next[key] = item
+	apply(next)
+
+static func clamp_rug_size(size: Vector2i) -> Vector2i:
+	return size.clampi(MIN_RUG_SIDE,MAX_RUG_SIDE)
+
+static func rug_size(item: Array) -> Vector2i:
+	return item[2] if item.size() == 3 else Facilities.rug_size(item[0])
+
+func active_rug_size() -> Vector2i:
+	if source_key.w == RUG_LAYER:
+		return rug_size(pieces[source_key])
+	return rug_dimensions if rug_dimensions != Vector2i.ZERO else Facilities.rug_size(tool)
+
+func resize_rug(delta: Vector2i) -> void:
+	var current := active_rug_size()
+	var size := clamp_rug_size(current+delta)
+	if size == current:
+		return
+	if source_key.w == RUG_LAYER:
+		var key := source_key
+		var item := [tool,pieces[key][1],size]
+		if not fits(key,item):
+			status = "This rug needs clear flooring without walls or other rugs"
+			return
+		var next := pieces.duplicate()
+		next[key] = item
+		apply(next)
+		if pieces[key] == item:
+			grab(key)
+			status = "Saved"
+	else:
+		rug_dimensions = size
+		if has_point:
+			aim(point)
 
 func draw_wall_run(first: Vector3, last: Vector3) -> void:
 	aim(first)
 	if target == NONE:
 		return
+	var bounds := story_bounds(story_at(first.y))
 	var start: Vector3 = (first - ORIGIN)/STEP
 	var end: Vector3 = (last - ORIGIN)/STEP
+	start.z += bounds.position.y-WORLD.position.y
+	end.z += bounds.position.y-WORLD.position.y
 	var a := Vector2i(floori(start.x),floori(start.z))
-	var b := Vector2i(clampi(floori(end.x),WORLD.position.x,WORLD.end.x-1),clampi(floori(end.z),WORLD.position.y,WORLD.end.y-1))
+	var b := Vector2i(clampi(floori(end.x),WORLD.position.x,WORLD.end.x-1),clampi(floori(end.z),bounds.position.y,bounds.end.y-1))
 	var low := Vector2i(mini(a.x,b.x),mini(a.y,b.y))
 	var high := Vector2i(maxi(a.x,b.x)+1,maxi(a.y,b.y)+1)
 	if a == b:
@@ -509,22 +752,24 @@ func draw_wall_run(first: Vector3, last: Vector3) -> void:
 	for edge in stroke:
 		if not wall_fits(edge):
 			reset_preview()
-			status = "This wall needs clear space"
+			status = "This fence needs clear space" if tool in FENCES else "This wall needs clear space"
 			return
 	target = stroke[0]
 	clear(preview)
 	for edge in stroke:
 		draw_piece(preview,edge,[tool,0],true)
-	status = "Preview · %d wall sections" % stroke.size()
+	status = "Preview · %d %s sections" % [stroke.size(),"fence" if tool in FENCES else "wall"]
 
 func preview_fill(start: Vector4i) -> void:
 	stroke.clear()
 	clear(preview)
 	target = NONE
 	var finish: String = pieces.get(start,["",0])[0]
-	if is_wall_layer(start) and finish not in WALL_FINISHES:
-		status = "Choose an existing wall to fill"
-		return
+	if is_wall_layer(start):
+		var finishes := FENCES if tool in FENCES else WALL_FINISHES
+		if finish not in finishes:
+			status = "Choose an existing fence to fill" if tool in FENCES else "Choose an existing wall to fill"
+			return
 	if finish in PAVING:
 		status = "Choose grass or flooring to fill"
 		return
@@ -534,16 +779,16 @@ func preview_fill(start: Vector4i) -> void:
 		var visited := {start:true}
 		for key in stroke:
 			var cell := Vector2i(key.y,key.z)
-			if finish.is_empty() and not WORLD.grow(-1).has_point(cell):
+			if finish.is_empty() and not story_bounds(story_of(cell)).grow(-1).has_point(cell):
 				target = NONE
 				stroke.clear()
-				status = "Enclose the grass with walls before filling"
+				status = "Enclose the grass with fences before filling" if tool in FARM_GROUND else "Enclose the grass with walls before filling"
 				return
 			for direction in [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
 				var next: Vector2i = cell + direction
 				var candidate := Vector4i(0,next.x,next.y,0)
 				var edge := Vector4i(0,maxi(cell.x,next.x),maxi(cell.y,next.y),2 if cell.x != next.x else 3)
-				if WORLD.has_point(next) and not asphalt.has(next) and not pieces.has(edge) and not visited.has(candidate) and pieces.get(candidate,["",0])[0] == finish:
+				if on_board(next) and ground_accepts(next) and (not pieces.has(edge) or gate_is_open(pieces[edge])) and not visited.has(candidate) and pieces.get(candidate,["",0])[0] == finish:
 					visited[candidate] = true
 					stroke.append(candidate)
 	else:
@@ -556,19 +801,268 @@ func preview_fill(start: Vector4i) -> void:
 						stroke.append(candidate)
 	for key in stroke:
 		draw_piece(preview,key,[tool,0],true)
-	status = "Fill preview · %d %s" % [stroke.size(),"tiles" if start.w == 0 else "wall sections"]
+	var sections := "fence sections" if tool in FENCES else "wall sections"
+	status = "Fill preview · %d %s" % [stroke.size(),"tiles" if start.w == 0 else sections]
 
 func wall_ends(key: Vector4i) -> Array[Vector2i]:
 	var start := Vector2i(key.y,key.z)
 	return [start,start + (Vector2i.DOWN if key.w == 2 else Vector2i.RIGHT)]
 
+func preview_wall_resize(drag: Vector3) -> void:
+	reset_preview()
+	clear_deletion()
+	set_outline(highlighted,outline)
+	var kind := "fence" if tool in FENCES else "wall"
+	status = "Drag along the %s from an open end" % kind
+	var along_drag := drag.z if source_key.w == 2 else drag.x
+	var across_drag := drag.x if source_key.w == 2 else drag.z
+	if is_room_wall(source_key):
+		if resize_room == null:
+			resize_room = room_resize_context()
+		if not resize_room.is_empty():
+			status = "Drag across the wall to resize the room"
+			if not resize_room.has("walls"):
+				status = "Choose a wall that separates enclosed rooms or borders the outdoors"
+				return
+			var distance := across_drag if resize_room.normal.x+resize_room.normal.y > 0 else -across_drag
+			var tiles := roundi(distance/STEP)
+			if tiles != 0:
+				preview_room_resize(tiles)
+			return
+		if not is_wall(source_key):
+			status = "Drag a solid wall to resize a standalone run"
+			return
+	var offset := roundi(along_drag/STEP)
+	if offset == 0 or absf(across_drag) > absf(along_drag):
+		return
+	var along := Vector4i(0,0,1,0) if source_key.w == 2 else Vector4i(0,1,0,0)
+	var item: Array = pieces[source_key]
+	var first := source_key
+	var last := source_key
+	while pieces.get(first-along) == item:
+		first -= along
+	while pieces.get(last+along) == item:
+		last += along
+	var length := last.y-first.y+last.z-first.z+1
+	var from_start := source_key.y-first.y+source_key.z-first.z
+	var use_start := offset < 0 if length == 1 else from_start*2 < length-1
+	var end := first if use_start else last
+	var outward := -along if use_start else along
+	var change := -offset if use_start else offset
+	if resize_tip_is_joined(end,outward):
+		status = "This %s end is joined. Drag from an open end to resize." % kind
+		return
+	for i in range(1,change+1):
+		var edge := end+outward*i
+		var cell := Vector2i(edge.y,edge.z)
+		var across := Vector2i.RIGHT if edge.w == 2 else Vector2i.DOWN
+		if pieces.has(edge) or not (on_board(cell) or on_board(cell-across)) or not wall_fits(edge):
+			break
+		stroke.append(edge)
+		draw_piece(preview,edge,item,true)
+		if resize_tip_is_joined(edge,outward):
+			break
+	for i in mini(-change,length-1):
+		var edge := end-outward*i
+		if resize_tip_is_joined(edge,outward):
+			break
+		deletion[edge] = true
+		set_outline(edge,outline)
+	if not stroke.is_empty():
+		status = "Extend %s to %d sections" % [kind,length+stroke.size()]
+	elif not deletion.is_empty():
+		status = "Shorten %s to %d sections" % [kind,length-deletion.size()]
+	else:
+		status = "This %s can’t be extended here" % kind
+
+func resize_tip_is_joined(edge: Vector4i, outward: Vector4i) -> bool:
+	var tip := wall_ends(edge)[int(outward.y+outward.z > 0)]
+	var cross := Vector4i(0,tip.x,tip.y,5-edge.w)
+	var cross_step := Vector4i(0,1,0,0) if cross.w == 3 else Vector4i(0,0,1,0)
+	return (pieces.has(edge+outward) and not deletion.has(edge+outward)) or pieces.has(cross) or pieces.has(cross-cross_step)
+
+func room_resize_context() -> Dictionary:
+	var across := Vector2i.RIGHT if source_key.w == 2 else Vector2i.DOWN
+	var along := Vector2i(across.y,across.x)
+	var cell := Vector2i(source_key.y,source_key.z)
+	var bounds := story_bounds(story_of(cell)).grow(1)
+	var outside := {}
+	wall_enclosure(bounds.position,bounds,pieces,outside)
+	var positive := outside.has(cell)
+	var negative := outside.has(cell-across)
+	if positive and negative:
+		return {}
+	var shared := not positive and not negative
+	var normal := across if positive or shared else -across
+	var inner := cell-across if normal == across else cell
+	var inside := {}
+	wall_enclosure(inner,bounds,pieces,inside)
+	var other := outside
+	if shared:
+		if inside.has(inner+normal):
+			return {"blocked":true}
+		other = {}
+		wall_enclosure(inner+normal,bounds,pieces,other)
+	var first := inner
+	while inside.has(first-along) and other.has(first-along+normal) and is_room_wall(edge_key(first-along,first-along+normal)):
+		first -= along
+	var walls: Array[Vector4i] = []
+	var tile := first
+	while inside.has(tile) and other.has(tile+normal) and is_room_wall(edge_key(tile,tile+normal)):
+		walls.append(edge_key(tile,tile+normal))
+		tile += along
+	return {"walls":walls,"first":first,"normal":normal,"along":along,"inside":inside,"other":other,"shared":shared}
+
+func preview_room_resize(distance: int) -> void:
+	var walls: Array[Vector4i] = resize_room.walls
+	var normal: Vector2i = resize_room.normal
+	var along: Vector2i = resize_room.along
+	var first: Vector2i = resize_room.first
+	var inside: Dictionary = resize_room.inside
+	var other: Dictionary = resize_room.other
+	var shared: bool = resize_room.shared
+	if shared and distance < 0:
+		first += normal
+		normal = -normal
+		distance = -distance
+		inside = resize_room.other
+		other = resize_room.inside
+	var growing := distance > 0
+	var changes := {}
+	var tiles := {}
+	var decor_moves := {}
+	var sites := structures.duplicate()
+	var shift := Vector4i(0,normal.x*distance,normal.y*distance,0)
+	var decor_layer := Vector4i(0,0,0,2)
+	status = "The room needs clear space and connected corners"
+	if absi(distance) >= maxi(WORLD.size.x,WORLD.size.y):
+		return
+	# Each lane sweeps one strip of floor. Its two outer seams are the adjoining walls.
+	for lane in walls.size():
+		var wall := walls[lane]
+		var interior := first+along*lane
+		var moved := wall+shift
+		if not wall_fits(moved) or (not growing and not inside.has(interior+normal*distance)):
+			return
+		if shared and not other.has(interior+normal*(distance+1)):
+			status = "Both rooms need space on their side of the wall"
+			return
+		changes[wall] = null
+		changes[moved] = pieces[wall]
+		if pieces.has(wall+decor_layer):
+			changes[wall+decor_layer] = null
+			changes[moved+decor_layer] = pieces[wall+decor_layer]
+		if christmas_placements.has(wall+decor_layer):
+			decor_moves[wall+decor_layer] = moved+decor_layer
+		var inner_floor: Array = pieces[Vector4i(0,interior.x,interior.y,0)] if floor_at(pieces,interior) else []
+		var door: bool = pieces[wall][0] in DOORS
+		for depth in absi(distance):
+			var tile := interior+normal*(depth+1 if growing else -depth)
+			var floor_key := Vector4i(0,tile.x,tile.y,0)
+			if not on_board(tile) or occupied_cells.has(tile) or rug_cells.has(tile) or pieces.has(floor_key+Vector4i(0,0,0,1)):
+				status = "Move items out of the way before resizing the room"
+				return
+			if growing:
+				if not other.has(tile) or asphalt.has(tile):
+					return
+				if pieces.has(floor_key) and not ((shared and floor_at(pieces,tile)) or (not shared and door and pieces[floor_key][0] == "Path")):
+					return
+				if not inner_floor.is_empty():
+					if story_of(tile) > 0 and not floor_at(pieces,tile-STORY_OFFSET):
+						status = "Build flooring below the new room tiles first"
+						return
+					changes[floor_key] = inner_floor
+			else:
+				if not inside.has(tile) or floor_at(pieces,tile+STORY_OFFSET):
+					return
+				if pieces.has(floor_key):
+					changes[floor_key] = ["Path",0] if door and story_of(tile) == 0 else null
+			tiles[tile] = true
+			for step: Vector2i in STEPS:
+				var neighbor := tile+step
+				var edge := edge_key(tile,neighbor)
+				var side := (lane == 0 and step == -along) or (lane == walls.size()-1 and step == along)
+				if side:
+					var corner := edge_key(interior,interior+step)
+					if shared:
+						if inside.has(neighbor):
+							if not is_wall(edge) or pieces.has(edge+decor_layer) or christmas_placements.has(edge+decor_layer):
+								return
+							changes[edge] = null
+						elif not pieces.has(edge) and other.has(neighbor):
+							if not wall_fits(edge):
+								return
+							changes[edge] = pieces[corner] if is_wall(corner) else ["Wall",0]
+						elif not is_room_wall(edge):
+							return
+						continue
+					if not is_room_wall(corner):
+						return
+					if growing:
+						if not other.has(neighbor) or pieces.has(edge) or not wall_fits(edge):
+							return
+						changes[edge] = pieces[corner] if is_wall(corner) else [tool if is_wall(source_key) else "Wall",0]
+					elif other.has(neighbor):
+						if not is_wall(edge) or pieces.has(edge+decor_layer) or christmas_placements.has(edge+decor_layer):
+							status = "An adjoining wall has an opening or decoration in the way"
+							return
+						changes[edge] = null
+					elif inside.has(neighbor) or not is_room_wall(edge):
+						return
+				elif pieces.has(edge) and edge != wall:
+					return
+	for id: String in structures:
+		var site: Dictionary = structures[id]
+		var anchor: Vector2i = site.cell
+		if growing and not shared and site.type in Facilities.OUTDOOR_VENUES:
+			var site_bounds := outdoor_site(anchor)
+			if tiles.keys().any(func(tile): return site_bounds.has_point(tile)):
+				return
+		if not tiles.has(anchor):
+			continue
+		if growing and not shared:
+			return
+		sites[id] = site.duplicate()
+		while tiles.has(anchor):
+			anchor += normal if shared else -normal
+		sites[id].cell = anchor
+	var layout := pieces.duplicate()
+	for key: Vector4i in changes:
+		if changes[key] == null:
+			layout.erase(key)
+		else:
+			layout[key] = changes[key]
+	if shared:
+		var bounds := story_bounds(story_of(first)).grow(1)
+		var larger := {}
+		var smaller := {}
+		wall_enclosure(first,bounds,layout,larger)
+		wall_enclosure(first+normal*(distance+1),bounds,layout,smaller)
+		if larger.size() != inside.size()+tiles.size() or smaller.size() != other.size()-tiles.size() \
+			or not inside.keys().all(func(tile): return larger.has(tile)) \
+			or not tiles.keys().all(func(tile): return larger.has(tile)) \
+			or not smaller.keys().all(func(tile): return other.has(tile)):
+			status = "This move would break a room's enclosure"
+			return
+	room_resize_plan = {"layout":layout,"tiles":tiles,"decor":decor_moves,"sites":sites}
+	for key: Vector4i in changes:
+		if changes[key] == null:
+			deletion[key] = true
+			set_outline(key,outline)
+		else:
+			draw_piece(preview,key,changes[key],true)
+	status = "%s room by %d %s" % ["Expand" if growing else "Shrink",absi(distance),"tile" if absi(distance) == 1 else "tiles"]
+	if shared:
+		status = "Move shared wall by %d %s" % [distance,"tile" if distance == 1 else "tiles"]
+
 func paint_area(first: Vector3, last: Vector3) -> void:
 	aim(first)
 	if target.x < 0:
 		return
-	var end: Vector3 = (last - ORIGIN)/STEP
-	var x2 := clampi(floori(end.x),WORLD.position.x,WORLD.end.x-1)
-	var z2 := clampi(floori(end.z),WORLD.position.y,WORLD.end.y-1)
+	var bounds := story_bounds(story_at(first.y))
+	var end := cell_at(last).clamp(bounds.position,bounds.end-Vector2i.ONE)
+	var x2 := end.x
+	var z2 := end.y
 	clear(preview)
 	for x in range(mini(target.y,x2),maxi(target.y,x2)+1):
 		for z in range(mini(target.z,z2),maxi(target.z,z2)+1):
@@ -665,13 +1159,16 @@ func preview_road() -> void:
 				road_preview_fits = false
 	status = "Preview · %d road sections" % stroke.size() if road_preview_fits else "The road needs three clear tiles across"
 
+static func wide_tv(item: Array) -> bool:
+	return item[0] in Facilities.TVS and item.size() == 3 and item[2] == "wide"
+
 func cells(key: Vector4i, item: Array) -> Array[Vector2i]:
 	var start := Vector2i(key.y,key.z)
 	var result: Array[Vector2i] = [start]
 	var forward: Vector2i = [Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i.LEFT][posmod(item[1],4)]
 	var side := Vector2i(forward.y,-forward.x)
 	if key.w == RUG_LAYER:
-		var size := Facilities.rug_size(item[0])
+		var size := rug_size(item)
 		for y in size.y:
 			for x in size.x:
 				if x != 0 or y != 0:
@@ -684,29 +1181,44 @@ func cells(key: Vector4i, item: Array) -> Array[Vector2i]:
 			for z in size.y:
 				if x != 0 or z != 0:
 					result.append(start+side*x+forward*z)
-	elif item[0] in ["Bench","Pond","Two-player cabinet",Facilities.CROP_BED] + STANDS + Facilities.COUCHES:
+	elif wide_tv(item) or item[0] in ["Bench","Pond","Two-player cabinet",Facilities.CROP_BED] + STANDS + Facilities.COUCHES:
 		result.append(start+side)
 		if item[0] in ["Pond",Facilities.CROP_BED]:
 			result.append_array([start+forward,start+forward+side])
 	return result
 
 static func supports_surface_item(support: String, item: String) -> bool:
-	if item == Facilities.FERN:
-		return support in Facilities.COUNTERS or Facilities.TABLETOP_HEIGHTS.has(support)
-	return item in Facilities.KITCHEN_APPLIANCES and support in Facilities.COUNTERS
+	if item == Facilities.FERN or item in Facilities.LIGHTS:
+		return support in Facilities.COUNTERS or Facilities.TABLETOP_HEIGHTS.has(Facilities.fixture_kind(support)) or (support == "Bench" and item in Facilities.LIGHTS)
+	return item in Facilities.COUNTERTOP_FIXTURES and support in Facilities.COUNTERS
 
 static func surface_height(support: String) -> float:
-	return Facilities.TABLETOP_HEIGHTS.get(support,HomeArt.COUNTER_HEIGHT)
+	if support == "Bench":
+		return .39
+	return Facilities.TABLETOP_HEIGHTS.get(Facilities.fixture_kind(support),HomeArt.COUNTER_HEIGHT)
+
+static func surface_offset(support: String, turn: int) -> Vector3:
+	var lift := Vector3.UP*surface_height(support)
+	if support == "Bench":
+		lift += Vector3.RIGHT.rotated(Vector3.UP,turn*PI/2)*STEP/2
+	return lift
 
 func fits(key: Vector4i, item: Array, ignored_piece := source_key) -> bool:
+	var tile := Vector2i(key.y,key.z)
+	if item[0] in LIFTS and not floor_at(pieces,tile):
+		return false
 	if key.w == COUNTERTOP_LAYER:
 		return supports_surface_item(pieces.get(key-COUNTERTOP_OFFSET,[""])[0],item[0]) and (not pieces.has(key) or key == ignored_piece)
+	if item[0] in Facilities.COUNTERTOP_FIXTURES:
+		return false
 	var footprint_cells := cells(key,item)
 	if key.w == RUG_LAYER:
 		return rug_floor_fits(footprint_cells,pieces) and footprint_cells.all(
 			func(cell): return rug_cells.get(cell,ignored_piece) == ignored_piece)
 	for cell in footprint_cells:
-		if not WORLD.has_point(cell):
+		if not on_board(cell) or (story_of(cell) > 0 and not floor_at(pieces,cell)):
+			return false
+		if key.w == 1 and lift_at(pieces,cell) in LIFTS and Vector4i(0,cell.x,cell.y,1) != ignored_piece:
 			return false
 		if asphalt.has(cell) or (occupied_cells.has(cell) and occupied_cells[cell] != ignored_piece):
 			return false
@@ -717,7 +1229,7 @@ func fits(key: Vector4i, item: Array, ignored_piece := source_key) -> bool:
 
 func rug_floor_fits(tiles: Array[Vector2i], layout: Dictionary) -> bool:
 	for cell in tiles:
-		if not WORLD.has_point(cell) or layout.get(Vector4i(0,cell.x,cell.y,0),[""])[0] not in FLOOR_FINISHES:
+		if not on_board(cell) or not floor_at(layout,cell):
 			return false
 		for step in [Vector2i.RIGHT,Vector2i.DOWN]:
 			if cell+step in tiles and layout.has(edge_key(cell,cell+step)):
@@ -725,28 +1237,66 @@ func rug_floor_fits(tiles: Array[Vector2i], layout: Dictionary) -> bool:
 	return true
 
 func ground_accepts(cell: Vector2i) -> bool:
+	if story_of(cell) > 0:
+		return tool in FLOOR_FINISHES and floor_at(pieces,cell-STORY_OFFSET)
 	return not asphalt.has(cell) and (tool not in ["Water",Facilities.WARM_POOL] or not occupied_cells.has(cell)
 		or pieces.get(occupied_cells[cell],[""])[0] in ["Water",Facilities.WARM_POOL])
 
 func wall_fits(key: Vector4i) -> bool:
 	var cell := Vector2i(key.y,key.z)
 	var previous := cell - (Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN)
+	if story_of(cell) > 0 and not (floor_at(pieces,cell-STORY_OFFSET) or floor_at(pieces,previous-STORY_OFFSET)):
+		return false
 	return (not occupied_cells.has(cell) or occupied_cells[cell] != occupied_cells.get(previous)) \
 		and (not rug_cells.has(cell) or rug_cells[cell] != rug_cells.get(previous))
 
 static func valid_wall_decor(item: String, support: String) -> bool:
-	return support in WALL_FINISHES or (item in Christmas.WALL_DECOR and (support == "Window" or (support == "Door" and item == Christmas.LIGHTS)))
+	return support in WALL_FINISHES or (item in Christmas.WALL_DECOR and (support in WINDOWS or (support == "Door" and item == Christmas.LIGHTS)))
+
+func merge_tv(layout: Dictionary, key: Vector4i) -> Vector4i:
+	var item: Array = layout[key]
+	if wide_tv(item):
+		return NONE
+	var tile := Vector2i(key.y,key.z)
+	var side: Vector2i = STEPS[posmod(1-item[1],4)]
+	for direction in [1,-1]:
+		var neighbor: Vector2i = tile+side*direction
+		var other := Vector4i(0,neighbor.x,neighbor.y,1)
+		var tv: Array = layout.get(other,["",0])
+		if tv[0] not in Facilities.TVS or wide_tv(tv) or tv[1] != item[1] or layout.has(edge_key(tile,neighbor)):
+			continue
+		var anchor := key if direction == 1 else other
+		layout[anchor] = item + ["wide"]
+		layout.erase(other if direction == 1 else key)
+		return anchor
+	return NONE
 
 func commit(type := "", anchor := Vector2i.ZERO) -> String:
+	if moving and is_resizable_edge(source_key):
+		if not room_resize_plan.is_empty():
+			apply(room_resize_plan.layout,false,room_resize_plan.sites,room_resize_plan.tiles,room_resize_plan.decor)
+			return ""
+		if not stroke.is_empty() or not deletion.is_empty():
+			var resized := pieces.duplicate()
+			for key in stroke:
+				resized[key] = pieces[source_key]
+			for key in deletion:
+				resized.erase(key)
+			var next_structures := structures
+			if structures.values().any(func(site): return site.type == Facilities.HOME):
+				next_structures = refit_homes(indoor_areas(pieces,structures),resized)
+			apply(resized,false,next_structures)
+		return ""
 	if tool in Christmas.DECOR:
 		refresh_christmas_season()
 		if not christmas_unlocked or not christmas_season:
 			return ""
 	if target.x < 0 or (tool in OPENINGS and not is_wall(target)):
 		return ""
-	if target.w == COUNTERTOP_LAYER and not fits(target,[tool,turns]):
+	if (target.w == COUNTERTOP_LAYER or tool in Facilities.COUNTERTOP_FIXTURES) and not fits(target,[tool,turns]):
 		return ""
 	var next := pieces.duplicate()
+	var merged := NONE
 	if tool == "Road":
 		if not road_preview_fits:
 			return ""
@@ -775,11 +1325,20 @@ func commit(type := "", anchor := Vector2i.ZERO) -> String:
 			item.append(new_piece_id())
 		elif tool == "Register":
 			item.append(new_register_id())
+		elif target.w == RUG_LAYER:
+			item.append(active_rug_size())
 		if tool == Facilities.EXAM_TABLE and item.size() == 2:
 			item.append("wide")
 		if target.w == COUNTERTOP_LAYER:
 			item[1] = posmod(turns+pieces[target-COUNTERTOP_OFFSET][1],4)
+		if tool in Facilities.TVS and not fits(target,item):
+			return ""
+		var previous: Array = pieces.get(target,[""])
+		if tool in GATES and previous[0] in GATES and previous.size() > 2:
+			item.append(previous[2])
 		next[target] = item
+		if tool in Facilities.TVS:
+			merged = merge_tv(next,target)
 		for edge in stroke:
 			next[edge] = [tool,turns]
 	if next != pieces:
@@ -790,6 +1349,8 @@ func commit(type := "", anchor := Vector2i.ZERO) -> String:
 			if pieces.get(target,[""])[0] in ["","Door"] or stroke.any(func(key): return pieces.get(key,[""])[0] in ["","Door"]):
 				next_structures = refit_homes(indoor_areas(pieces,structures),next)
 		apply(next,false,next_structures)
+		if merged != NONE and status == "Saved":
+			status = "Combined into a larger TV"
 	return ""
 
 func new_piece_id() -> String:
@@ -806,16 +1367,22 @@ func new_register_id() -> int:
 func is_wall(key: Vector4i) -> bool:
 	return pieces.has(key) and pieces[key][0] in WALL_FINISHES
 
+func is_room_wall(key: Vector4i) -> bool:
+	return key.w in [2,3] and pieces.has(key) and pieces[key][0] in WALL_FINISHES + OPENINGS
+
+func is_resizable_edge(key: Vector4i) -> bool:
+	return is_room_wall(key) or (pieces.has(key) and pieces[key][0] in FENCES)
+
 static func is_wall_layer(key: Vector4i) -> bool:
 	return key.w in [2,3,4,5]
 
-func pick(camera: Camera3D, at: Vector2) -> Vector4i:
+func pick(camera: Camera3D, at: Vector2, story := -1) -> Vector4i:
 	var origin := camera.project_ray_origin(at)
 	var direction := camera.project_ray_normal(at)
 	var best := INF
 	var result := NONE
 	for key: Vector4i in nodes:
-		if not nodes[key].visible:
+		if not nodes[key].visible or (story >= 0 and story_of(Vector2i(key.y,key.z)) != story):
 			continue
 		for part in nodes[key].get_children():
 			if not part is MeshInstance3D:
@@ -825,14 +1392,14 @@ func pick(camera: Camera3D, at: Vector2) -> Vector4i:
 			if hit != null:
 				if key.w == RUG_LAYER:
 					var point_on_rug: Vector3 = part.transform * hit
-					var radii := (Vector2(Facilities.rug_size(pieces[key][0]))*STEP-Vector2(.06,.06))/2
+					var radii := (Vector2(rug_size(pieces[key]))*STEP-Vector2(.06,.06))/2
 					if (Vector2(point_on_rug.x,point_on_rug.z)/radii).length_squared() > 1.0:
 						continue
 				var distance := origin.distance_to(part.global_transform * Vector3(hit))
 				if distance < best:
 					best = distance
 					result = key
-	if result == NONE:
+	if result == NONE and story <= 0:
 		var ground = Plane(Vector3.UP,.08).intersects_ray(origin,direction)
 		if ground != null:
 			var cell: Vector2i = cell_at(ground)
@@ -842,14 +1409,15 @@ func pick(camera: Camera3D, at: Vector2) -> Vector4i:
 	return result
 
 func covering_walls(point: Vector3, direction: Vector3, walls: Dictionary) -> void:
-	var end := point + direction * ((1.24-point.y)/maxf(.075,direction.y))
+	var story := story_at(point.y)
+	var end := point + direction * ((story*STORY_HEIGHT+1.24-point.y)/maxf(.075,direction.y))
 	var first := cell_at(point)
-	var last := cell_at(end)
+	var last := cell_at(Vector3(end.x,point.y,end.z))
 	for x in range(mini(first.x,last.x),maxi(first.x,last.x)+2):
 		for z in range(mini(first.y,last.y),maxi(first.y,last.y)+2):
 			for layer in [2,3]:
 				var key := Vector4i(0,x,z,layer)
-				if walls.has(key) or not pieces.has(key):
+				if walls.has(key) or not pieces.has(key) or pieces[key][0] in FARM_EDGES:
 					continue
 				var wall: Node3D = nodes[key]
 				for part in wall.get_children():
@@ -886,9 +1454,54 @@ func set_wall_cutaways(walls: Dictionary) -> void:
 					part.position.y = .03
 					part.scale = Vector3(.80,.025,.30)
 		lowered_walls[key] = wall
+	update_story_visibility()
+
+func show_story(story: int) -> void:
+	if visible_story == story:
+		return
+	visible_story = story
+	update_story_visibility()
+
+func update_story_visibility() -> void:
+	var moving_piece := moving and not is_resizable_edge(source_key)
 	for key: Vector4i in nodes:
-		if key.w in [4,5]:
-			nodes[key].visible = not walls.has(key-Vector4i(0,0,0,2))
+		var above := visible_story >= 0 and story_of(Vector2i(key.y,key.z)) > visible_story
+		var covered := key.w in [4,5] and lowered_walls.has(key-Vector4i(0,0,0,2))
+		nodes[key].visible = not above and not covered and not (moving_piece and key in [source_key,source_key+COUNTERTOP_OFFSET])
+	for plate: Node3D in sushi_plates.get_children():
+		plate.visible = visible_story < 0 or story_at(plate.position.y) <= visible_story
+
+func show_fixture_warnings(unreachable: Dictionary) -> void:
+	for key: Vector4i in nodes:
+		var piece: Node3D = nodes[key]
+		var warning := piece.get_node_or_null("UnreachableWarning") as Label3D
+		if not unreachable.has(key):
+			if warning != null:
+				piece.remove_child(warning)
+				warning.queue_free()
+			continue
+		if warning != null:
+			continue
+		var footprint := Vector3.ZERO
+		var tiles := cells(key,pieces[key])
+		for tile: Vector2i in tiles:
+			footprint += center(tile)
+		var at := piece.to_local(footprint/tiles.size())
+		var top := 0.0
+		for mesh: MeshInstance3D in piece.find_children("*","MeshInstance3D",true,false):
+			var bounds: AABB = piece.global_transform.affine_inverse()*mesh.global_transform*mesh.get_aabb()
+			top = maxf(top,bounds.end.y)
+		warning = Label3D.new()
+		warning.name = "UnreachableWarning"
+		warning.text = "!"
+		warning.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		warning.font_size = 48
+		warning.pixel_size = .009
+		warning.modulate = Color("a74139")
+		warning.outline_modulate = Color("fff4df")
+		warning.outline_size = 12
+		warning.position = Vector3(at.x,top+.23,at.z)
+		piece.add_child(warning)
 
 func highlight(key: Vector4i) -> void:
 	if highlighted == key:
@@ -904,9 +1517,12 @@ func set_outline(key: Vector4i, material: Material) -> void:
 			if part is MeshInstance3D:
 				part.material_overlay = material
 
+func can_grab(key: Vector4i) -> bool:
+	return pieces.has(key) and (key.w in [1,4,5,COUNTERTOP_LAYER,RUG_LAYER] or is_resizable_edge(key))
+
 func grab(key: Vector4i) -> void:
 	cancel()
-	if key.w in [1,4,5,COUNTERTOP_LAYER,RUG_LAYER] and pieces.has(key):
+	if can_grab(key):
 		moving = true
 		source_key = key
 		tool = pieces[key][0]
@@ -915,6 +1531,13 @@ func grab(key: Vector4i) -> void:
 			turns = posmod(turns-pieces[key-COUNTERTOP_OFFSET][1],4)
 		highlight(key)
 		status = "Drag to a clear square"
+		if is_resizable_edge(key):
+			status = "Drag along the fence from an open end" if tool in FENCES else "Drag a room wall inward or outward"
+
+func clear_deletion() -> void:
+	for key: Vector4i in deletion:
+		set_outline(key,null)
+	deletion.clear()
 
 func mark_for_deletion(key: Vector4i) -> void:
 	if pieces.has(key) and not deletion.has(key):
@@ -928,7 +1551,7 @@ func preview_demolition(first: Vector3, last: Vector3) -> void:
 	var end := cell_at(last)
 	var upper_left := Vector2i(mini(start.x,end.x),mini(start.y,end.y))
 	var lower_right := Vector2i(maxi(start.x,end.x),maxi(start.y,end.y))
-	var area := Rect2i(upper_left,lower_right-upper_left+Vector2i.ONE).intersection(WORLD)
+	var area := Rect2i(upper_left,lower_right-upper_left+Vector2i.ONE).intersection(story_bounds(story_of(start)))
 	if not area.has_area():
 		return
 	select_demolition(area)
@@ -1067,23 +1690,36 @@ func refit_homes(before: Dictionary, next: Dictionary, removed := {}) -> Diction
 			result.erase(id)
 	return result
 
-func apply(next: Dictionary, undoing := false, next_structures = null) -> void:
+func apply(next: Dictionary, undoing := false, next_structures = null, room_tiles := {}, decor_moves := {}) -> void:
 	if next_structures == null:
 		next_structures = structures
+	if not undoing:
+		for key: Vector4i in pieces:
+			if key.w != 0 or pieces[key][0] not in FLOOR_FINISHES or floor_at(next,Vector2i(key.y,key.z)):
+				continue
+			var above := Vector2i(key.y,key.z)+STORY_OFFSET
+			if floor_at(next,above):
+				status = "Remove the flooring on the story above first"
+				return
 	var base := next.duplicate()
 	var seasonal := christmas_placements.duplicate()
 	if undoing:
 		seasonal = history.back().christmas.duplicate()
 	else:
+		for key: Vector4i in decor_moves:
+			seasonal[decor_moves[key]] = seasonal[key]
+			seasonal.erase(key)
 		for key: Vector4i in christmas_placements:
 			if pieces.get(key) == christmas_placements[key] and key not in next:
 				seasonal.erase(key)
 	for key: Vector4i in next:
+		if next[key][0] in LIFTS and not floor_at(next,Vector2i(key.y,key.z)):
+			base.erase(key)
 		if key.w == COUNTERTOP_LAYER and not supports_surface_item(next.get(key-COUNTERTOP_OFFSET,[""])[0],next[key][0]):
 			base.erase(key)
 		if key.w == RUG_LAYER and not rug_floor_fits(cells(key,next[key]),next):
 			base.erase(key)
-		if next[key][0] in MAKEUP_POSTERS:
+		if next[key][0] in SOLID_WALL_DECOR:
 			seasonal.erase(key)
 			if not valid_wall_decor(next[key][0],next.get(key-Vector4i(0,0,0,2),[""])[0]):
 				base.erase(key)
@@ -1094,28 +1730,42 @@ func apply(next: Dictionary, undoing := false, next_structures = null) -> void:
 	for key: Vector4i in seasonal.keys():
 		if key.w in [4,5] and not valid_wall_decor(seasonal[key][0],base.get(key-Vector4i(0,0,0,2),[""])[0]):
 			seasonal.erase(key)
-	var cfg := ConfigFile.new()
-	cfg.set_value("world","pieces",base)
-	cfg.set_value("world","christmas",seasonal)
-	cfg.set_value("world","structures",next_structures)
-	if not save_ok or cfg.save(path+".tmp") != OK or DirAccess.rename_absolute(path+".tmp",path) != OK:
+	if allow_layout_edit.is_valid() and not allow_layout_edit.call(base,seasonal,next_structures,room_tiles):
+		status = "Edit inside the selected structure"
+		return
+	var next_off := unpowered_fixtures.duplicate()
+	for key in unpowered_fixtures:
+		var old_style: String = pieces[key][0]
+		var new_style: String = base.get(key,[""])[0]
+		if new_style != old_style and new_style not in style_family(old_style):
+			next_off.erase(key)
+	if not save_layout(base,seasonal,next_structures,next_off):
 		status = "Could not save this edit"
 		return
 	if undoing:
 		history.pop_back()
 	else:
-		history.append({"pieces":pieces,"structures":structures,"christmas":christmas_placements})
+		history.append({"pieces":pieces,"structures":structures,"christmas":christmas_placements,"room_tiles":room_tiles})
 	pieces = base
 	christmas_placements = seasonal
 	structures = next_structures
+	unpowered_fixtures = next_off
 	cancel()
 	redraw()
 	status = "Edit undone" if undoing else "Saved"
 	layout_changed.emit()
 
+func save_layout(base: Dictionary, seasonal: Dictionary, sites: Dictionary, switched_off: Dictionary) -> bool:
+	var cfg := ConfigFile.new()
+	cfg.set_value("world","pieces",base)
+	cfg.set_value("world","christmas",seasonal)
+	cfg.set_value("world","structures",sites)
+	cfg.set_value("lighting","unpowered_fixtures",switched_off.keys())
+	return save_ok and cfg.save(path+".tmp") == OK and DirAccess.rename_absolute(path+".tmp",path) == OK
+
 func undo() -> void:
 	if not history.is_empty():
-		apply(history.back().pieces,true,history.back().structures)
+		apply(history.back().pieces,true,history.back().structures,history.back().room_tiles)
 
 static func outdoor_site(anchor: Vector2i) -> Rect2i:
 	return Rect2i(anchor,Vector2i(6,5)).intersection(WORLD)
@@ -1127,7 +1777,7 @@ func outdoor_site_available(anchor: Vector2i) -> bool:
 			or site.has_point(structure.cell)))
 
 func designate(type: String, cell: Vector2i, next_pieces = null) -> String:
-	if not WORLD.has_point(cell) or type not in Facilities.TYPES or structures.values().any(func(structure): return structure.cell == cell):
+	if not on_board(cell) or type not in Facilities.TYPES or structures.values().any(func(structure): return structure.cell == cell):
 		status = "Choose a different tile for this structure"
 		return ""
 	if type in Facilities.OUTDOOR_VENUES and not outdoor_site_available(cell):
@@ -1152,30 +1802,71 @@ func home_template(anchor: Vector2i, grocery := false) -> void:
 	structure_template(anchor,Facilities.GROCERY if grocery else Facilities.HOME,false)
 
 func structure_template(anchor: Vector2i, type: String, designate_room := true) -> String:
-	if type not in Facilities.TYPES:
+	var apartments := type == APARTMENTS
+	if apartments:
+		type = Facilities.HOME
+	var next := pieces.duplicate()
+	if not place_template(next,anchor,type):
 		return ""
+	var next_structures := structures.duplicate()
+	var id := new_piece_id() if designate_room else ""
+	if designate_room:
+		next_structures[id] = {"type":type,"cell":anchor}
+	if apartments:
+		var upper := anchor+STORY_OFFSET
+		if not place_template(next,upper,type):
+			return ""
+		next_structures[new_piece_id()] = {"type":type,"cell":upper}
+		for origin: Vector2i in [anchor,upper]:
+			var lift := origin+Vector2i(2,1)
+			next[Vector4i(0,lift.x,lift.y,1)] = [LIFT,0]
+	apply(next,false,next_structures)
+	return id if structures.has(id) else ""
+
+func place_template(next: Dictionary, anchor: Vector2i, type: String) -> bool:
+	if type not in Facilities.TYPES or not on_board(anchor):
+		status = "Choose a tile on the island within the story limit"
+		return false
 	var outdoors := type in Facilities.OUTDOOR_VENUES
-	if outdoors and not outdoor_site_available(anchor):
+	var story := story_of(anchor)
+	if outdoors and (story > 0 or not outdoor_site_available(anchor)):
 		status = "Choose room for a separate 6 × 5 outdoor site"
-		return ""
+		return false
 	var width := 7 if type == Facilities.MALL else (6 if outdoors or type in Facilities.LEISURE_VENUES + [Facilities.SUSHI] else 4)
 	var depth := 5 if outdoors or type == Facilities.MALL else (4 if width == 6 else 3)
 	var entrance := 3 if type == Facilities.MALL else 2
 	for x in range(0 if outdoors else -1,width if outdoors else width+1):
 		for z in range(0 if outdoors else -1,depth if outdoors else depth+2):
 			var cell := anchor+Vector2i(x,z)
-			if not WORLD.has_point(cell)  or occupied_cells.has(cell) or structures.values().any(func(structure): return structure.cell == cell):
-				status = "Choose clear ground for the template"
-				return ""
+			if not on_board(cell) or asphalt.has(cell) or occupied_cells.has(cell) or structures.values().any(func(structure): return structure.cell == cell):
+				status = "Choose clear tiles for the template"
+				return false
 			for layer in range(4):
-				if pieces.has(Vector4i(0,cell.x,cell.y,layer)):
-					status = "Choose clear ground for the template"
-					return ""
+				if next.has(Vector4i(0,cell.x,cell.y,layer)):
+					status = "Choose clear tiles for the template"
+					return false
+	if story > 0:
+		for x in width:
+			for z in depth:
+				if not floor_at(next,anchor+Vector2i(x,z)-STORY_OFFSET):
+					status = "Build flooring below the entire template first"
+					return false
 	var layout := {}
 	if outdoors:
 		match type:
 			Facilities.FARM:
 				layout[Vector4i(0,2,1,1)] = [Facilities.CROP_BED,0,new_piece_id()]
+				for x in width:
+					layout[Vector4i(0,x,0,3)] = [FENCES[0],0]
+					if x != entrance:
+						layout[Vector4i(0,x,depth,3)] = [FENCES[0],0]
+				for z in depth:
+					for edge in [0,width]:
+						layout[Vector4i(0,edge,z,2)] = [FENCES[0],0]
+				for key: Vector4i in layout:
+					if next.has(key+Vector4i(0,anchor.x,anchor.y,0)):
+						status = "Choose clear edges for the farm fence"
+						return false
 			Facilities.GARDEN:
 				layout[Vector4i(0,0,0,1)] = ["Seed shed",0]
 				layout[Vector4i(0,2,1,1)] = ["Raised bed",0,new_piece_id()]
@@ -1203,16 +1894,20 @@ func structure_template(anchor: Vector2i, type: String, designate_room := true) 
 			for z in range(depth):
 				layout[Vector4i(0,x,z,0)] = [finishes[0],0]
 			layout[Vector4i(0,x,0,3)] = ["Window" if x == 1 else finishes[1],0]
-			layout[Vector4i(0,x,depth,3)] = ["Door" if x == entrance else ("Window" if type == Facilities.MALL and x in [1,5] else finishes[1]),0]
+			layout[Vector4i(0,x,depth,3)] = ["Door" if x == entrance and story == 0 else ("Window" if type == Facilities.MALL and x in [1,5] else finishes[1]),0]
 		for z in range(depth):
 			for edge in [0,width]:
 				layout[Vector4i(0,edge,z,2)] = [finishes[1],0]
-		for z in [depth,depth+1]:
-			layout[Vector4i(0,entrance,z,0)] = ["Path",0]
-		if type == Facilities.GROCERY:
+		if story == 0:
+			for z in [depth,depth+1]:
+				layout[Vector4i(0,entrance,z,0)] = ["Path",0]
+		if type == Facilities.OFFICE:
+			layout[Vector4i(0,0,0,1)] = [Facilities.OFFICE_DESK,0]
+			layout[Vector4i(0,3,0,1)] = [Facilities.FERN,0]
+		elif type == Facilities.GROCERY:
 			layout[Vector4i(0,0,0,1)] = ["Grocery shelf",0]
 			layout[Vector4i(0,3,2,1)] = ["Register",0,new_register_id()]
-			layout[Vector4i(0,3,4,1)] = ["Trolley return",0]
+			layout[Vector4i(0,3 if story == 0 else 0,4 if story == 0 else 2,1)] = ["Trolley return",0]
 			layout[Vector4i(0,3,0,1)] = ["Fridge",0,new_piece_id()]
 		elif type == Facilities.MALL:
 			layout[Vector4i(0,0,1,1)] = ["Clothes rack",0]
@@ -1257,27 +1952,29 @@ func structure_template(anchor: Vector2i, type: String, designate_room := true) 
 				]
 				for i in poster_walls.size():
 					layout[poster_walls[i]] = [MAKEUP_POSTERS[i],int(i in [2,3,4])]
+			elif type == "Doctor":
+				layout[Vector4i(0,3,0,1)] = [Facilities.EXAM_TABLE,0,"wide"]
+				layout[Vector4i(0,3,2,1)] = ["Supply trolley",3]
+				layout[Vector4i(0,2,0,1)] = [Facilities.PAW_SCALE,0]
+				layout[Vector4i(0,0,2,1)] = [Facilities.TOY_BASKET,2]
+				layout[Vector4i(0,1,2,1)] = [Facilities.STICKER_DISPENSER,1]
+				layout[Vector4i(0,1,0,1)] = ["Frosted privacy screen",1]
+				layout[Vector4i(0,0,1,4)] = [Facilities.EYE_CHART,0]
+				layout[Vector4i(0,3,0,5)] = [Facilities.XRAY_LIGHTBOX,0]
 			else:
-				layout[Vector4i(0,3,0,1)] = [fixtures[1],0,"wide"] if type == "Doctor" else [fixtures[1],0]
-				if type == "Doctor":
-					layout[Vector4i(0,1,2,1)] = [Facilities.STICKER_DISPENSER,1]
+				layout[Vector4i(0,3,0,1)] = [fixtures[1],0]
+				if type in Facilities.STOCKED_MEAL_VENUES:
+					layout[Vector4i(0,0,2,1)] = ["Fridge",0,new_piece_id()]
 				if type == Facilities.RESTAURANT:
 					layout[Vector4i(0,2,0,1)] = ["Chair",1]
 					layout[Vector4i(0,3,1,1)] = ["Chair",2]
-					layout[Vector4i(0,0,2,1)] = [Facilities.DRINKS,0]
+					layout[Vector4i(0,1,2,1)] = [Facilities.DRINKS,0]
 					layout[Vector4i(0,1,0,1)] = [Facilities.SERVICE_COUNTER,0]
-					layout[Vector4i(0,0,3,1)] = [Facilities.FERN,0]
-	var next := pieces.duplicate()
+					if story == 0:
+						layout[Vector4i(0,0,3,1)] = [Facilities.FERN,0]
 	for key: Vector4i in layout:
 		next[key+Vector4i(0,anchor.x,anchor.y,0)] = layout[key]
-	if not designate_room:
-		apply(next)
-		return ""
-	var id := new_piece_id()
-	var next_structures := structures.duplicate()
-	next_structures[id] = {"type":type,"cell":anchor}
-	apply(next,false,next_structures)
-	return id if structures.has(id) else ""
+	return true
 
 func crossing_fits(cell: Vector2i, axis: int) -> bool:
 	if axis == 2:
@@ -1289,7 +1986,8 @@ func crossing_fits(cell: Vector2i, axis: int) -> bool:
 	for sign_ in [-1,1]:
 		var lane: Vector2i = cell + side*sign_
 		var landing: Vector2i = cell + side*sign_*2
-		if asphalt.get(lane) != cell or asphalt.has(landing) or occupied_cells.has(landing) or not WORLD.has_point(landing):
+		var occupied_landing: bool = occupied_cells.has(landing) and pieces[occupied_cells[landing]][0] not in OUTDOOR_LIGHTS
+		if asphalt.get(lane) != cell or asphalt.has(landing) or occupied_landing or not WORLD.has_point(landing):
 			return false
 		if pieces.has(edge_key(cell,lane)) or pieces.has(edge_key(lane,landing)):
 			return false
@@ -1310,7 +2008,7 @@ func redraw(upgrade_exams := false) -> void:
 			asphalt[cell] = cell
 		elif key.w == 0 and item[0] in ["Water",Facilities.WARM_POOL]:
 			occupied_cells[Vector2i(key.y,key.z)] = key
-		elif key.w == 1:
+		elif key.w == 1 and item[0] not in LIFTS:
 			for cell in cells(key,item):
 				occupied_cells[cell] = key
 		elif key.w == RUG_LAYER:
@@ -1399,18 +2097,180 @@ func redraw(upgrade_exams := false) -> void:
 			sidewalks[cell] = Art.box(sidewalk_layer,center(cell)+Vector3.UP*.021,Vector3(.79,.039,.79),color) if corner == Vector2i.ZERO else rounded_street_tile(sidewalk_layer,cell,corner,.0405,color,.79)
 			sidewalks[cell].set_meta("corner",corner)
 	for key: Vector4i in nodes.keys():
+		if nodes[key].get_meta("piece")[0] == Facilities.SUSHI_ROBOT:
+			FacilityArt.reset_sushi_robot(nodes[key].get_node("SushiRobot"))
 		if not pieces.has(key) or nodes[key].get_meta("piece") != rendered_piece(key):
 			var node: Node3D = nodes[key]
 			models.remove_child(node)
 			node.queue_free()
 			nodes.erase(key)
+	bird_perches.clear()
 	for key: Vector4i in pieces:
 		if not nodes.has(key):
 			var item := rendered_piece(key)
 			draw_piece(models,key,item,false)
 			nodes[key].set_meta("piece",item)
+		var perch: Variant = Bird.PERCHES.get(pieces[key][0])
+		if perch != null:
+			bird_perches[nodes[key]] = perch
 
 	rebuild_sushi_loops()
+	update_story_visibility()
+
+func update_bird_flight(allowed: bool) -> void:
+	if bird_flight_allowed == allowed:
+		return
+	bird_flight_allowed = allowed
+	for key: Vector4i in nodes:
+		if pieces[key][0] != "Birdhouse":
+			continue
+		for child: Node in nodes[key].get_children():
+			if child is Bird:
+				child.set_flight_allowed(allowed)
+
+func rebuild_room_lighting(enclosed: Dictionary) -> void:
+	clear(room_lighting)
+	room_fixtures.clear()
+	daylit_cells.clear()
+	for key: Vector4i in pieces:
+		if pieces[key][0] not in WINDOWS:
+			continue
+		var tile := Vector2i(key.y,key.z)
+		var other := tile-(Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN)
+		var inside := enclosed.has(tile)
+		if inside != enclosed.has(other):
+			var room_tile := tile if inside else other
+			if not daylit_cells.has(room_tile):
+				for cell in enclosed[room_tile]:
+					daylit_cells[cell] = true
+	for key: Vector4i in nodes:
+		var model: Node3D = nodes[key]
+		var tile := Vector2i(key.y,key.z)
+		var inside := enclosed.has(tile)
+		if key.w == 1 and pieces[key][0] in OUTDOOR_LIGHTS:
+			model.get_node("LightBody/Barrier").set_deferred("disabled",not inside)
+		var layers := INDOOR_LIGHT_LAYER if inside else OUTDOOR_LIGHT_LAYER
+		if daylit_cells.has(tile):
+			layers |= DAYLIT_ROOM_LAYER
+		if is_wall_layer(key) and pieces[key][0] not in FARM_EDGES:
+			var step := Vector2i.RIGHT if key.w % 2 == 0 else Vector2i.DOWN
+			var other_inside := enclosed.has(tile-step)
+			layers |= INDOOR_LIGHT_LAYER if other_inside else OUTDOOR_LIGHT_LAYER
+			if daylit_cells.has(tile-step):
+				layers |= DAYLIT_ROOM_LAYER
+			if key.w in [2,3] and (inside or other_inside):
+				# Keep the full wall in the shadow map when the camera lowers its visible mesh.
+				var door: bool = pieces[key][0] == "Door"
+				add_light_blocker(model.position + Vector3.UP*(1.08 if door else .57),
+					Vector3(STEP,.12 if door else 1.14,.09),model.rotation)
+		elif key.w == 0 and story_of(tile) > 0:
+			add_light_blocker(model.position,Vector3(STEP,.04,STEP),Vector3.ZERO)
+		for mesh: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+			mesh.layers = layers
+		var lamp := model.get_node_or_null("LampGlow") as OmniLight3D
+		if lamp != null:
+			lamp.light_cull_mask = INDOOR_LIGHT_LAYER if inside else OUTDOOR_LIGHT_LAYER
+			lamp.shadow_caster_mask = WALL_SHADOW_LAYER
+			lamp.shadow_enabled = inside
+			lamp.visible = not inside
+			var item: Array = pieces[key]
+			lamp.light_energy = MAX_LAMP_ENERGY * (.5 if inside else 1.0)
+			if item.size() == 3:
+				lamp.light_energy = MAX_LAMP_ENERGY * item[2][0] / 100.0
+				lamp.light_color = item[2][1]
+			if inside:
+				var anchor: Vector2i = enclosed[tile][0]
+				if not room_fixtures.has(anchor):
+					room_fixtures[anchor] = []
+				room_fixtures[anchor].append(key)
+	for anchor: Vector2i in room_fixtures:
+		var fixtures: Array = room_fixtures[anchor]
+		var on := not fixtures.any(func(key): return unpowered_fixtures.has(key))
+		if legacy_powered_fixtures != null:
+			on = fixtures.any(func(key): return key in legacy_powered_fixtures)
+		for key in fixtures:
+			nodes[key].get_node("LampGlow").visible = automatic_room_power.get(anchor,on)
+			if not on:
+				unpowered_fixtures[key] = true
+	legacy_powered_fixtures = null
+	for anchor in room_lighting_state.keys():
+		if not room_fixtures.has(anchor):
+			room_lighting_state.erase(anchor)
+			automatic_room_power.erase(anchor)
+
+func update_automatic_room_lights(occupied: Dictionary, daylight: float) -> void:
+	for anchor: Vector2i in room_fixtures:
+		var has_resident := occupied.has(anchor)
+		var dark := daylight < .4 or not daylit_cells.has(anchor)
+		var state := Vector2i(int(has_resident),int(dark))
+		if room_lighting_state.get(anchor) == state:
+			continue
+		room_lighting_state[anchor] = state
+		var on := has_resident and dark
+		automatic_room_power[anchor] = on
+		for key in room_fixtures[anchor]:
+			nodes[key].get_node("LampGlow").visible = on
+
+static func valid_light_settings(settings: Variant) -> bool:
+	if not (settings is Array and settings.size() == 2 and settings[0] is int
+		and settings[0] >= 10 and settings[0] <= 100 and settings[1] is Color):
+		return false
+	var colour: Color = settings[1]
+	return is_finite(colour.r) and is_finite(colour.g) and is_finite(colour.b)
+
+func update_fixture_light(key: Vector4i, intensity: int, color: Color) -> bool:
+	var settings := [intensity,color]
+	var lamp := nodes[key].get_node("LampGlow") as OmniLight3D
+	var item: Array = pieces[key].slice(0,2) + [settings]
+	var next := pieces.duplicate()
+	next[key] = item
+	if not save_lighting(next,unpowered_fixtures):
+		return false
+	pieces[key] = item
+	nodes[key].set_meta("piece",rendered_piece(key))
+	lamp.light_energy = MAX_LAMP_ENERGY * intensity / 100.0
+	lamp.light_color = color
+	return true
+
+func toggle_room_lights(room: Array) -> bool:
+	var fixtures: Array = room_fixtures[room[0]]
+	var on: bool = not nodes[fixtures[0]].get_node("LampGlow").visible
+	var next_off := unpowered_fixtures.duplicate()
+	for key in fixtures:
+		if on:
+			next_off.erase(key)
+		else:
+			next_off[key] = true
+	if not save_lighting(pieces,next_off):
+		return false
+	unpowered_fixtures = next_off
+	automatic_room_power.erase(room[0])
+	for key in fixtures:
+		nodes[key].get_node("LampGlow").visible = on
+	return true
+
+func save_lighting(layout: Dictionary, switched_off: Dictionary) -> bool:
+	var base := layout.duplicate()
+	for key in christmas_placements:
+		if base.get(key) == christmas_placements[key]:
+			base.erase(key)
+	return save_layout(base,christmas_placements,structures,switched_off)
+
+func add_light_blocker(at: Vector3, size: Vector3, angles: Vector3) -> void:
+	var blocker := MeshInstance3D.new()
+	blocker.mesh = Art.cube
+	blocker.position = at
+	blocker.rotation = angles
+	blocker.scale = size
+	blocker.layers = WALL_SHADOW_LAYER
+	blocker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	room_lighting.add_child(blocker)
+
+func set_window_daylight(sun: DirectionalLight3D, amount: float) -> void:
+	window_light.visible = amount > 0.0
+	window_light.rotation = sun.rotation
+	window_light.light_color = sun.light_color
+	window_light.light_energy = sun.light_energy * amount
 
 func rebuild_sushi_loops() -> void:
 	sushi_loops.clear()
@@ -1452,12 +2312,8 @@ func rebuild_sushi_loops() -> void:
 		curve.add_point(curve.get_point_position(0))
 		var length := curve.get_baked_length()
 		for i in loop.size():
-			var plate := Node3D.new()
-			sushi_plates.add_child(plate)
-			Art.disc(plate,Vector3.ZERO,Vector3(.23,.035,.23),"f7e8c9")
-			Art.box(plate,Vector3.UP*.035,Vector3(.11,.05,.08),["eb987d","8ba579","deb26b"][i%3])
 			var offset := length*i/loop.size()
-			plate.position = curve.sample_baked(offset)
+			var plate := FacilityArt.sushi_plate(sushi_plates,curve.sample_baked(offset),["eb987d","8ba579","deb26b"][i%3])
 			var tween := plate.create_tween().set_loops()
 			tween.tween_method(func(distance: float): plate.position = curve.sample_baked(fposmod(distance,length)),
 				offset,offset+length,length/.42)
@@ -1465,13 +2321,20 @@ func rebuild_sushi_loops() -> void:
 func rendered_piece(key: Vector4i) -> Array:
 	var item: Array = pieces[key]
 	if key.w == COUNTERTOP_LAYER:
-		return item + [surface_height(pieces.get(key-COUNTERTOP_OFFSET,[""])[0])]
+		var support: Array = pieces.get(key-COUNTERTOP_OFFSET,["",0])
+		return item + [surface_offset(support[0],support[1])]
 	if item[0] in Facilities.COUNTERS:
-		return item + [counter_connections(key,item[1])]
+		return item + [piece_connections(key,item[1],Facilities.COUNTERS)]
+	if item[0] == Landscape.HEDGE:
+		return item + [piece_connections(key,item[1],[Landscape.HEDGE])]
 	if item[0] in ["Café table","Dining table"]:
 		return item + [pieces.has(key+COUNTERTOP_OFFSET)]
 	if item[0] in Christmas.WALL_DECOR:
 		return item + [pieces.get(key-Vector4i(0,0,0,2),[""])[0] in OPENINGS]
+	if key.w in [2,3] and item[0] in WALL_FINISHES + OPENINGS:
+		var above := Vector2i(key.y,key.z)+STORY_OFFSET
+		var neighbor := above-(Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN)
+		return item + [floor_at(pieces,above) or floor_at(pieces,neighbor)]
 	if item[0] not in STREETS:
 		return item
 	var cell := Vector2i(key.y,key.z)
@@ -1480,13 +2343,13 @@ func rendered_piece(key: Vector4i) -> Array:
 	var inner_fillet := bend != Vector2i.ZERO and sidewalks.has(inside) and not occupied_cells.has(inside) and asphalt.has(inside-Vector2i(bend.x,0)) and asphalt.has(inside-Vector2i(0,bend.y))
 	return ["Crosswalk" if crossings.has(cell) and item[0] == "Crosswalk" else "Road",road_axes[cell],bend,inner_fillet]
 
-func counter_connections(key: Vector4i, turn: int, ignored := NONE) -> Array:
+func piece_connections(key: Vector4i, turn: int, styles: Array, ignored := NONE) -> Array:
 	var cell := Vector2i(key.y,key.z)
 	var connected := []
 	for index in STEPS.size():
 		var neighbor: Vector2i = cell+STEPS[posmod(index-turn,4)]
 		var other := Vector4i(0,neighbor.x,neighbor.y,1)
-		connected.append(other != ignored and pieces.get(other,[""])[0] in Facilities.COUNTERS
+		connected.append(other != ignored and pieces.get(other,[""])[0] in styles
 			and not pieces.has(edge_key(cell,neighbor)))
 	return connected
 
@@ -1522,31 +2385,115 @@ func draw_road_corner(parent: Node3D, cell: Vector2i, bend: Vector2i, height: fl
 	Art.box(corner,center(cell)+Vector3.UP*.021-corner.position,Vector3(STEP,.039,STEP),color)
 	return corner
 
+static func gate_is_open(item: Array) -> bool:
+	# Gates saved before they could close had no state and were always open.
+	return item[0] in GATES and (item.size() < 3 or item[2])
+
+func toggle_gate(key: Vector4i) -> void:
+	var item: Array = pieces.get(key,[""])
+	if item[0] not in GATES:
+		return
+	var open := not gate_is_open(item)
+	var angle: float = nodes[key].get_meta("gate_angle")
+	var next := pieces.duplicate()
+	next[key] = [item[0],item[1],open]
+	apply(next)
+	if pieces[key] != next[key]:
+		return
+	var gate: Node3D = nodes[key]
+	set_gate_angle(angle,gate)
+	swing_gate(gate,open)
+
+func swing_gate(gate: Node3D, open: bool) -> void:
+	var barrier := gate.get_node_or_null("GateBody/GateBarrier") as CollisionShape3D
+	if barrier != null:
+		barrier.set_deferred("disabled",open)
+	if gate.has_meta("gate_swing"):
+		gate.get_meta("gate_swing").kill()
+	var swing := gate.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	gate.set_meta("gate_swing",swing)
+	swing.tween_method(set_gate_angle.bind(gate),gate.get_meta("gate_angle"),PI/2 if open else 0.0,.23)
+
+func draw_fence(n: Node3D, variant: int, gate := false, gate_angle := 0.0) -> void:
+	var color: String = ["b38b5d","975f3d","ead9b5","835e4b"][variant]
+	var height: float = FENCE_HEIGHTS[variant]
+	for side in [-1,1]:
+		Art.box(n,Vector3(side*.36,height/2,0),Vector3(.08,height,.11),color)
+	var panel_start := n.get_child_count()
+	match variant:
+		0,1:
+			for y in ([.18,.37] if variant == 0 else [.14,.30,.46]):
+				Art.box(n,Vector3(0,y,0),Vector3(.76,.065,.064),color)
+		2:
+			for y in [.18,.40]:
+				Art.box(n,Vector3(0,y,0),Vector3(.76,.055,.05),color)
+			for i in range(-3,4):
+				Art.box(n,Vector3(i*.098,.31,.027),Vector3(.065,.52,.043),color)
+				Art.box(n,Vector3(i*.098,.57,.027),Vector3(.046,.046,.043),color).rotation.z = PI/4
+		3:
+			for y in [.12,.46]:
+				Art.box(n,Vector3(0,y,0),Vector3(.76,.055,.06),color)
+			for side in [-1,1]:
+				Art.box(n,Vector3(0,.29,side*.022),Vector3(.78,.053,.041),color).rotation.z = side*.46
+
+	if gate:
+		for side in [-1,1]:
+			Art.box(n,Vector3(side*.34,height*.48,0),Vector3(.055,height*.80,.08),color)
+		Art.box(n,Vector3(.30,height*.70,.047),Vector3(.09,.035,.027),"57504a")
+		for i in range(panel_start,n.get_child_count()):
+			var slat := n.get_child(i) as Node3D
+			slat.set_meta("closed_transform",slat.transform)
+		set_gate_angle(gate_angle,n)
+
+func set_gate_angle(angle: float, gate: Node3D) -> void:
+	gate.set_meta("gate_angle",angle)
+	var hinge := Vector3(-.36,0,0)
+	for slat: Node3D in gate.get_children():
+		if not slat.has_meta("closed_transform"):
+			continue
+		var closed: Transform3D = slat.get_meta("closed_transform")
+		slat.transform = Transform3D(closed.basis.rotated(Vector3.UP,angle),
+			hinge+(closed.origin-hinge).rotated(Vector3.UP,angle))
+
 func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail := false) -> void:
 	var n := Node3D.new()
 	parent.add_child(n)
 	if not ghost and not thumbnail:
 		nodes[key] = n
-	n.position = ORIGIN+Vector3((key.y+.5)*STEP,.06,(key.z+.5)*STEP)
+	n.position = center(Vector2i(key.y,key.z))+Vector3.UP*.06
 	var name_: String = item[0]
+	var gate_open := gate_is_open(item)
+	var big_tv := wide_tv(item)
 	var long_fixture := name_ == "Bed" or (name_ == Facilities.EXAM_TABLE and (item.size() == 3 or thumbnail))
 	n.rotation.y = item[1]*PI/2
+	if big_tv:
+		n.position += Vector3.RIGHT.rotated(Vector3.UP,n.rotation.y)*STEP/2
 	if key.w == RUG_LAYER:
-		var size := Facilities.rug_size(name_)-Vector2i.ONE
+		var size := rug_size(item)-Vector2i.ONE
 		n.position += Vector3(size.x,0,size.y).rotated(Vector3.UP,n.rotation.y)*STEP/2
 	elif key.w == COUNTERTOP_LAYER:
-		n.position.y += item[2]
+		n.position += item.back()
 		if name_ == Facilities.FERN:
 			n.scale = Vector3.ONE*.75
+		elif name_ in Facilities.LIGHTS:
+			n.scale = Vector3.ONE*.65
 	elif is_wall_layer(key):
 		n.rotation.y = PI/2 if key.w % 2 == 0 else 0.0
 		n.position -= Vector3(.4,0,0) if key.w % 2 == 0 else Vector3(0,0,.4)
 	var wood := "b88a65"
 	match name_:
 		var rug when rug in Facilities.RUGS:
-			HomeArt.draw_rug(n,rug,Vector2(Facilities.rug_size(rug))*STEP-Vector2(.06,.06))
+			var original := Vector2(Facilities.rug_size(rug))*STEP-Vector2(.06,.06)
+			HomeArt.draw_rug(n,rug,original)
+			var resized := Vector2(rug_size(item))*STEP-Vector2(.06,.06)
+			if resized != original:
+				var scale_factor := Vector3(resized.x/original.x,1,resized.y/original.y)
+				for part: Node3D in n.get_children():
+					part.transform = part.transform.scaled(scale_factor)
 		var poster when poster in MAKEUP_POSTERS:
 			draw_poster(n,poster,item[1]%2)
+		var clinic_decor when clinic_decor in Facilities.CLINIC_WALL_DECOR:
+			FacilityArt.Clinic.draw_wall(n,clinic_decor,item[1]%2)
 		var decor when decor in Christmas.DECOR:
 			if key.w in [4,5] and pieces.get(key-Vector4i(0,0,0,2),[""])[0] in OPENINGS and decor == Christmas.LIGHTS:
 				n.position.y += .25
@@ -1584,12 +2531,20 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 				Art.oval(n,Vector3(-.08,.019,.13),Vector3(.29,.004,.03),"95ced3")
 		var floor_name when floor_name in FLOOR_COLORS or floor_name == "Path":
 			Art.box(n,Vector3.ZERO,Vector3(.79,.04,.79),FLOOR_COLORS.get(floor_name,"debf9c"))
+			if story_of(Vector2i(key.y,key.z)) > 0:
+				Art.box(n,Vector3(0,-.035,0),Vector3(.8,.07,.8),"947e78")
 			if floor_name == "Oak floor":
 				Art.box(n,Vector3(0,.021,0),Vector3(.012,.003,.79),"b6825d")
 		var wall_name when wall_name in WALL_FINISHES:
 			Art.box(n,Vector3(0,.46,0),Vector3(.80,.92,.09),WALL_COLORS.get(wall_name,"efd5ab"))
 			if wall_name in PATTERNS:
 				add_wallpaper(n,wall_name)
+		var fence when fence in FENCES:
+			draw_fence(n,FENCES.find(fence))
+		var gate when gate in GATES:
+			draw_fence(n,GATE_FENCE_STYLES[GATES.find(gate)],true,PI/3 if thumbnail else (PI/2 if gate_open else 0.0))
+		var window when window in WINDOWS and window != "Window":
+			HomeArt.draw_window(n,window,ghost)
 		"Door","Window":
 			var frame_color := "41e2ff" if ghost else wood
 			var frame_depth := .17 if ghost else .10
@@ -1603,6 +2558,14 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 				if ghost:
 					pane.transparency = .55
 				Art.box(n,Vector3(0,.15,0),Vector3(.8,.30,frame_depth),frame_color if ghost else "edbc99")
+		var lift when lift in LIFTS:
+			var color := "678e99" if lift == LIFT else "ac829e"
+			Art.box(n,Vector3(0,.025,0),Vector3(.70,.07,.70),color)
+			for x in [-.30,.30]:
+				Art.box(n,Vector3(x,.53,-.30),Vector3(.075,1.05,.075),color)
+			Art.box(n,Vector3(0,1.035,-.30),Vector3(.67,.08,.075),color)
+			Art.box(n,Vector3(0,.069,0),Vector3(.12,.018,.36),"fff3dc")
+			Art.box(n,Vector3(0,.069,0),Vector3(.36,.018,.12),"fff3dc")
 		"Bed":
 			Art.box(n,Vector3(0,.17,.40),Vector3(.74,.26,1.53),wood)
 			Art.box(n,Vector3(0,.35,.46),Vector3(.72,.16,1.38),"88b7a4")
@@ -1653,8 +2616,17 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			Art.oval(n,Vector3(0,.52,0),Vector3(.53,.56,.51),"85aa84")
 		Facilities.DELIVERY_DRONE:
 			FacilityArt.draw_delivery_drone(n,not ghost and not thumbnail)
+		Landscape.HEDGE:
+			Landscape.draw_hedge(n,STEP,item[2] if item.size() > 2 else [])
 		var landscape_item when landscape_item in Landscape.ITEMS:
 			Landscape.draw(n,landscape_item,not ghost and not thumbnail)
+			if landscape_item == "Birdhouse" and not ghost and not thumbnail:
+				for index in 2:
+					var bird := Bird.new()
+					bird.index = index
+					bird.perches = bird_perches
+					bird.flight_allowed = bird_flight_allowed
+					n.add_child(bird)
 		"Fast food cart","Grocery stand",Facilities.BOBA_CART:
 			var grocery := name_ == "Grocery stand"
 			var boba := name_ == Facilities.BOBA_CART
@@ -1681,7 +2653,7 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			for x in [-.16,.96]:
 				Art.box(n,Vector3(x,.18,0),Vector3(.10,.34,.36),"807980")
 				Art.box(n,Vector3(x,.43,-.20),Vector3(.08,.52,.08),"807980")
-			Art.box(n,Vector3(.4,.34,0),Vector3(1.53,.10,.47),"c5906e")
+			Art.box(n,Vector3(.4,surface_height(name_)-.05,0),Vector3(1.53,.10,.47),"c5906e")
 			for y in [.51,.64]:
 				Art.box(n,Vector3(.4,y,-.22),Vector3(1.53,.10,.08),"deaa83")
 		"Pond":
@@ -1692,28 +2664,50 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			Art.oval(n,Vector3(.13,.13,.71),Vector3(.11,.08,.12),"f3c1ca")
 		_:
 			if name_ in Facilities.FIXTURES:
-				FacilityArt.draw(n,name_,long_fixture,name_ in ["Café table","Dining table"] and item.size() > 2 and item[2])
+				FacilityArt.draw(n,"Teacher desk" if name_ == Facilities.OFFICE_DESK else name_,long_fixture,name_ in ["Café table","Dining table"] and item.size() > 2 and item[2])
 			else:
 				HomeArt.draw(n,name_,not ghost and not thumbnail,item[2] if name_ in Facilities.COUNTERS and item.size() > 2 else [])
+	if big_tv:
+		var size := Vector3(1.9,1.25,1)
+		for part: Node3D in n.get_children():
+			part.transform = part.transform.scaled(size)
+		n.set_meta("movie_width",size.x)
+	if key.w in [2,3] and name_ not in GATES and item.size() > 2 and item[2] == true:
+		var top := .92 if name_ in WALL_FINISHES else 1.16
+		var color := WALL_COLORS.get(name_,"efd5ab") as String
+		Art.box(n,Vector3(0,(top+STORY_HEIGHT)/2,0),Vector3(.8,STORY_HEIGHT-top,.09),color)
 	if ghost:
 		if name_ not in OPENINGS:
 			for mesh: MeshInstance3D in n.find_children("*","MeshInstance3D",true,false):
 				mesh.transparency = .42
-	elif not thumbnail and (key.w in [1,2,3] or name_ in ["Water",Facilities.WARM_POOL]) and name_ != "Door" and name_ not in Christmas.WALL_DECOR:
+	elif not thumbnail and not gate_open and (key.w in [1,2,3] or name_ in ["Water",Facilities.WARM_POOL]) and name_ not in ["Door",Facilities.PAW_SCALE] + LIFTS + Christmas.WALL_DECOR:
 		var obstacle := StaticBody3D.new()
 		n.add_child(obstacle)
 		var shape := CollisionShape3D.new()
+		if name_ in GATES:
+			obstacle.name = "GateBody"
+			shape.name = "GateBarrier"
+		elif key.w == 1 and name_ in OUTDOOR_LIGHTS:
+			obstacle.name = "LightBody"
+			shape.name = "Barrier"
 		var box := BoxShape3D.new()
 		box.size = Vector3(.80,1,.09) if is_wall_layer(key) else Vector3(.64,.85,1.5 if long_fixture else .59)
-		if name_ == Facilities.SIDE_TABLE:
+		if name_ in FENCES:
+			box.size = Vector3(STEP,FENCE_HEIGHTS[FENCES.find(name_)],.11)
+		elif name_ in GATES:
+			box.size = Vector3(STEP,FENCE_HEIGHTS[GATE_FENCE_STYLES[GATES.find(name_)]],.11)
+		elif name_ == Facilities.SIDE_TABLE:
 			box.size = Vector3(.50,surface_height(name_),.46)
 		elif name_ in Facilities.WARDROBES:
 			box.size.y = 1.39
 		shape.shape = box
-		shape.position = Vector3(0,box.size.y/2 if name_ == Facilities.SIDE_TABLE or name_ in Facilities.WARDROBES else .43,.4 if long_fixture else 0.0)
+		shape.position = Vector3(0,box.size.y/2 if name_ == Facilities.SIDE_TABLE or name_ in Facilities.WARDROBES or name_ in FARM_EDGES else .43,.4 if long_fixture else 0.0)
 		if name_ in ["Bench","Pond","Two-player cabinet"] + STANDS + Facilities.COUCHES:
 			box.size = Vector3(1.48,.85,1.48 if name_ == "Pond" else .59)
 			shape.position = Vector3(.4,.43,.4 if name_ == "Pond" else 0.0)
+		elif big_tv:
+			box.size = Vector3(1.48,1.12,.59)
+			shape.position.y = box.size.y/2
 		elif name_ == Facilities.CROP_BED:
 			box.size = Vector3(1.48,.36,1.48)
 			shape.position = Vector3(.4,.18,.4)

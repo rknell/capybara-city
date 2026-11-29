@@ -1,7 +1,7 @@
 extends CharacterBody3D
 
-const Sculpture = preload("res://assets/characters/resident_sculpt.glb")
-const PrintHead = preload("res://scripts/stl_head.gd")
+const DollBody = preload("res://assets/characters/doll_body.glb")
+const DollHead = preload("res://assets/characters/capybara-head.glb")
 const FaceArt = preload("res://scripts/face_art.gd")
 const Wardrobe = preload("res://scripts/wardrobe_art.gd")
 const CoatShader = preload("res://scripts/resident_coat.gdshader")
@@ -32,7 +32,6 @@ static var head_skin: TriangleMesh
 static var doll_torso_skin: TriangleMesh
 static var doll_sections: Dictionary[float, Vector2] = {}
 
-var uses_stl := false
 var resident_name := ""
 var resident_id := ""
 var coat_color := ""
@@ -67,6 +66,11 @@ var makeup_texture: ImageTexture
 var makeup_material: ShaderMaterial
 var sitting := false
 var sit_anchor := Vector3.ZERO
+var sit_target := Vector3.ZERO
+var sit_duration := 0.0
+var sit_elapsed := 0.0
+var sit_start_yaw := 0.0
+var sit_end_yaw := 0.0
 
 func assemble(label: String, coat: String, _muzzle: String, outfit: Vector2i, child: bool) -> void:
 	resident_name = label
@@ -87,40 +91,32 @@ func assemble(label: String, coat: String, _muzzle: String, outfit: Vector2i, ch
 	visual = Node3D.new()
 	visual.scale = Vector3.ONE * size
 	add_child(visual)
-	var print_head := PrintHead.scene()
-	uses_stl = print_head != null
-	if uses_stl:
-		body = load("res://assets/characters/doll_body.glb").instantiate()
-		if doll_torso_skin == null:
-			doll_torso_skin = body.get_node("Torso").mesh.generate_triangle_mesh()
-		PrintHead.attach(self, print_head)
-	else:
-		body = Sculpture.instantiate()
+	body = DollBody.instantiate()
+	if doll_torso_skin == null:
+		doll_torso_skin = body.get_node("Torso").mesh.generate_triangle_mesh()
+	var head := DollHead.instantiate()
+	for part in head.get_children():
+		part.owner = null
+		part.reparent(body, false)
+	head.free()
+	if head_skin == null:
+		head_skin = body.get_node("Head").mesh.generate_triangle_mesh()
 	visual.add_child(body)
 	coat_material = ShaderMaterial.new()
 	coat_material.shader = CoatShader
 	set_coat_color(coat)
 	for mesh: MeshInstance3D in body.get_children():
-		if mesh.name != &"Fruit":
-			mesh.material_override = coat_material
-	if uses_stl:
-		head_joint = _joint("HeadPivot", Vector3(0, 0.85, -0.04), ["Skull", "Muzzle", "EyesL", "EyesR", "EarL", "EarR", "Fruit"])
-	else:
-		if head_skin == null:
-			head_skin = body.get_node("Head").mesh.generate_triangle_mesh()
-		head_joint = _joint("HeadPivot", Vector3(0, 0.887, -0.05), ["Head", "EarL", "EarR"])
-		head_joint.scale = Vector3.ONE * 0.96
+		mesh.material_override = coat_material
+	head_joint = _joint("HeadPivot", Vector3(0, 0.887, -0.05), ["Head", "EarL", "EarR"])
+	head_joint.scale = Vector3.ONE * 0.96
 	head_space = head_joint.get_child(0)
 	for side: int in [-1, 1]:
 		var suffix := "R" if side < 0 else "L"
-		var shoulder := Vector3(side * 0.287, 0.737, -0.007) if uses_stl else Vector3(side * 0.31, 0.67, 0.0)
-		var hip := Vector3(side * 0.152, 0.361, -0.024) if uses_stl else Vector3(side * 0.282, 0.31, -0.084)
+		var shoulder := Vector3(side * 0.287, 0.737, -0.007)
+		var hip := Vector3(side * 0.152, 0.361, -0.024)
 		arms.append(_joint("Shoulder" + suffix, shoulder, ["Forepaw" + suffix]))
 		legs.append(_joint("Hip" + suffix, hip, ["Haunch" + suffix]))
-	if uses_stl:
-		PrintHead.build_face(self)
-	else:
-		FaceArt.build(self, head_space)
+	FaceArt.build(self, head_space)
 	blink_clock = float(absi(hash(label)) % 100) * 0.028
 	set_expression(0)
 	clothes = outfit.x
@@ -155,26 +151,19 @@ func _joint(label: String, at: Vector3, parts: Array) -> Node3D:
 # Surface positions are sampled from the exported head, so the eyelids and
 # mouth follow the cheeks even where their curvature changes sharply.
 func head_point(x: float, y: float) -> Vector3:
-	var surface := PrintHead.skin if uses_stl else head_skin
-	var hit := surface.intersect_ray(Vector3(x, y, 1.1), Vector3.FORWARD)
+	var hit := head_skin.intersect_ray(Vector3(x, y, 1.1), Vector3.FORWARD)
 	return hit.position
 
 # Fit the headband to the actual skull cross section.
-func stl_surface(angle: float, y: float, lift: float) -> Vector3:
-	var center := Vector3(0, y, 0.105)
+func head_surface(angle: float, y: float, lift: float) -> Vector3:
+	var center := Vector3(0, y, 0.028)
 	var direction := Vector3(sin(angle), 0, cos(angle))
-	var hit := PrintHead.skin.intersect_ray(center + direction * 1.2, -direction)
+	var hit := head_skin.intersect_ray(center + direction * 1.2, -direction)
 	return hit.position + direction * lift
 
 func _surface(angle: float, height: float, lift := 0.0) -> Vector3:
-	if uses_stl:
-		var radii := _doll_section(height)
-		return Vector3(sin(angle) * (radii.x + lift), height, cos(angle) * (radii.y + lift) - 0.020)
-	var t := (height - 0.55) / 0.52
-	var radius := pow(maxf(0.0, 1.0 - t * t), 0.48)
-	var width := radius * (0.43 - 0.098 * t)
-	var depth := radius * (0.378 - 0.100 * t)
-	return Vector3(sin(angle) * (width + lift), height, cos(angle) * (depth + lift) - 0.09 + 0.095 * t)
+	var radii := _doll_section(height)
+	return Vector3(sin(angle) * (radii.x + lift), height, cos(angle) * (radii.y + lift) - 0.020)
 
 # The torso is lofted from ellipses. Measure each distinct pattern height once.
 # Sample just off-axis to avoid rays falling precisely along a triangle seam.
@@ -187,14 +176,12 @@ static func _doll_section(height: float) -> Vector2:
 	return doll_sections[h]
 
 static func extra_choices() -> Array:
-	return EXTRAS + (["Orange"] if PrintHead.scene() != null else [""]) + ["Santa hat"] + Wardrobe.HATS + [STETHOSCOPE]
+	return EXTRAS + ["Orange", "Santa hat"] + Wardrobe.HATS + [STETHOSCOPE]
 
 func set_expression(index: int) -> void:
 	if index < 0 or index >= faces.size():
 		return
 	expression = index
-	if uses_stl:
-		PrintHead.set_mouth(self, index)
 	for pose in faces.size():
 		faces[pose].visible = pose == expression
 	_update_eyes()
@@ -211,10 +198,7 @@ func apply_blush() -> void:
 		FaceArt.blush(self,cheeks,blush_center(side))
 
 func blush_center(side: float) -> Vector2:
-	if uses_stl:
-		var landmark: MeshInstance3D = head_space.get_node("EyesR" if side < 0.0 else "EyesL")
-		return Vector2(side*.341,landmark.get_aabb().get_center().y-.088)
-	return Vector2(side*.317,1.219)
+	return Vector2(side * 0.317, 1.219)
 
 func set_makeup(image: Image) -> void:
 	makeup_image = image
@@ -227,18 +211,14 @@ func set_makeup(image: Image) -> void:
 	makeup_material.set_shader_parameter("makeup",makeup_texture)
 	makeup_material.set_shader_parameter("makeup_top_left",MAKEUP_TOP_LEFT)
 	makeup_material.set_shader_parameter("makeup_width",MAKEUP_WIDTH)
-	for part: String in (["Skull","Muzzle"] if uses_stl else ["Head"]):
-		head_space.get_node(part).material_override = makeup_material
+	head_space.get_node("Head").material_override = makeup_material
 	var blush := head_space.get_node_or_null("Blush")
 	if blush != null:
 		blush.hide()
 
 func _update_eyes() -> void:
 	var blink := clampf(absf(fmod(blink_clock, 3.9) - 3.65) / 0.13, 0.12, 1.0)
-	if uses_stl:
-		PrintHead.update_eyes(self, blink)
-	else:
-		FaceArt.update(self, blink)
+	FaceArt.update(self, blink)
 
 func wear(accessory: bool, index: int) -> void:
 	var options := extra_choices() if accessory else CLOTHES
@@ -292,11 +272,9 @@ func _update_outfit() -> void:
 	var stethoscope := accessory_name == STETHOSCOPE
 	var mount := head_space if accessory >= 2 and not stethoscope else body
 	mount.add_child(accessory_mesh)
-	if uses_stl:
-		head_space.get_node("Fruit").visible = accessory == EXTRAS.size()
 	if stethoscope:
 		Wardrobe.build_stethoscope(self,accessory_mesh)
-	elif accessory != EXTRAS.size():
+	else:
 		Wardrobe.build_extra(self,accessory_mesh,accessory)
 	if shirt == 3 and not stethoscope:
 		Wardrobe.build_stethoscope(self,clothing_mesh)
@@ -328,27 +306,36 @@ func walk(direction: Vector3, delta: float) -> void:
 	_update_eyes()
 	rest_phase += delta * (11.0 if moving else 2.1)
 	var wave := sin(rest_phase)
-	var seated_height := 0.135 - 0.25 * visual.scale.y if uses_stl else 0.113
-	visual.position.y = seated_height if sitting else (0.044 * absf(wave) if moving else 0.0)
-	body.rotation.x = -0.055 if sitting else (0.048 if moving else 0.0)
+	var seated := float(sitting)
+	if sitting and sit_elapsed < sit_duration:
+		sit_elapsed = minf(sit_elapsed + delta,sit_duration)
+		seated = smoothstep(0.0,sit_duration,sit_elapsed)
+		position = sit_anchor.lerp(sit_target,seated)
+		visual.rotation.y = lerp_angle(sit_start_yaw,sit_end_yaw,seated)
+	var seated_height := 0.135 - 0.25 * visual.scale.y
+	visual.position.y = lerpf(0.044 * absf(wave) if moving else 0.0,seated_height,seated)
+	body.rotation.x = lerpf(0.048 if moving else 0.0,-0.055,seated)
 	body.rotation.z = wave * (0.043 if moving else 0.005)
-	head_joint.rotation.x = -0.045 if sitting else sin(rest_phase * 0.75) * 0.017
+	head_joint.rotation.x = lerpf(sin(rest_phase * 0.75) * 0.017,-0.045,seated)
 	head_joint.rotation.y = sin(rest_phase * 0.40) * (0.022 if moving else 0.039)
 	for index in legs.size():
 		var stride := wave * (1.0 if index == 0 else -1.0) if moving else 0.0
-		if uses_stl:
-			legs[index].position.y = 0.348 if sitting else 0.361
-		else:
-			legs[index].position.y = 0.234 if sitting else 0.31
-		var seated_angle := -1.25 if uses_stl else -0.48
-		legs[index].rotation.x = seated_angle if sitting else stride * 0.33
-		legs[index].rotation.y = (-0.15 if index == 0 else 0.15) if sitting else 0.0
-		arms[index].rotation.x = -0.16 if sitting else -stride * 0.23
+		legs[index].position.y = lerpf(0.361,0.348,seated)
+		legs[index].rotation.x = lerpf(stride * 0.33,-1.25,seated)
+		legs[index].rotation.y = (-0.15 if index == 0 else 0.15) * seated
+		arms[index].rotation.x = lerpf(-stride * 0.23,-0.16,seated)
 
-func sit(at: Vector3) -> void:
+func sit(at: Vector3, duration := 0.0, facing := 0.0) -> void:
 	sit_anchor = position
-	position = at
-	visual.rotation.y = 0.0
+	sit_target = at
+	sit_duration = duration
+	sit_elapsed = 0.0
+	if duration <= 0.0:
+		position = at
+		visual.rotation.y = facing
+	else:
+		sit_start_yaw = visual.rotation.y
+		sit_end_yaw = facing
 	sitting = true
 
 func stand() -> void:

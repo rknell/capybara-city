@@ -121,7 +121,8 @@ func run() -> void:
 		town.home.routines[town.residents[1]].cancel(action)
 	check(town.home.assign_stand(cart_id,town.residents[1]),"assign a food cart worker")
 	town.home.game_time = 23.0*town.home.HOUR
-	check(town.home.workplace_ready(cart_id),"staffed food cart is available at night")
+	check(not town.home.workplace_ready(cart_id),"staffed food carts close in the evening")
+	town.home.game_time = town.home.MORNING
 	town.home.set_food(id,0)
 	routine.needs.Hunger = 0
 	town.home.next_decision = 0

@@ -87,8 +87,10 @@ func run() -> void:
 	town._build_action("Tile floor")
 	editor.paint_area(editor.center(anchor),editor.center(Vector2i(0,4)))
 	editor.commit()
+	town.use_structure(Facilities.OUTDOORS)
 	place("Path",Vector2i(-2,5))
 	place("Path",Vector2i(-2,6))
+	town.use_structure(Facilities.HOME,house)
 	place("Bed",Vector2i(-5,1))
 	place("Retro fridge",Vector2i(0,1))
 	check(not home.facility_ready(house) and home.free_beds().is_empty()
@@ -98,8 +100,23 @@ func run() -> void:
 	place("Plant",Vector2i(-5,4))
 	check(not home.facility_ready(house) and "! Unreachable Bathtub" in home.building_checklist(house,Facilities.HOME),
 		"an installed bathtub needs a clear approach")
+	var tub_key := Vector4i(0,-5,3,1)
+	var tub: Node3D = editor.nodes[tub_key]
+	var warning := tub.get_node_or_null("UnreachableWarning") as Label3D
+	check(warning != null and warning.text == "!" and warning.position.y > 0,
+		"the exclamation mark is attached above the blocked bathtub")
+	town.use_structure(Facilities.OUTDOORS)
+	editor.demolish(Vector4i(0,-2,5,0))
+	var checklist := home.building_checklist(house,Facilities.HOME)
+	check(checklist.back() == "○ Connect the door to a road or sidewalk"
+		and checklist.size() == 4 and not tub.has_node("UnreachableWarning"),
+		"disconnected access hides fixture warnings and shows the path step")
+	editor.undo()
+	check(tub.has_node("UnreachableWarning"),"restoring access reveals the still-blocked bathtub")
+	town.use_structure(Facilities.HOME,house)
 	editor.undo()
 	editor.undo()
+	check(not tub.has_node("UnreachableWarning"),"clearing the approach removes the bathtub warning")
 	place("Table",Vector2i(-3,1))
 	place("Chair",Vector2i(-2,1))
 	var count := editor.pieces.size()
@@ -121,7 +138,18 @@ func run() -> void:
 		"hand-built furnished home has a door, window, finishes and a reachable bed, fridge and bathtub")
 	town._build_action("Done")
 
-	await tap(town.hud.create_button)
+	var bed_key := Vector4i(0,-5,1,1)
+	var bed_node: Node3D = editor.nodes[bed_key]
+	town.town_focus = bed_node.position
+	town._update_camera()
+	var bed_screen := town.camera.unproject_position(bed_node.position + Vector3(0,.37,.42))
+	for pressed in [true,false]:
+		var event := InputEventScreenTouch.new()
+		event.position = bed_screen
+		event.pressed = pressed
+		root.push_input(event,true)
+	check(town.bed_picker_id == editor.pieces[bed_key][2],"tapping the new bed opens its assignment panel")
+	await tap(town.hud.bed_create_button)
 	town.hud.creator_name.text = "Maple"
 	await tap(town.hud.creation_buttons[0])
 	await tap(town.hud.creation_buttons[1])
@@ -147,7 +175,8 @@ func run() -> void:
 		"deleting the path interrupts active care, shows feedback and keeps the assignment")
 	await physics_frame
 	await process_frame
-	check(town.hud.alert_box.visible and town.hud.alert_label.text.contains("reach"),"blocked bed is explained in the resident card")
+	check(town.hud.alert_box.visible and "Connect the door to a road or sidewalk" in town.hud.alert_label.text
+		and "Can’t reach their bed" not in town.hud.alert_label.text,"resident card shows how to reconnect the home")
 	place("Sage wall",Vector2i(-2,4),Vector3(0,0,.36))
 	place("Door",Vector2i(-1,4),Vector3(0,0,.36))
 	place("Path",Vector2i(-1,5))
@@ -204,9 +233,7 @@ func run() -> void:
 	town._build_action("Done")
 	town.select_index(0)
 	check(town._open_facility(shop),"open the constructed makeup shop's management panel")
-	await tap(town.hud.facility_staff.toggle)
 	await tap(town.hud.facility_picker.rows[0])
-	await tap(town.hud.facility_assign)
 	town._close_furniture()
 	check(home.facility_worker(shop) == artist and home.facility_ready(shop),"staff the makeup shop for on-demand visits")
 	check(await wait_for(func(): return (maple.has_blush and clover.has_blush

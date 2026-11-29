@@ -111,10 +111,51 @@ func run() -> void:
 	editor.undo()
 	check(editor.pieces.get(mixer,[]) == ["Stand mixer",0] and editor.rendered_piece(first_bench)[2] == [true,true,false,false],
 		"undo restores the appliance and the connected worktop")
+	var second_screen := Vector4i(0,3,4,1)
+	var second_tile := Vector2i(3,4)
+	var divided := editor.pieces.duplicate()
+	divided[Vector4i(0,3,4,2)] = ["Wall",0]
+	editor.apply(divided)
+	editor.tool = Facilities.TVS[2]
+	editor.turns = 2
+	editor.aim(editor.center(second_tile))
+	editor.commit()
+	check(editor.pieces.has(screen) and editor.pieces.has(second_screen),"a wall keeps two TVs separate")
+	editor.undo()
+	editor.undo()
+	editor.tool = Facilities.TVS[2]
+	editor.turns = 1
+	editor.aim(editor.center(second_tile))
+	editor.commit()
+	check(editor.pieces.has(screen) and editor.pieces.has(second_screen),"TVs facing different ways stay separate")
+	editor.grab(second_screen)
+	editor.rotate_in_place()
+	check(not editor.pieces.has(screen) and Editor.wide_tv(editor.pieces[second_screen]),"turning a TV to match its neighbor merges the pair")
+	editor.undo()
+	check(editor.pieces[screen] == [Facilities.TV,2] and editor.pieces[second_screen] == [Facilities.TVS[2],1],
+		"undo restores both TVs and their original styles and directions")
+	editor.undo()
+	editor.tool = Facilities.TVS[2]
+	editor.turns = 2
+	editor.aim(editor.center(second_tile))
+	editor.commit()
+	check(not editor.pieces.has(screen) and Editor.wide_tv(editor.pieces[second_screen])
+		and editor.occupied_cells[Vector2i(2,4)] == second_screen,"placing side-by-side TVs creates one piece across both tiles")
+	var moved_screen := Vector4i(0,4,3,1)
+	editor.grab(second_screen)
+	editor.aim(editor.center(Vector2i(4,3)))
+	editor.commit()
+	editor.grab(moved_screen)
+	editor.rotate_in_place()
+	check(not editor.pieces.has(second_screen) and editor.pieces[moved_screen][1] == 3
+		and editor.occupied_cells[Vector2i(4,4)] == moved_screen,"the larger TV moves and rotates as one piece")
+	editor.undo()
+	editor.undo()
 	var reloaded := Editor.new()
 	reloaded.path = editor.path
 	root.add_child(reloaded)
-	check(reloaded.pieces == editor.pieces,"worktop appliances and bench layouts reload")
+	check(reloaded.pieces == editor.pieces and reloaded.nodes[second_screen].get_meta("movie_width",1.0) > 1.0,
+		"worktop appliances, bench layouts and the larger TV reload")
 	reloaded.free()
 	check(home.graph.rooms[0].problem.is_empty(),"the new fridge and tub satisfy home requirements")
 	host.position = editor.center(Vector2i(2,2))
@@ -132,11 +173,14 @@ func run() -> void:
 		"the invited friend walks over and occupies the other cushion")
 	check(first.message == "Watching a movie with "+guest.resident_name and is_instance_valid(first.food) and is_instance_valid(second.food),
 		"both viewers watch the film and get popcorn")
+	var boat: Node3D = editor.nodes[second_screen].get_node("MovieBoat")
+	var movie_start := -.26 * float(editor.nodes[second_screen].get_meta("movie_width"))
 	for frame in 30:
 		await physics_frame
-	check(editor.nodes[screen].get_node("MovieBoat").position.x > -.26,"the television animates during the movie")
+	check(boat.position.x > movie_start,"the larger television animates during the movie")
 	town.interact()
-	check(not host.sitting and not guest.sitting and not editor.nodes[screen].get_meta("screening",false),
+	check(not host.sitting and not guest.sitting and not editor.nodes[second_screen].get_meta("screening",false)
+		and is_equal_approx(boat.position.x,movie_start),
 		"leaving movie night stops playback and frees both cushions")
 	second.next_outing.clear()
 	host.visual.rotation.y = PI
@@ -146,14 +190,15 @@ func run() -> void:
 			break
 		await physics_frame
 	check(host.sitting and guest.sitting,"the couch supports a second screening")
-	editor.demolish(screen)
+	var single_screen := editor.pieces.duplicate()
+	single_screen[second_screen] = [Facilities.TV,2]
+	editor.apply(single_screen)
+	editor.undo()
+	check(host.sitting and guest.sitting and editor.nodes[second_screen].get_meta("screening",false),
+		"the movie keeps playing when an edit changes the screen size in place")
+	editor.demolish(second_screen)
 	check(not host.sitting and not guest.sitting and first.outing_partner == null and second.outing_partner == null,
 		"removing the television releases both viewers")
-	town.structure_type = Facilities.HOME
-	var furniture := town.build_options("Furniture")
-	var appliances := town.build_options("Appliances")
-	check((Facilities.TVS+Facilities.RUGS).all(func(item): return item in furniture)
-		and Facilities.SINKS.all(func(item): return item in appliances),"Home catalog includes all TVs, rugs and sinks")
 	for style in Facilities.TVS.slice(1):
 		var furnished := editor.pieces.duplicate()
 		furnished[screen] = [style,2]
@@ -195,7 +240,7 @@ func run() -> void:
 
 	var chairs := editor.pieces.duplicate()
 	chairs.erase(couch)
-	chairs[couch] = ["Chair",0]
+	chairs[couch] = ["Spindle chair",0]
 	editor.apply(chairs)
 	first.next_outing.clear()
 	second.next_outing.clear()
@@ -294,19 +339,176 @@ func run() -> void:
 	check(first.kitchen != null and first.kitchen.kind == "Home oven","successive meals rotate through available appliances")
 	first.cancel("Eat")
 	var legacy := ConfigFile.new()
-	legacy.set_value("world","pieces",{first_bench:["Air fryer",3]})
+	var old_sink := first_bench+Vector4i(0,1,0,0)
+	var old_farmhouse := old_sink+Vector4i(0,1,0,0)
+	legacy.set_value("world","pieces",{
+		first_bench:["Air fryer",3],old_sink:["Stone kitchen sink",2],old_farmhouse:[Facilities.FARMHOUSE_SINK,1],
+	})
 	legacy.save(prefix+".legacy")
 	var migrated := Editor.new()
 	migrated.path = prefix+".legacy"
 	root.add_child(migrated)
 	check(migrated.pieces.get(first_bench,[]) == [Facilities.COUNTERS[0],3] and migrated.pieces.get(mixer,[]) == ["Air fryer",3],
 		"an older floor appliance gets a matching support without losing its position or rotation")
+	check(migrated.pieces.get(old_sink,[]) == [Facilities.COUNTERS[0],2]
+		and migrated.pieces.get(old_sink+Editor.COUNTERTOP_OFFSET,[]) == ["Stone kitchen sink",2]
+		and migrated.pieces.get(old_farmhouse,[]) == [Facilities.FARMHOUSE_SINK,1],
+		"older countertop sinks get a counter beneath them and farmhouse sinks stay freestanding")
 	migrated.free()
+	check_sink_placement(town)
 	check_fern_placement(town)
+	await check_build_catalog(town)
+	check_tables_and_chairs(town)
 	for ext in [".plots",".home",".wardrobe",".legacy"]:
 		DirAccess.remove_absolute(prefix+ext)
 	print("Home furniture failures: ",failures)
 	quit(int(failures > 0))
+
+func check_build_catalog(town: Town) -> void:
+	town._build_action("Build")
+	var hud := town.hud
+	var outdoor_filters := {
+		"Trees": Editor.Landscape.TREES,
+		"Garden beds": Editor.Landscape.BEDS,
+		"Fountains": Editor.Landscape.FOUNTAINS,
+		"Roads & paths": ["Road","Crosswalk","Path"],
+		"Accessories": ["Bench","Clipped hedge","Birdhouse","Capybara statue",Facilities.FERN],
+		"Lighting": ["Garden lantern"] + Facilities.LIGHTS,
+	}
+	for label: String in ["Floor","Walls","Appliances","Furniture"]:
+		check(not hud.category_buttons[label].is_visible_in_tree() and town.build_options(label).is_empty(),
+			label+" is absent in Outdoor space")
+	for label: String in outdoor_filters:
+		check(hud.palette_filter_buttons[label].is_visible_in_tree(),label+" is shown under Outdoors")
+		hud.palette_filter_buttons[label].pressed.emit()
+		check(hud.palette_options == outdoor_filters[label],label+" shows its own items")
+	hud.palette_filter_buttons["Roads & paths"].pressed.emit()
+	town._build_action("Crosswalk")
+	check(hud.palette_options == ["Road","Crosswalk","Path"] and town.editor.tool == "Crosswalk",
+		"Crosswalk can be selected while the Roads & paths filter is active")
+	hud.palette_filter_buttons["All"].pressed.emit()
+	check(hud.palette_options == town.build_options("Outdoors"),"All restores the full Outdoors list")
+	town.use_structure(Facilities.HOME)
+	for label: String in ["Paths","Flooring","Lifts"]:
+		check(hud.palette_filter_buttons[label].is_visible_in_tree(),label+" is shown under Floor")
+		hud.palette_filter_buttons[label].pressed.emit()
+		check(hud.palette_options == Editor.BUILD_GROUPS["Floor"][label],
+			label+" shows its own items")
+	check(town.editor.tool == Editor.LIFT,"Lifts selects the shared lift")
+	town._build_action("Next story")
+	check(not hud.palette_filter_buttons["Paths"].visible and "Path" not in hud.palette_options
+		and hud.palette_filter_buttons["Lifts"].is_visible_in_tree(),"upper stories offer lifts and hide paths")
+	town._build_action("Previous story")
+	town._build_action("Walls")
+	var wall_filters := {"Doors":["Door"],"Windows":Editor.WINDOWS,"Wall finishes":Editor.WALL_FINISHES}
+	for label: String in wall_filters:
+		check(hud.palette_filter_buttons[label].is_visible_in_tree(),label+" is shown under Walls")
+		hud.palette_filter_buttons[label].pressed.emit()
+		check(hud.palette_options == wall_filters[label] and town.editor.tool == wall_filters[label][0],
+			label+" shows its own items and selects the first one")
+	hud.palette_filter_buttons["All"].pressed.emit()
+	check(hud.palette_options == town.build_options("Walls"),"All restores the full Walls list")
+	town._build_action("Furniture")
+	var furniture := town.build_options("Furniture")
+	var appliances := town.build_options("Appliances")
+	check((Facilities.TVS + Facilities.LAMPS + Facilities.LIGHTS).all(
+		func(item): return item in appliances and item not in furniture),
+		"home TVs and lights are only in Appliances")
+	check(Facilities.RUGS.all(func(item): return item in furniture)
+		and Facilities.SINKS.all(func(item): return item in appliances),"the home catalog still includes all rugs and sinks")
+	check(hud.choices["Bed"].is_visible_in_tree() and Facilities.BATHTUBS.all(
+		func(item): return hud.choices[item].is_visible_in_tree()),"the first Furniture page shows the bed and every tub")
+	await process_frame
+	var baths: Button = hud.palette_filter_buttons["Baths"]
+	for pressed: bool in [true,false]:
+		var touch := InputEventScreenTouch.new()
+		touch.position = baths.get_global_rect().get_center()
+		touch.pressed = pressed
+		root.push_input(touch,true)
+	check(hud.palette_options == Facilities.BATHTUBS and town.editor.tool == Facilities.BATHTUBS[0],
+		"tapping Baths filters the cards and selects the first tub")
+	town._build_action(Facilities.BATHTUBS[-1])
+	check(hud.palette_options == Facilities.BATHTUBS and town.editor.tool == Facilities.BATHTUBS[-1],
+		"choosing a tub keeps the Baths filter active")
+	hud.palette_filter_buttons["All"].pressed.emit()
+	check(hud.palette_options == furniture and town.editor.tool == Facilities.BATHTUBS[-1],
+		"All restores the full Furniture list and keeps the selected tub")
+	hud.palette_filter_buttons["Seating & tables"].pressed.emit()
+	check((Facilities.TABLE_VARIANTS + Facilities.CHAIR_VARIANTS).all(func(item): return item in hud.palette_options),
+		"Seating & tables includes every new table and chair")
+	town._build_action("Appliances")
+	hud.palette_filter_buttons["TVs"].pressed.emit()
+	check(hud.palette_options == Facilities.TVS and town.editor.tool == Facilities.TVS[0],
+		"the TVs filter selects an available television")
+	hud.palette_filter_buttons["Lighting"].pressed.emit()
+	check(hud.palette_options == Facilities.LAMPS + Facilities.LIGHTS,"Lighting includes all lamps and light fixtures")
+	town.use_structure(Facilities.GROCERY)
+	town._build_action("Appliances")
+	check(not hud.palette_filter_buttons["TVs"].visible and hud.palette_filter_buttons["Lighting"].is_visible_in_tree(),
+		"the grocery palette offers Lighting and hides the unavailable TVs filter")
+	town.use_structure(Facilities.FARM)
+	town._build_action("Appliances")
+	check(not hud.palette_filters.visible and hud.palette_options == [Facilities.CROP_BED], "Crops keeps its single-item palette")
+	town._build_action("Outdoors")
+	check(not hud.palette_filter_buttons["Roads & paths"].visible and hud.palette_filter_buttons["Trees"].is_visible_in_tree(),
+		"farm Outdoors offers landscape filters with no road tools")
+	hud.palette_filter_buttons["Accessories"].pressed.emit()
+	check(hud.palette_options == outdoor_filters["Accessories"],"farms offer outdoor accessories too")
+	town._build_action("Done")
+
+func check_sink_placement(town: Town) -> void:
+	var editor := town.editor
+	var counter := Vector4i(0,18,-6,1)
+	var clear_tile := Vector4i(0,20,-6,1)
+	var next_counter := Vector4i(0,22,-6,1)
+	var offset := Editor.COUNTERTOP_OFFSET
+	var layout := editor.pieces.duplicate()
+	layout[counter] = [Facilities.COUNTERS[1],1]
+	layout[next_counter] = [Facilities.COUNTERS[4],2]
+	editor.apply(layout)
+	var clear_spot := Editor.center(Vector2i(clear_tile.y,clear_tile.z))
+	for sink: String in Facilities.COUNTERTOP_SINKS:
+		editor.tool = sink
+		editor.aim(clear_spot)
+		editor.commit()
+		check(editor.target == Editor.NONE and not editor.pieces.has(clear_tile)
+			and editor.status.contains("kitchen counter"),sink+" requires a kitchen counter")
+	editor.tool = Facilities.FARMHOUSE_SINK
+	editor.turns = 0
+	editor.aim(clear_spot)
+	editor.commit()
+	check(editor.pieces.get(clear_tile,[]) == [Facilities.FARMHOUSE_SINK,0],"the farmhouse sink stands on a clear tile")
+
+	town.set_view(Town.View.TOWN)
+	town.town_focus = Editor.center(Vector2i(counter.y,counter.z))
+	town._update_camera()
+	var top: Vector3 = editor.nodes[counter].position+Vector3.UP*Editor.HomeArt.COUNTER_HEIGHT
+	editor.tool = "Stainless double sink"
+	town._aim_build(town.camera.unproject_position(top))
+	check(editor.target == counter+offset and is_equal_approx(editor.preview.get_child(0).position.y,top.y),
+		"aiming at a worktop previews the sink at countertop height")
+	editor.commit()
+	check(editor.pieces.get(counter+offset,[]) == ["Stainless double sink",1],"the mounted sink follows the counter's rotation")
+	editor.tool = "Stone kitchen sink"
+	town._aim_build(town.camera.unproject_position(top))
+	check(editor.target == Editor.NONE and editor.status.contains("already has"),"a mounted sink takes the countertop slot")
+	editor.grab(counter+offset)
+	var next_top: Vector3 = editor.nodes[next_counter].position+Vector3.UP*Editor.HomeArt.COUNTER_HEIGHT
+	town._move_to(town.camera.unproject_position(top),town.camera.unproject_position(next_top))
+	editor.commit()
+	check(editor.pieces.get(next_counter+offset,[]) == ["Stainless double sink",2] and not editor.pieces.has(counter+offset),
+		"a mounted sink can move between counters")
+	editor.tool = "Stone kitchen sink"
+	town._aim_build(town.camera.unproject_position(top))
+	editor.commit()
+	editor.demolish(counter)
+	check(not editor.pieces.has(counter+offset),"demolishing a counter removes its sink")
+	editor.undo()
+	var reloaded := Editor.new()
+	reloaded.path = editor.path
+	root.add_child(reloaded)
+	check(reloaded.pieces.get(counter+offset,[]) == ["Stone kitchen sink",1],"undo restores the stone sink and it survives reload")
+	reloaded.free()
 
 func check_fern_placement(town: Town) -> void:
 	var editor := town.editor
@@ -343,7 +545,7 @@ func check_fern_placement(town: Town) -> void:
 	check(editor.target == Editor.NONE and editor.status.contains("already has"),"a tabletop has one attachment slot")
 	editor.grab(side_table+offset)
 	var dining_top := dining_spot+Vector3.UP*(.06+Editor.surface_height("Dining table"))
-	town._move_to(town.camera.unproject_position(dining_top))
+	town._move_to(town.camera.unproject_position(top),town.camera.unproject_position(dining_top))
 	editor.commit()
 	check(not editor.pieces.has(side_table+offset) and editor.pieces.get(dining_table+offset,[""])[0] == Facilities.FERN,
 		"a fern can move between tabletops")
@@ -375,7 +577,40 @@ func check_fern_placement(town: Town) -> void:
 	town.town_focus = side_spot
 	town._update_camera()
 	editor.grab(dining_table)
-	town._move_to(town.camera.unproject_position(top))
+	town._move_to(town.camera.unproject_position(floor_spot),town.camera.unproject_position(top))
 	editor.commit()
 	check(editor.pieces.get(side_table+offset,[]) == [Facilities.FERN,1] and not editor.pieces.has(dining_table),
 		"dragging an existing ground fern onto a side table attaches it")
+
+func check_tables_and_chairs(town: Town) -> void:
+	var editor := town.editor
+	var expected := {}
+	for index in Facilities.TABLE_VARIANTS.size():
+		var table := Vector2i(18+index*2,-14)
+		var chair := table+Vector2i.UP
+		var table_key := Vector4i(0,table.x,table.y,1)
+		var chair_key := Vector4i(0,chair.x,chair.y,1)
+		expected[table_key] = [Facilities.TABLE_VARIANTS[index],0]
+		expected[chair_key] = [Facilities.CHAIR_VARIANTS[index],0]
+		for key: Vector4i in [table_key,chair_key]:
+			editor.tool = expected[key][0]
+			editor.turns = 0
+			editor.aim(Editor.center(Vector2i(key.y,key.z)))
+			editor.commit()
+			check(editor.pieces.get(key,[]) == expected[key]
+				and not editor.nodes[key].find_children("*","MeshInstance3D",false,false).is_empty(),
+				"the furniture places with its model · "+editor.tool)
+		check(town.home.graph.table_at_chair(chair,0) == table_key,"the chair pairs with "+Facilities.TABLE_VARIANTS[index])
+		editor.tool = Facilities.FERN
+		editor.aim(Editor.center(table))
+		var top: float = editor.nodes[table_key].position.y+Editor.surface_height(Facilities.TABLE_VARIANTS[index])
+		check(editor.target == table_key+Editor.COUNTERTOP_OFFSET
+			and is_equal_approx(editor.preview.get_child(0).position.y,top),
+			"the table supports a fern at tabletop height · "+Facilities.TABLE_VARIANTS[index])
+		editor.commit()
+	var reloaded := Editor.new()
+	reloaded.path = editor.path
+	root.add_child(reloaded)
+	for key: Vector4i in expected:
+		check(reloaded.pieces.get(key,[]) == expected[key],"the furniture survives reload · "+str(expected[key][0]))
+	reloaded.free()

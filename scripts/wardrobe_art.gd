@@ -305,8 +305,6 @@ static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 			var cap := Node3D.new()
 			cap.position = Vector3(0, 1.506, 0.081)
 			cap.rotation.x = -0.072
-			if host.uses_stl:
-				StlFit.fit_cap(cap)
 			parent.add_child(cap)
 			Art.oval(cap, Vector3(0, 0.012, 0.01), Vector3(0.592, 0.129, 0.55), "293a51")
 			Art.oval(cap, Vector3(0, -0.021, 0.202), Vector3(0.522, 0.047, 0.369), "28364b")
@@ -317,8 +315,6 @@ static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 			var beret := Node3D.new()
 			beret.position = Vector3(0.015, 1.515, 0.093)
 			beret.rotation.z = -0.16
-			if host.uses_stl:
-				StlFit.fit_beret(beret)
 			parent.add_child(beret)
 			Art.oval(beret, Vector3.ZERO, Vector3(0.481, 0.137, 0.43), "d77738")
 			for side: float in [-1.0, 1.0]:
@@ -329,8 +325,6 @@ static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 			var towel := Node3D.new()
 			towel.position = Vector3(-0.016, 1.541, 0.098)
 			towel.rotation = Vector3(-0.09, -0.23, 0.10)
-			if host.uses_stl:
-				StlFit.fit_towel(towel)
 			parent.add_child(towel)
 			var underside := _fold(towel, Vector3(0.307, 0.036, 0.192), "e4c4bd")
 			underside.position = Vector3(-0.009, 0.006, 0.005)
@@ -338,10 +332,18 @@ static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 			top.position = Vector3(0.008, 0.038, -0.003)
 			top.rotation.y = 0.065
 
+		6:
+			var fruit := Node3D.new()
+			fruit.name = "Fruit"
+			fruit.position = Vector3(0.105, 1.592, 0.105)
+			fruit.rotation.z = -0.24
+			parent.add_child(fruit)
+			Art.oval(fruit, Vector3.ZERO, Vector3(.157,.111,.149), "e88e3f")
+			Art.oval(fruit, Vector3(0,.056,0), Vector3(.019,.034,.018), "805031")
+			var leaf := Art.oval(fruit, Vector3(-.038,.067,.005), Vector3(.088,.019,.035), "6d9447")
+			leaf.rotation.z = -.24
 		7:
 			var at := Vector3(.025,1.52,.094)
-			if host.uses_stl:
-				at.y += .04
 			Art.oval(parent,at,Vector3(.30,.10,.33),"fff0da")
 			var crown := Art.oval(parent,at+Vector3(.023,.09,-.031),Vector3(.257,.23,.26),"a82f48")
 			crown.rotation.z = -.29
@@ -356,8 +358,6 @@ static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 static func _build_hat(host: Node3D, parent: Node3D, style: String) -> void:
 	var hat := Node3D.new()
 	hat.position = Vector3(0, 1.52, .09)
-	if host.uses_stl:
-		StlFit.fit_cap(hat)
 	parent.add_child(hat)
 	match style:
 		"Straw sunhat":
@@ -635,12 +635,11 @@ static func _trousers(host: Node3D, parent: Node3D, heights: Vector2, paint: Str
 	for hip in host.legs:
 		_cuffed_limb(hip, parent, paint, ankle)
 	# The seat follows the actual pelvis between two individually moving legs.
-	if host.uses_stl:
-		heights.x = 0.205
-	_wrap(host, parent, heights, paint, loft, Vector2.ZERO, false, host.uses_stl)
+	heights.x = 0.205
+	_wrap(host, parent, heights, paint, loft, Vector2.ZERO, false, true)
 
 static func _overalls(host: Node3D, parent: Node3D, cloth := "668896", trim := "7395a1") -> void:
-	_trousers(host, parent, Vector2(0.165, 0.431), cloth, 0.024, 0.144 if host.uses_stl else 0.173)
+	_trousers(host, parent, Vector2(0.165, 0.431), cloth, 0.024, 0.144)
 	_panel(host, parent, [Vector2(-0.65, 0.399), Vector2(-0.45, 0.636), Vector2(0.45, 0.636), Vector2(0.65, 0.399)], trim, 0.033)
 	for side: float in [-1.0, 1.0]:
 		_seam(host, parent, [Vector2(side * 0.345, 0.593), Vector2(side * 0.51, 0.727), Vector2(side * 0.95, 0.789), Vector2(side * 1.87, 0.746), Vector2(side * 2.57, 0.428)], 0.034, 0.027, trim)
@@ -664,7 +663,7 @@ static func _doctor(host: Node3D, parent: Node3D, cloth := "ece9dd", scrubs := "
 
 static func _officer(host: Node3D, parent: Node3D, cloth := "84a9be", trim := "acd0d8") -> void:
 	var shaded := Color(cloth).darkened(.075).to_html(false)
-	_trousers(host, parent, Vector2(0.164, 0.409), "374963", 0.022, 0.113 if host.uses_stl else 0.150)
+	_trousers(host, parent, Vector2(0.164, 0.409), "374963", 0.022, 0.113)
 	_wrap(host, parent, Vector2(0.366, 0.756), cloth, 0.028)
 	_wrap(host, parent, Vector2(0.352, 0.417), "3a4554", 0.048)
 	_panel(host, parent, [Vector2(-0.142, 0.406), Vector2(0.142, 0.406), Vector2(0.142, 0.365), Vector2(-0.142, 0.365)], "e7c881", 0.058)
@@ -681,9 +680,7 @@ static func _officer(host: Node3D, parent: Node3D, cloth := "84a9be", trim := "a
 static var fabric_shader: Shader
 
 static func _sleeve(host: Node3D, garment: Node3D, side: float, paint: String, long_sleeve: bool) -> void:
-	var cut := 0.468 if long_sleeve else 0.559
-	if host.uses_stl:
-		cut = 0.431 if long_sleeve else 0.586
+	var cut := 0.431 if long_sleeve else 0.586
 	_cuffed_limb(host.arms[0 if side < 0 else 1], garment, paint, cut)
 
 static func _cuffed_limb(joint: Node3D, garment: Node3D, paint: String, cut: float) -> void:
@@ -730,22 +727,16 @@ static func _pumpkin(host: Node3D, parent: Node3D) -> void:
 		_panel(host, parent, [Vector2(a - PI / 9, 0.754), Vector2(a - PI / 9, 0.729), Vector2(a - 0.19, 0.720),
 			Vector2(a + 0.08, 0.650), Vector2(a + 0.23, 0.719), Vector2(a + PI / 9, 0.729), Vector2(a + PI / 9, 0.754)], "81915c" if leaf % 2 else "779154", 0.027, true)
 
-static func _pumpkin_loft(host: Node3D, angle: float, height: float) -> float:
+static func _pumpkin_loft(angle: float, height: float) -> float:
 	var progress := clampf(inverse_lerp(PUMPKIN_HEM, PUMPKIN_NECK, height), 0.0, 1.0)
 	var puff := pow(maxf(0.0, sin(PI * progress)), 0.7)
-	if host.uses_stl:
-		# Build deep gores across the front and back, with less stuffing just under the arms.
-		var lobe := 0.79 + 0.21 * cos(8.0 * angle)
-		var underarm := smoothstep(0.80, 0.99, absf(sin(angle)))
-		return 0.017 + puff * lobe * (0.199 - 0.129 * underarm)
-	var ribs := 0.80 + 0.20 * cos(8.0 * angle)
-	var arm_clearance := smoothstep(0.35, 0.84, absf(sin(angle))) * smoothstep(-0.20, 0.52, cos(angle))
-	return 0.020 + puff * ribs * (0.119 - 0.081 * arm_clearance)
+	# Build deep gores across the front and back, with less stuffing just under the arms.
+	var lobe := 0.79 + 0.21 * cos(8.0 * angle)
+	var underarm := smoothstep(0.80, 0.99, absf(sin(angle)))
+	return 0.017 + puff * lobe * (0.199 - 0.129 * underarm)
 
 static func _fabric_point(host: Node3D, angle: float, height: float, lift: float, fitted_seat := false) -> Vector3:
-	if host.uses_stl:
-		return StlFit.fabric_point(host, angle, height, lift, fitted_seat)
-	return host._surface(angle, height, lift)
+	return StlFit.fabric_point(host, angle, height, lift, fitted_seat)
 
 # Tailoring coordinates use angle around the animal and height from the ground.
 static func _wrap(host: Node3D, parent: Node3D, heights: Vector2, paint: String, loft: float, gap := Vector2.ZERO, pumpkin := false, fitted_seat := false) -> void:
@@ -762,7 +753,7 @@ static func _wrap(host: Node3D, parent: Node3D, heights: Vector2, paint: String,
 			var edge := minf(1.0, minf(v, 1.0 - v) * 28.0)
 			var distance := lerpf(0.007, loft, edge)
 			if pumpkin:
-				distance = _pumpkin_loft(host, a, y)
+				distance = _pumpkin_loft(a, y)
 			surface.add_vertex(_fabric_point(host, a, y, distance, fitted_seat))
 	for row in ROWS:
 		for col in COLUMNS:
@@ -799,7 +790,7 @@ static func _panel_triangle(host: Node3D, surface: SurfaceTool, a: Vector2, b: V
 		_panel_triangle(host, surface, ab, bc, ca, lift, pumpkin, depth - 1)
 	else:
 		for point: Vector2 in [a, b, c]:
-			var distance := lift + (_pumpkin_loft(host, point.x, point.y) if pumpkin else 0.0)
+			var distance := lift + (_pumpkin_loft(point.x, point.y) if pumpkin else 0.0)
 			surface.add_vertex(_fabric_point(host, point.x, point.y, distance))
 
 static func _pocket(host: Node3D, parent: Node3D, angle: float, height: float, paint: String, lift: float, width: float) -> void:
@@ -821,15 +812,10 @@ static func _head_band(host: Node3D, parent: Node3D, paint := "67817d") -> void:
 	const SIDES := 48
 	for row in 4:
 		var y := 1.455 + row * 0.012
-		var polar := sqrt(1.0 - pow((y - 1.187) / 0.366, 2))
 		var padding := 0.013 if row == 1 or row == 2 else 0.007
 		for column in range(SIDES + 1):
 			var a := TAU * column / SIDES
-			if host.uses_stl:
-				surface.add_vertex(host.stl_surface(a, y, padding))
-			else:
-				surface.add_vertex(Vector3(sin(a) * (0.419 * polar + padding), y,
-					0.028 + cos(a) * (0.386 * polar + padding)))
+			surface.add_vertex(host.head_surface(a, y, padding))
 	for row in 3:
 		for column in SIDES:
 			var base := row * (SIDES + 1) + column

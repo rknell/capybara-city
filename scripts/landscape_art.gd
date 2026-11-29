@@ -5,7 +5,8 @@ const Facilities = preload("res://scripts/facilities.gd")
 const TREES := ["Tree","Cherry blossom","Pine tree","Orange tree"]
 const BEDS := ["Daisy border","Lavender bed","Tulip planter","Wildflower patch"]
 const FOUNTAINS := ["Tiered fountain","Mosaic fountain","Lily fountain","Bamboo fountain"]
-const DECORATIONS := ["Clipped hedge","Birdhouse","Garden lantern","Capybara statue",Facilities.FERN]
+const HEDGE := "Clipped hedge"
+const DECORATIONS := [HEDGE,"Birdhouse","Garden lantern","Capybara statue",Facilities.FERN]
 const ITEMS := TREES + BEDS + FOUNTAINS + DECORATIONS
 const WATER := "78c5ce"
 const SPLASH := "c5eef0"
@@ -172,14 +173,28 @@ static func waterfall(n: Node3D, at: Vector3, height: float, animate: bool) -> v
 		flow.tween_property(drop,"position:y",at.y+height*.34,0)
 		flow.tween_property(drop,"position:y",at.y-height*.34,.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
+static func draw_hedge(n: Node3D, step: float, connections: Array) -> void:
+	if not connections.has(true):
+		Art.box(n,Vector3(0,.105,0),Vector3(.77,.24,.33),"668b5d")
+		for x in [-.25,0,.25]:
+			Art.oval(n,Vector3(x,.23,0),Vector3(.28,.33,.40),"7da66c")
+		return
+	var half_width := .165
+	var reach := step/2-half_width
+	Art.box(n,Vector3(0,.105,0),Vector3(half_width*2,.24,half_width*2),"668b5d")
+	Art.oval(n,Vector3(0,.23,0),Vector3(.40,.33,.40),"7da66c")
+	for side in connections.size():
+		if connections[side]:
+			var angle := -side*PI/2
+			var direction := Vector3.FORWARD.rotated(Vector3.UP,angle)
+			var base := Vector3.UP*.105+direction*(half_width+reach/2)
+			Art.box(n,base,Vector3(half_width*2,.24,reach),"668b5d").rotation.y = angle
+			Art.oval(n,Vector3.UP*.23+direction*(step*.325),Vector3(.40,.33,step*.65),"7da66c").rotation.y = angle
+
 static func draw_decoration(n: Node3D, item: String) -> void:
 	match item:
 		Facilities.FERN:
 			draw_fern(n)
-		"Clipped hedge":
-			Art.box(n,Vector3(0,.105,0),Vector3(.77,.24,.33),"668b5d")
-			for x in [-.25,0,.25]:
-				Art.oval(n,Vector3(x,.23,0),Vector3(.28,.33,.40),"7da66c")
 		"Birdhouse":
 			Art.box(n,Vector3(0,.32,0),Vector3(.09,.70,.09),"b18b69")
 			Art.box(n,Vector3(0,.69,0),Vector3(.34,.34,.31),"e4b16c")
