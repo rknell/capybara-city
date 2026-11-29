@@ -5,6 +5,7 @@ const Neighborhood = preload("res://scripts/neighborhood.gd")
 const Resident = preload("res://scripts/resident.gd")
 const Facilities = preload("res://scripts/facilities.gd")
 const Christmas = preload("res://scripts/christmas_art.gd")
+const Salon = preload("res://scripts/salon.gd")
 const HUD = preload("res://scripts/town_hud.gd")
 const RESIDENTS := [
 	["Pip", Resident.COATS["Honey"], "b18458", Vector2i(3, 2), false, Vector3(-5.48, 0.0, 0.15)],
@@ -51,6 +52,10 @@ var overhead_angle := 0.0
 var town_orbit_yaw := 0.0
 var town_orbit_tilt := 0.0
 var template := ""
+var salon: Salon
+var salon_id := ""
+var salon_guest: Resident
+var salon_called_guest := false
 var structure_type := ""
 var structure_id := ""
 var inspected_facility := ""
@@ -181,6 +186,12 @@ func _ready() -> void:
 	hud.mode_picked.connect(func(next: int): set_view(previous_view if next == -1 else next))
 	hud.interacted.connect(interact)
 	hud.zoomed.connect(change_zoom)
+	salon = Salon.new()
+	salon.assemble(hud)
+	salon.called.connect(_call_salon_guest)
+	salon.saved.connect(_save_salon_makeup)
+	salon.closed.connect(_close_salon)
+	hud.workwear_picked.connect(_set_selected_workwear)
 	hud.outfit_picked.connect(_wear_selected)
 	hud.turned.connect(_turn_dress_preview)
 	hud.expression_picked.connect(_set_selected_expression)
@@ -306,7 +317,16 @@ func _spawn_resident(id: String, label: String, coat: String, outfit: Vector2i, 
 	if extra_choices[extra].is_empty():
 		extra = outfit.y
 	resident.assemble(label,coat,"",Vector2i(clothes,extra),child)
+	var workwear: Variant = wardrobe.get_value(id,"workwear",{})
+	if workwear is Dictionary:
+		resident.workwear_preferences = workwear
 	resident.set_expression(_wardrobe_choice(wardrobe,id,"expression",0,Resident.EXPRESSIONS.size()))
+	var makeup: Variant = wardrobe.get_value(id,"makeup",PackedByteArray())
+	if makeup is PackedByteArray and not makeup.is_empty():
+		var image := Image.new()
+		if image.load_png_from_buffer(makeup) == OK and image.get_size() == Vector2i.ONE*Resident.MAKEUP_SIZE:
+			image.convert(Image.FORMAT_RGBA8)
+			resident.set_makeup(image)
 	resident.position = at
 	residents.append(resident)
 	return resident
@@ -547,6 +567,8 @@ func _update_facility() -> void:
 		hud.facility_visit.disabled = not ready or facility_guest in staff or (type != Facilities.GROCERY and not home.can_visit(inspected_facility,facility_guest))
 	hud.facility_report.visible = type == Facilities.POLICE
 	hud.facility_report.disabled = not ready or not home.crime.is_empty() or home.save_error
+	hud.facility_makeup.visible = type == Facilities.MAKEUP
+	hud.facility_makeup.disabled = not ready or not wardrobe_readable
 	hud.facility_remove.disabled = not editor.save_ok
 	hud.facility_edit.visible = not building or structure_id != inspected_facility
 
@@ -616,9 +638,97 @@ func _facility_action(action: String) -> void:
 			elif home.routines[facility_guest].visit_facility(id):
 				_close_furniture()
 				return
+		"Makeup":
+			if type == Facilities.MAKEUP and not hud.facility_makeup.disabled:
+				_open_salon(id)
+			return
 		"Report":
 			home.report_crime(id)
 	_update_facility()
+
+func _resident_salon(resident: Resident) -> String:
+	var room := home.location_at(resident.position)
+	if wardrobe_readable and room != null:
+		for id: String in room.structures:
+			if home.facility_type(id) == Facilities.MAKEUP and home.can_visit(id,resident):
+				return id
+	return ""
+
+func _open_salon(id: String, guest: Resident = null) -> void:
+	var guests := residents.filter(func(resident): return home.can_visit(id,resident))
+	if guests.is_empty():
+		return
+	if building:
+		_build_action("Done")
+	if view == View.PLAY:
+		set_view(View.FOLLOW)
+	_close_furniture()
+	_clear_pointers()
+	salon_id = id
+	salon.open(guests,selected)
+	if guest != null:
+		_call_salon_guest(guest)
+
+func _call_salon_guest(guest: Resident) -> void:
+	var room = home.graph.structure_rooms.get(salon_id)
+	if room == null or not home.can_visit(salon_id,guest):
+		salon.status.text = "The makeup shop is unavailable."
+		return
+	var routine = home.routines[guest]
+	var action: String = home.Routine.FACILITY+salon_id
+	var queued: bool = action in routine.queue
+	if not queued and not room.makeup_slots.any(func(slot):
+		return not home.town_route(guest.position,editor.center(slot.at)).is_empty()):
+		salon.status.text = "There’s no route to the salon chair for " + guest.resident_name + "."
+		return
+	if routine.manual_seat != null:
+		routine.stand_up()
+	if not queued and not routine.visit_facility(salon_id):
+		salon.status.text = "Could not call " + guest.resident_name + "."
+		return
+	salon_guest = guest
+	salon_called_guest = not queued
+	salon.waiting(guest)
+	_update_salon()
+
+func _update_salon() -> void:
+	if salon_guest == null:
+		return
+	var routine = home.routines[salon_guest]
+	if routine.visit_id == salon_id and salon_guest.sitting and routine.skin_care != null:
+		salon.start(salon_guest)
+	elif home.Routine.FACILITY+salon_id not in routine.queue:
+		var guest := salon_guest
+		salon_guest = null
+		salon_called_guest = false
+		salon.open(salon.candidates,guest)
+		salon.status.text = guest.resident_name + " couldn’t reach the salon chair."
+
+func _save_salon_makeup(image: Image) -> void:
+	var id := salon_guest.resident_id
+	var had_makeup := wardrobe.has_section_key(id,"makeup")
+	var previous: Variant = wardrobe.get_value(id,"makeup",PackedByteArray())
+	wardrobe.set_value(id,"makeup",image.save_png_to_buffer())
+	if not _write_wardrobe():
+		if had_makeup:
+			wardrobe.set_value(id,"makeup",previous)
+		else:
+			wardrobe.erase_section_key(id,"makeup")
+		salon.status.text = "Could not save makeup. Try again."
+		return
+	salon_guest.set_makeup(image)
+	home.routines[salon_guest].finish(true)
+	salon_called_guest = false
+	_close_salon()
+
+func _close_salon() -> void:
+	if salon_called_guest and salon_guest != null:
+		home.routines[salon_guest].cancel(home.Routine.FACILITY+salon_id)
+	salon_guest = null
+	salon_called_guest = false
+	salon_id = ""
+	salon.stop()
+	_clear_pointers()
 
 func _venue_pieces(id: String) -> Array[Vector4i]:
 	var anchor: Vector2i = editor.structures[id].cell
@@ -815,6 +925,32 @@ func _wear_selected(accessory: bool, index: int) -> void:
 		_save_wardrobe()
 		hud.show_resident(selected, view)
 
+func _set_selected_workwear(index: int) -> void:
+	if view != View.DRESS or selected == null:
+		return
+	var choices := selected.workwear_choices()
+	if index < 0 or index >= choices.size():
+		return
+	var style: String = choices[index] if index > 0 else ""
+	hud.wardrobe_error.text = ""
+	if style != selected.uniform_style:
+		var id := selected.resident_id
+		var had_workwear := wardrobe.has_section_key(id,"workwear")
+		var previous: Variant = wardrobe.get_value(id,"workwear",{})
+		var preferences := selected.workwear_preferences.duplicate()
+		preferences[selected.uniform_role] = style
+		wardrobe.set_value(id,"workwear",preferences)
+		if _write_wardrobe():
+			selected.workwear_preferences = preferences
+			selected.wear_uniform(selected.uniform,selected.uniform_extra,selected.uniform_role,style)
+		else:
+			if had_workwear:
+				wardrobe.set_value(id,"workwear",previous)
+			else:
+				wardrobe.erase_section_key(id,"workwear")
+			hud.wardrobe_error.text = "Could not save the work outfit."
+	hud.show_resident(selected,view)
+
 func _set_selected_coat(coat: String) -> void:
 	if view != View.DRESS or selected == null or coat not in Resident.COATS.values():
 		return
@@ -866,7 +1002,6 @@ func set_view(next: int) -> void:
 	if view == View.DRESS and next != View.DRESS and selected != null:
 		selected.preview_casual(false)
 	if next == View.DRESS and view != View.DRESS:
-		selected.preview_casual(true)
 		previous_view = view
 		dress_angle = 0.30
 	if next == View.FOLLOW and view != View.FOLLOW:
@@ -895,6 +1030,8 @@ func change_zoom(amount: float) -> void:
 		zoom = clampf(zoom * amount, 6.0, 54.0)
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(salon) and salon.workspace.visible and salon.visible:
+		return
 	var preview: Array[Resident] = []
 	if (hud.chat_panel.visible and hud.chat_line.text.is_empty() and chat_target != null
 		and home.chat_adjacent(selected,chat_target) and home.routines[selected].can_chat_in_place()
@@ -976,6 +1113,7 @@ func _physics_process(delta: float) -> void:
 		_update_stand()
 	var seconds := fposmod(home.game_time,home.DAY)
 	hud.clock_label.text = "DAY %d   ·   %02d:%02d" % [floori(home.game_time/home.DAY)+1,floori(seconds/home.HOUR),floori(fposmod(seconds,home.HOUR))]
+	_update_salon()
 
 func _update_makeup_prompt() -> void:
 	var has_shop: bool = Facilities.MAKEUP in home.graph.structure_types.values()
@@ -1411,6 +1549,11 @@ func nearby_stand() -> String:
 func _home_action(action: String) -> void:
 	if selected == null:
 		return
+	if action == "Do makeup":
+		var id := _resident_salon(selected)
+		if not id.is_empty():
+			_open_salon(id,selected)
+		return
 	if action in ["Find home","Find business"]:
 		_locate_assignment(action)
 	elif action == "Pick up":
@@ -1526,7 +1669,8 @@ func _update_home_card() -> void:
 	if hud.activity_page.visible:
 		hud.show_activity_history(routine.activity_history,routine.activity_revision,home.game_time,home.HOUR,home.DAY)
 		return
-	hud.outfit.text = selected.outfit_name + (" · Rosy blush" if selected.has_blush else "")
+	hud.outfit.text = selected.outfit_name + (" · Rosy blush" if selected.has_blush and selected.makeup_image == null else "")
+	hud.home_buttons["Do makeup"].visible = not _resident_salon(selected).is_empty()
 	hud.leisure_items.text = home.leisure.details(selected)
 	hud.leisure_items.visible = not hud.leisure_items.text.is_empty()
 	hud.chat_button.disabled = routine.chat_tone.is_empty() and _available_chat_guests().is_empty()
@@ -2313,9 +2457,15 @@ func _clear_pointers() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hud != null:
 		_clear_pointers()
+		if salon != null and salon.visible:
+			salon.release_input()
 
 func _input(event: InputEvent) -> void:
 	if hud == null:
+		return
+	if is_instance_valid(salon) and salon.visible:
+		if event.device == InputEvent.DEVICE_ID_EMULATION or salon.handle_input(event):
+			get_viewport().set_input_as_handled()
 		return
 	if hud.creator.visible:
 		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:

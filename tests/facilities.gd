@@ -259,6 +259,7 @@ func run() -> void:
 				check(exam_beats.size() == 3,"the patient lies on the table through the poke, tongue and reflex kick")
 				check(guest.exam == null and not visitor.sitting and is_zero_approx(visitor.visual.rotation.x),
 					"the patient gets up after the exam")
+				check(visitor.clinic_sticker == 1,"the completed check-up awards a wearable sticker")
 				check(guest.visit_facility(id),"start another check-up to test cancellation")
 				for frame in 900:
 					await physics_frame
@@ -270,6 +271,7 @@ func run() -> void:
 				check(guest.exam == null and not visitor.sitting and not visitor.head_space.has_node("ExamTongue")
 					and worker.arms.all(func(arm): return arm.scale.is_equal_approx(Vector3.ONE)),
 					"canceling clears the tongue and restores both characters' poses")
+				check(visitor.clinic_sticker == 1,"canceling a check-up leaves the sticker unchanged")
 		check(home.visitors_today(id) == (0 if type == Facilities.POLICE else 1),"count only customer arrivals at this venue · "+type)
 		if type == "Café":
 			check(town._open_facility(id) and "Visitors today · 1" in town.hud.facility_status.text,"the facility panel shows this venue's count")
@@ -331,6 +333,14 @@ func run() -> void:
 	var mesh: MeshInstance3D = map_entry.meshes.keys()[0]
 	check(home.called_worker(gym) == null and not map_entry.sign.visible and mesh.material_override == map_entry.meshes[mesh],"the staffed gym is available at night without holding staff on site")
 
+	town.select_index(0)
+	town.set_view(Town.View.DRESS)
+	town.hud.wardrobe_categories["Workwear"].pressed.emit()
+	var uniforms: Array = town.hud.wardrobe_cards["Workwear"]
+	check(uniforms.size() == 3 and uniforms[0].button_pressed,"the doctor has three workwear choices")
+	var clinic_style: String = uniforms[1].text
+	uniforms[1].pressed.emit()
+	check(worker.uniform_style == clinic_style and uniforms[1].button_pressed,"selecting workwear equips the chosen clinic coat")
 	check(home.save_state(),"save facilities")
 	town.free()
 	var restored := Town.new()
@@ -345,10 +355,15 @@ func run() -> void:
 	check(parcel_owner != null and restored.home.friendship_hearts(doctor_resident,parcel_owner) == 1,"the parcel friendship survives reload")
 	var restored_table: Vector4i = restored.home.duty_slot(doctor).key
 	check(restored.editor.cells(restored_table,restored.editor.pieces[restored_table]).size() == 2,"the full-size exam table reloads")
-	check(restored.home.facility_worker(doctor) == doctor_resident and doctor_resident.uniform == 3,"trade and outfit reload")
+	check(restored.home.facility_worker(doctor) == doctor_resident and doctor_resident.uniform == 3 and doctor_resident.uniform_style == clinic_style,"trade and selected workwear reload")
 	check(restored.home.workplace_staff(gym).map(func(member): return member.resident_name) == ["Clover","Sandy","Wren"],"all gym workers reload in order")
 	check(restored.residents[2].uniform == Facilities.PUPIL_UNIFORM,"enrollment and pupil uniform reload")
 	check(restored.home.assign_facility(doctor,doctor_resident,false) and doctor_resident.uniform == -1,"unassign restores casual wardrobe")
+
+	check(restored.residents[1].clinic_sticker == 1,"the clinic sticker survives reload")
+	check(restored.home.assign_facility(doctor,doctor_resident,true) and doctor_resident.uniform_style == clinic_style,
+		"reassigning the same job restores the chosen workwear")
+	restored.home.assign_facility(doctor,doctor_resident,false)
 
 	var grocery: String = ids[Facilities.GROCERY]
 	restored.town_focus = restored.editor.center(grocery_anchor)

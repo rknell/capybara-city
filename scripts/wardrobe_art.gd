@@ -1,11 +1,166 @@
 extends RefCounted
 
 const Art = preload("res://scripts/toy_art.gd")
+const Clinic = preload("res://scripts/clinic_art.gd")
 const StlFit = preload("res://scripts/stl_wardrobe_fit.gd")
+const Facilities = preload("res://scripts/facilities.gd")
 const PUMPKIN_HEM := 0.205
 const PUMPKIN_NECK := 0.755
 
-static func build_clothes(host: Node3D, parent: Node3D, index: int) -> void:
+# Wardrobe saves store these positions after the legacy clothes. Append new entries.
+const CASUAL := {
+	"Cloud tee": ["tee", "eae6db", "d4cbc1"],
+	"Sage sweatshirt": ["sweatshirt", "839a76", "657f5d"],
+	"Blue weekend set": ["tee", "6f91b2", "a9c4d6", "d3bb92"],
+	"Oat cardigan": ["cardigan", "c5a283", "f2e1cb"],
+	"Lilac skirt set": ["tee", "ad98c6", "e8d8ef", "806598"],
+	"Denim jacket": ["cardigan", "547996", "e5dfd2"],
+	"Peach sundress": ["dress", "e6a48c", "f8d4ae"],
+	"Harbor stripes": ["tee", "e5e6d5", "456d89"],
+	"Cocoa sweater": ["sweatshirt", "7d5147", "ad7662"],
+	"Rose lounge set": ["sweatshirt", "b9758a", "d89bad", "975c71"],
+	"Strawberry dress": ["dress", "c94262", "618b55"],
+	"Bumblebee romper": ["tee", "e7ac4f", "644237", "644237"],
+	"Starry pajamas": ["sweatshirt", "464571", "7b72a2", "514f82"],
+	"Rainbow jumper": ["sweatshirt", "836cad", "bfa5db"],
+	"Daisy dress": ["dress", "4e8c82", "a2c6a4"],
+	"Watermelon set": ["tee", "ec7780", "f7c6a5", "548353"],
+	"Mushroom tunic": ["dress", "a35154", "f2d4ad"],
+	"Little dragon": ["sweatshirt", "72915d", "a9b973"],
+	"Raincloud sweater": ["sweatshirt", "5a8fba", "88b4d3"],
+	"Confetti party dress": ["dress", "ad639c", "f6c584"],
+}
+
+const FIRST_HAT := 8
+const HATS := [
+	"Straw sunhat", "Lavender beret", "Cherry bow", "Daisy crown", "Blue bucket hat",
+	"Mushroom cap", "Frog beanie", "Bee headband", "Party hat", "Gold crown",
+	"Chef hat", "Floppy sun hat", "Propeller beanie", "Cowboy hat",
+	"Cherry trucker cap", "Ocean trucker cap", "Moss trucker cap", "Grape trucker cap",
+	"Pirate hat", "Boba tea hat",
+]
+
+const WORKWEAR := {
+	Facilities.OFFICE: {
+		"Slate blazer": ["jacket","525d78","e6d8b8"],
+		"Sage cardigan": ["jacket","698477","f1dac4"],
+	},
+	Facilities.GROCERY: {
+		"Orchard apron": ["apron","88504b","b56c56","edd28e"],
+		"Market vest": ["top","426a73","e7c589"],
+	},
+	"Clothes shop": {
+		"Mulberry cardigan": ["jacket","8a4367","f4cedc"],
+		"Indigo boutique vest": ["top","4c507e","dbabdc"],
+	},
+	"Café": {
+		"Espresso apron": ["apron","624538","875e48","ebd7b6"],
+		"Matcha waist apron": ["waist apron","46665b","76926b","e0e6bc"],
+	},
+	Facilities.RESTAURANT: {
+		"Bistro chef coat": ["jacket","29394a","e5ba91"],
+		"Paprika chef coat": ["jacket","a74843","f8dec5"],
+	},
+	"Waiter": {
+		"Evening service vest": ["top","3b455e","edcca1"],
+		"Terracotta apron": ["waist apron","8d4b3f","bd6953","f4d5aa"],
+	},
+	Facilities.SCHOOL: {
+		"Chalkboard cardigan": ["jacket","436f67","e8d0a3"],
+		"Plum teacher vest": ["top","765575","e2aac4"],
+	},
+	"Pupil": {
+		"Burgundy school vest": ["top","8b4859","f4d290"],
+		"Forest school blazer": ["jacket","426b56","e9d5a6"],
+	},
+	Facilities.POLICE: {
+		"Navy patrol uniform": ["police","3c5273","708caf"],
+		"Olive field uniform": ["police","758061","b9c394"],
+	},
+	"Gym": {
+		"Coral track jacket": ["jacket","ab4d62","ffd2b2"],
+		"Mint training top": ["sport","3e8278","b9ead2"],
+	},
+	"Doctor": {
+		"Lilac clinic coat": ["doctor","e0d8f1","9c79b2"],
+		"Seafoam clinic coat": ["doctor","d6e9df","548b83"],
+	},
+	Facilities.MAKEUP: {
+		"Peach studio apron": ["waist apron","9a575f","e1937c","ffe0c0"],
+		"Lilac salon jacket": ["jacket","8864a6","f4d0ea"],
+	},
+	Facilities.CINEMA: {
+		"Marquee red vest": ["top","9c384f","f6cc7e"],
+		"Midnight usher jacket": ["jacket","30395a","d99aa5"],
+	},
+	Facilities.SUSHI: {
+		"Indigo sushi jacket": ["jacket","425c83","e1e9f0"],
+		"Wasabi prep apron": ["apron","596d45","8d9e56","e8dca7"],
+	},
+	Facilities.BAKERY: {
+		"Honey baker apron": ["apron","a67336","c78d44","f3d99f"],
+		"Blueberry baker coat": ["jacket","58688a","f6e4ce"],
+	},
+	Facilities.LIBRARY: {
+		"Moss reading cardigan": ["jacket","64764d","e9daa9"],
+		"Ink library vest": ["top","475b82","d6a88d"],
+	},
+	Facilities.FARM: {
+		"Moss field overalls": ["overalls","617553","9aac77"],
+		"Clay harvest overalls": ["overalls","a9684f","d79868"],
+	},
+	Facilities.POTTERY: {
+		"Kiln clay apron": ["apron","985a48","b8755c","ecd2aa"],
+		"Glaze studio jacket": ["jacket","536d9b","c9e2df"],
+	},
+	"Fast food cart": {
+		"Ketchup cart apron": ["apron","923747","c65153","f8d18b"],
+		"Mustard counter top": ["top","bb823b","fff0c3"],
+	},
+	"Grocery stand": {
+		"Berry stall apron": ["apron","784361","ae6382","f4d6df"],
+		"Harvest stand vest": ["top","687952","ebc57f"],
+	},
+	Facilities.BOBA_CART: {
+		"Taro boba apron": ["apron","6e527d","a688b5","f7d6ed"],
+		"Honey milk apron": ["waist apron","8b6546","ce9c52","fff0cf"],
+	},
+	"Shop duty": {
+		"Denim shop apron": ["apron","3c5e78","567e9c","f0d6a8"],
+		"Copper counter vest": ["top","936047","f0c5a0"],
+	},
+}
+
+static func build_workwear(host: Node3D, parent: Node3D, role: String, style: String) -> void:
+	var design: Array = WORKWEAR[role][style]
+	var cloth: String = design[1]
+	var trim: String = design[2]
+	match design[0]:
+		"apron": _apron(host,parent,cloth,trim,design[3],trim)
+		"waist apron":
+			_wrap(host,parent,Vector2(.37,.426),cloth,.038)
+			_panel(host,parent,[Vector2(-.90,.411),Vector2(.90,.411),Vector2(1.12,.216),Vector2(-1.12,.216)],trim,.048)
+			_pocket(host,parent,.39,.367,design[3],.059,.23)
+			_seam(host,parent,[Vector2(-.9,.247),Vector2(0,.238),Vector2(.9,.247)],.053,.009,design[3])
+		"top": _trade_top(host,parent,cloth,trim)
+		"jacket":
+			_wrap(host,parent,Vector2(.318,.767),trim,.017)
+			_wrap(host,parent,Vector2(.306,.759),cloth,.039,Vector2(.043,.43))
+			for side: float in [-1.0,1.0]:
+				_sleeve(host,parent,side,cloth,true)
+				_seam(host,parent,[Vector2(side*.45,.751),Vector2(side*.27,.644),Vector2(side*.076,.546)],.052,.013,trim)
+				_pocket(host,parent,side*.59,.47,trim,.057,.14)
+			for y: float in [.42,.48,.54]:
+				_button(host,parent,.15,y,.059,.028,trim)
+		"sport":
+			_trade_top(host,parent,cloth,trim)
+			for y: float in [.399,.432]:
+				_wrap(host,parent,Vector2(y,y+.017),trim,.043)
+		"doctor": _doctor(host,parent,cloth,trim)
+		"police": _officer(host,parent,cloth,trim)
+		"overalls": _overalls(host,parent,cloth,trim)
+
+static func build_clothes(host: Node3D, parent: Node3D, index: int, label: String) -> void:
 	match index:
 		1: _apron(host, parent)
 		2: _overalls(host, parent)
@@ -27,6 +182,105 @@ static func build_clothes(host: Node3D, parent: Node3D, index: int) -> void:
 				_wrap(host,parent,Vector2(y,y+.025),"efdbc0",.044)
 			_button(host,parent,0,.55,.057,.116,"f3a65a")
 			Art.oval(parent,_fabric_point(host,.10,.61,.071),Vector3(.056,.025,.019),"a6bd75").rotation.z = .48
+		_:
+			if CASUAL.has(label):
+				_casual_outfit(host, parent, label)
+
+static func _casual_outfit(host: Node3D, parent: Node3D, label: String) -> void:
+	var design: Array = CASUAL[label]
+	var cut: String = design[0]
+	var cloth: String = design[1]
+	var trim: String = design[2]
+	if design.size() == 4:
+		if label == "Lilac skirt set":
+			_wrap(host, parent, Vector2(.225,.45), design[3], .065)
+		else:
+			_trousers(host, parent, Vector2(.18,.435), design[3], .033, .153)
+	match cut:
+		"cardigan":
+			_wrap(host, parent, Vector2(.344,.768), trim, .022)
+			_wrap(host, parent, Vector2(.334,.753), cloth, .041, Vector2(.065,.49))
+			for side: float in [-1.0,1.0]:
+				_sleeve(host, parent, side, cloth, true)
+				_seam(host, parent, [Vector2(side*.47,.751),Vector2(side*.25,.654),Vector2(side*.08,.552),Vector2(side*.08,.352)], .052, .01, trim)
+				_pocket(host, parent, side*.62, .486, cloth, .064, .16)
+			for height: float in [.40,.46,.52]:
+				_button(host, parent, .14, height, .059, .031, trim)
+		"dress":
+			_wrap(host, parent, Vector2(.207,.750), cloth, .058)
+			_wrap(host, parent, Vector2(.399,.432), trim, .069)
+			for side: float in [-1.0,1.0]:
+				_panel(host, parent, [Vector2(side*.34,.744),Vector2(side*.77,.774),Vector2(side*1.06,.706),Vector2(side*.47,.677)], trim, .073)
+		_:
+			var long_sleeves := cut == "sweatshirt"
+			_wrap(host, parent, Vector2(.354,.754), cloth, .036)
+			_wrap(host, parent, Vector2(.708,.742), trim, .046)
+			for side: float in [-1.0,1.0]:
+				_sleeve(host, parent, side, cloth, long_sleeves)
+			if long_sleeves:
+				_wrap(host, parent, Vector2(.349,.402), trim, .049)
+
+	match label:
+		"Cloud tee", "Blue weekend set":
+			_pocket(host, parent, .5, .592, trim, .048, .16)
+		"Harbor stripes", "Bumblebee romper":
+			for height: float in [.409,.487,.565]:
+				_wrap(host, parent, Vector2(height,height+.053), trim, .046)
+		"Strawberry dress", "Watermelon set", "Mushroom tunic", "Confetti party dress":
+			var dots := ["fcdfab"]
+			var size := .028
+			var height := .49
+			if label == "Watermelon set":
+				dots = ["633e49"]
+			elif label == "Mushroom tunic":
+				size = .074
+				height = .32
+			elif label == "Confetti party dress":
+				dots = ["f7da8a", "a9dec6", "f3a595", "fbe1ea"]
+				size = .045
+				height = .29
+			for row in 2:
+				for dot in 8:
+					var angle := TAU * (dot + row * .5) / 8.0
+					_button(host, parent, angle, height + row * .122, .075, size, dots[(dot+row)%dots.size()])
+		"Starry pajamas":
+			for star: Vector2 in [Vector2(-.48,.58),Vector2(.13,.53),Vector2(.6,.626),Vector2(2.6,.54),Vector2(3.5,.59)]:
+				var points: Array[Vector2] = []
+				for point in 10:
+					var angle := PI * point / 5.0
+					var radius := 1.0 if point % 2 == 0 else .43
+					points.append(star + Vector2(sin(angle)*.17,cos(angle)*.056)*radius)
+				_panel(host, parent, points, "f6d784", .049)
+		"Rainbow jumper":
+			var stripes := ["ec8d90", "f3bb83", "eddb93", "9bcba9", "a2c7eb"]
+			for stripe in stripes.size():
+				var path: Array[Vector2] = []
+				var radius := .163 - .023 * stripe
+				for point in 13:
+					var angle := PI * point / 12.0
+					path.append(Vector2(cos(angle)*radius*2.85,.454+sin(angle)*radius))
+				_seam(host, parent, path, .061, .013, stripes[stripe])
+		"Daisy dress":
+			for flower: Vector2 in [Vector2(-.55,.53),Vector2(.2,.588),Vector2(.57,.491),Vector2(2.9,.55)]:
+				for petal in 5:
+					var angle := TAU * petal / 5.0
+					_button(host, parent, flower.x+cos(angle)*.090, flower.y+sin(angle)*.032, .073, .045, "fff1d7")
+				_button(host, parent, flower.x, flower.y, .083, .045, "e7b356")
+		"Little dragon":
+			_panel(host, parent, [Vector2(-.53,.47),Vector2(-.47,.62),Vector2(0,.677),Vector2(.47,.62),Vector2(.53,.47),Vector2(0,.424)], "d9bb79", .061)
+			for height: float in [.47,.55,.63,.71]:
+				var at := _fabric_point(host, PI, height, .073)
+				_tapered_piece(parent, at, .008, .067, .12, "d4ab6a").rotation.x = -1.05
+		"Raincloud sweater":
+			for puff: Vector2 in [Vector2(-.28,.553),Vector2(-.073,.599),Vector2(.19,.555),Vector2(.34,.536),Vector2(-.12,.53)]:
+				_button(host, parent, puff.x, puff.y, .063, .119, "f5eee5")
+			for drop: Vector2 in [Vector2(-.25,.462),Vector2(.03,.423),Vector2(.3,.464)]:
+				_button(host, parent, drop.x, drop.y, .060, .049, "c4e9ed")
+
+static func build_stethoscope(host: Node3D, parent: Node3D) -> void:
+	_seam(host,parent,[Vector2(-1.26,.80),Vector2(-.76,.72),Vector2(-.30,.63),
+		Vector2(.13,.60),Vector2(.53,.70),Vector2(.84,.80)],.103,.015,"426c71")
+	Clinic.duck(parent,_fabric_point(host,.53,.67,.128),.155)
 
 static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 	match index:
@@ -95,6 +349,247 @@ static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 			tip.rotation.z = -.42
 			Art.oval(parent,at+Vector3(.194,.11,-.064),Vector3.ONE*.102,"fff0da")
 
+		_:
+			if index >= FIRST_HAT and index < FIRST_HAT + HATS.size():
+				_build_hat(host, parent, HATS[index - FIRST_HAT])
+
+static func _build_hat(host: Node3D, parent: Node3D, style: String) -> void:
+	var hat := Node3D.new()
+	hat.position = Vector3(0, 1.52, .09)
+	if host.uses_stl:
+		StlFit.fit_cap(hat)
+	parent.add_child(hat)
+	match style:
+		"Straw sunhat":
+			Art.oval(hat, Vector3.ZERO, Vector3(.82,.065,.72), "deb576")
+			Art.oval(hat, Vector3(0,.081,0), Vector3(.43,.214,.415), "efc989")
+			Art.oval(hat, Vector3(0,.053,0), Vector3(.438,.062,.424), "588778")
+			Art.oval(hat, Vector3(.164,.059,.151), Vector3(.118,.07,.058), "6aa091")
+		"Lavender beret":
+			hat.rotation.z = -.17
+			Art.oval(hat, Vector3(0,.016,0), Vector3(.47,.083,.43), "745a93")
+			Art.oval(hat, Vector3(.032,.072,0), Vector3(.585,.145,.524), "ad8ecb")
+			Art.oval(hat, Vector3(.048,.148,0), Vector3(.045,.052,.045), "9070b0")
+		"Cherry bow":
+			hat.position += Vector3(.145,-.031,.177)
+			hat.rotation.z = -.14
+			for side: float in [-1.0,1.0]:
+				Art.oval(hat, Vector3(side*.085,.022,0), Vector3(.186,.13,.069), "be405b").rotation.z = side*.35
+				Art.oval(hat, Vector3(side*.049,-.041,-.011), Vector3(.058,.107,.037), "a53050").rotation.z = side*.43
+			Art.oval(hat, Vector3(0,.011,.028), Vector3(.076,.081,.062), "e26b7d")
+		"Daisy crown":
+			hat.transform = Transform3D.IDENTITY
+			_head_band(host, hat, "5c8452")
+			for side: int in range(-2,3):
+				var x := side*.082
+				var spot: Vector3 = host.head_point(x, 1.472) + Vector3(0,.012,.026)
+				var leaf := Art.oval(hat, spot+Vector3(.041,-.018,-.009), Vector3(.104,.047,.028), "7ba05d")
+				leaf.rotation.z = .48
+				for petal in 5:
+					var angle := TAU*petal/5.0
+					var tip := spot+Vector3(cos(angle),sin(angle),0)*.031
+					Art.oval(hat, tip, Vector3(.048,.033,.024), "fff2df").rotation.z = angle
+				Art.oval(hat, spot+Vector3(0,0,.014), Vector3(.047,.048,.025), "e5ae50")
+		"Blue bucket hat":
+			hat.rotation.x = -.09
+			_tapered_piece(hat, Vector3(0,-.011,0), .252, .354, .084, "5989a7")
+			_tapered_piece(hat, Vector3(0,.085,0), .206, .261, .173, "6f9cb8")
+			Art.oval(hat, Vector3(.108,.081,.222), Vector3(.079,.05,.022), "f4d39a").rotation.z = -.15
+		"Mushroom cap":
+			Art.oval(hat, Vector3(0,.023,0), Vector3(.54,.090,.48), "f2d8af")
+			Art.oval(hat, Vector3(0,.097,-.012), Vector3(.58,.213,.51), "b94d59")
+			for spot: Vector3 in [Vector3(-.115,.163,.143),Vector3(.111,.134,.20),Vector3(.034,.203,.014),Vector3(.193,.142,-.068),Vector3(-.115,.17,-.134)]:
+				var dot := Art.oval(hat, spot, Vector3(.084,.028,.067), "fff2d8")
+				dot.rotation.x = spot.z*3.8
+				dot.rotation.z = -spot.x*2.2
+		"Frog beanie":
+			Art.oval(hat, Vector3(0,.043,0), Vector3(.51,.188,.46), "7fac68")
+			Art.oval(hat, Vector3(0,.003,0), Vector3(.532,.085,.48), "648c55")
+			for side: float in [-1.0,1.0]:
+				var eye := Vector3(side*.145,.147,.123)
+				Art.oval(hat, eye, Vector3(.151,.142,.14), "89b472")
+				Art.oval(hat, eye+Vector3(0,.005,.054), Vector3(.085,.078,.041), "fff2cf")
+				Art.oval(hat, eye+Vector3(0,.005,.073), Vector3(.044,.051,.026), "373f37")
+		"Bee headband":
+			_head_band(host, parent, "735742")
+			for side: float in [-1.0,1.0]:
+				var tip := Vector3(side*.209,.224,.071)
+				_tube(hat, PackedVector3Array([Vector3(side*.125,-.014,.081),Vector3(side*.157,.143,.083),tip]), .013, "654a38")
+				Art.oval(hat, tip, Vector3(.113,.095,.102), "f0bb4f")
+				Art.oval(hat, tip, Vector3(.115,.029,.104), "77533b")
+		"Party hat":
+			hat.position.x = -.068
+			hat.rotation.z = .15
+			_tapered_piece(hat, Vector3(0,.111,0), .012, .161, .30, "bb7fa8")
+			_tapered_piece(hat, Vector3(0,-.025,0), .151, .172, .035, "eed484")
+			Art.oval(hat, Vector3(0,.275,0), Vector3.ONE*.088, "f4d989")
+			for dot: Vector3 in [Vector3(-.074,.064,.108),Vector3(.065,.085,.093),Vector3(-.023,.173,.061)]:
+				Art.oval(hat, dot, Vector3(.048,.052,.021), "f9e4ac")
+		"Gold crown":
+			var points := PackedVector3Array()
+			for i in range(21):
+				var angle := TAU*i/20.0
+				points.append(Vector3(sin(angle)*.208, .064 if i % 2 == 0 else .155, cos(angle)*.194))
+			_tapered_piece(hat, Vector3(0,.028,0), .211, .189, .083, "c99443")
+			_tube(hat, points, .022, "edbd61")
+			for i in range(1,20,2):
+				Art.oval(hat, points[i], Vector3.ONE*.056, "f5d88b")
+			Art.oval(hat, Vector3(0,.049,.208), Vector3(.061,.073,.035), "b64c62")
+
+		"Chef hat":
+			Art.disc(hat,Vector3(0,.082,0),Vector3(.58,.18,.49),"fbf2e1")
+			Art.disc(hat,Vector3(0,.027,0),Vector3(.59,.057,.50),"eee0cb")
+			for i in 7:
+				var a := TAU*i/7.0
+				Art.oval(hat,Vector3(.202*sin(a),.216,.167*cos(a)),Vector3(.267,.286,.245),"fff9ec")
+			Art.oval(hat,Vector3(0,.272,0),Vector3(.49,.206,.43),"fff9ec")
+		"Floppy sun hat":
+			_hat_brim(hat,Vector2(.245,.208),Vector2(.54,.465),"e8bc74",
+				func(a: float) -> float: return -.049 + .049*sin(3*a+.45) + .024*cos(a))
+			Art.oval(hat,Vector3(0,.031,0),Vector3(.612,.355,.53),"e8bc74")
+			Art.disc(hat,Vector3(0,.066,0),Vector3(.611,.059,.534),"be5b6a")
+			for side: float in [-1.0,1.0]:
+				Art.oval(hat,Vector3(.286,.062,.084+side*.048),Vector3(.073,.073,.106),"c76876").rotation.x = side*.35
+			Art.oval(hat,Vector3(.321,.065,.084),Vector3(.052,.056,.051),"ac5061")
+		"Propeller beanie":
+			var panels := ["df6868","edbc5b","64a785","648fc0"]
+			for i in panels.size():
+				var start := i*PI/2-PI/4
+				_hat_dome(hat,Vector3(.314,.228,.266),start,start+PI/2,panels[i])
+			Art.disc(hat,Vector3(0,.011,0),Vector3(.632,.044,.536),"537b9b")
+			Art.disc(hat,Vector3(0,.252,0),Vector3(.057,.079,.057),"f0ca59")
+			var rotor := Node3D.new()
+			rotor.position = Vector3(0,.3,0)
+			rotor.rotation.y = .32
+			hat.add_child(rotor)
+			for side: float in [-1.0,1.0]:
+				Art.oval(rotor,Vector3(side*.119,0,side*.016),Vector3(.277,.037,.118),"eabf4d").rotation.y = -.25
+			Art.oval(rotor,Vector3.ZERO,Vector3(.089,.069,.089),"d96757")
+		"Cowboy hat":
+			_hat_brim(hat,Vector2(.25,.202),Vector2(.49,.43),"b77a50",
+				func(a: float) -> float: return .142*pow(sin(a),4) - .037*cos(a))
+			Art.oval(hat,Vector3(0,.082,0),Vector3(.572,.28,.488),"b77a50")
+			for side: float in [-1.0,1.0]:
+				Art.oval(hat,Vector3(side*.099,.157,-.015),Vector3(.321,.229,.413),"b77a50").rotation.z = side*.13
+			Art.disc(hat,Vector3(0,.055,0),Vector3(.57,.049,.487),"724835")
+			Art.oval(hat,Vector3(0,.055,.247),Vector3(.079,.052,.028),"edbc72")
+		"Cherry trucker cap": _trucker_cap(hat,"b94e5d","e5aaa5","f9dbb2","♥")
+		"Ocean trucker cap": _trucker_cap(hat,"36688b","8eb6c3","bcdfda","≈")
+		"Moss trucker cap": _trucker_cap(hat,"5f7650","adc398","e6cd82","▲")
+		"Grape trucker cap": _trucker_cap(hat,"76568f","bca3cd","ebbad7","◆")
+		"Pirate hat":
+			Art.oval(hat,Vector3(0,.093,0),Vector3(.64,.37,.53),"332c3b")
+			_hat_brim(hat,Vector2(.262,.194),Vector2(.466,.355),"332c3b",
+				func(a: float) -> float: return .046 + .284*pow(cos(a),4),"c39b58")
+			Art.oval(hat,Vector3(0,.219,.324),Vector3(.184,.173,.067),"332c3b")
+			for side: float in [-1.0,1.0]:
+				Art.oval(hat,Vector3(0,.204,.355),Vector3(.116,.025,.021),"f6e9ce").rotation.z = side*.52
+			Art.oval(hat,Vector3(0,.249,.357),Vector3(.094,.081,.042),"f6e9ce")
+			Art.box(hat,Vector3(0,.220,.366),Vector3(.05,.034,.022),"f6e9ce")
+			for side: float in [-1.0,1.0]:
+				Art.oval(hat,Vector3(side*.021,.249,.379),Vector3(.019,.024,.012),"332c3b")
+		"Boba tea hat":
+			_tapered_piece(hat,Vector3(0,.152,0),.228,.174,.311,"d9a777")
+			Art.disc(hat,Vector3(0,.314,0),Vector3(.486,.038,.486),"fff0d9")
+			Art.disc(hat,Vector3(0,.332,0),Vector3(.448,.018,.448),"ead1af")
+			for i in 13:
+				var a := TAU*i/13.0
+				var y := .048+.031*(i%3)
+				var radius := lerpf(.174,.228,y/.311)
+				Art.oval(hat,Vector3(radius*sin(a),y,radius*cos(a)),Vector3.ONE*.071,"583a38")
+			Art.oval(hat,Vector3(0,.197,.201),Vector3(.166,.101,.035),"fff0d9")
+			for side: float in [-1.0,0.0,1.0]:
+				Art.oval(hat,Vector3(side*.034,.197,.220),Vector3.ONE*.023,"9c6863")
+			var straw := Node3D.new()
+			straw.position = Vector3(.060,.333,-.035)
+			straw.rotation.z = -.31
+			hat.add_child(straw)
+			Art.disc(straw,Vector3(0,.096,0),Vector3(.061,.207,.061),"b77ba0")
+			for y: float in [.047,.114,.173]:
+				Art.disc(straw,Vector3(0,y,0),Vector3(.063,.025,.063),"fae1e2")
+			Art.disc(straw,Vector3(0,.201,0),Vector3(.033,.002,.033),"704962")
+
+static func _hat_brim(hat: Node3D, inner: Vector2, outer: Vector2, paint: String, lift: Callable, binding := "") -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const SEGMENTS := 48
+	var edge := PackedVector3Array()
+	for i in SEGMENTS:
+		var angle := TAU*i/SEGMENTS
+		var rise: float = lift.call(angle)
+		var direction := Vector2(sin(angle),cos(angle))
+		var base := inner*direction
+		var rim := outer*direction
+		for point: Vector3 in [Vector3(base.x,.023,base.y),Vector3(rim.x,rise+.018,rim.y),
+			Vector3(rim.x,rise-.014,rim.y),Vector3(base.x,-.012,base.y)]:
+			surface.add_vertex(point)
+		edge.append(Vector3(rim.x,rise+.006,rim.y))
+	for i in SEGMENTS:
+		var start := i*4
+		var next := (i+1)%SEGMENTS*4
+		for j in 4:
+			var k := (j+1)%4
+			for vertex: int in [start+j,next+j,start+k,start+k,next+j,next+k]:
+				surface.add_index(vertex)
+	surface.generate_normals()
+	Art.piece(hat,surface.commit(),Vector3.ZERO,Vector3.ONE,paint)
+	if not binding.is_empty():
+		edge.append(edge[0])
+		_tube(hat,edge,.017,binding)
+
+static func _hat_dome(hat: Node3D, radii: Vector3, start: float, end: float, paint: String) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const SLICES := 16
+	const ROWS := 8
+	for row in ROWS+1:
+		var elevation := PI*.5*row/ROWS
+		for slice in SLICES+1:
+			var angle := lerpf(start,end,float(slice)/SLICES)
+			var direction := Vector3(sin(angle)*cos(elevation),sin(elevation),cos(angle)*cos(elevation))
+			surface.set_normal((direction/radii).normalized())
+			surface.add_vertex(direction*radii)
+	for row in ROWS:
+		for slice in SLICES:
+			var low := row*(SLICES+1)+slice
+			var high := low+SLICES+1
+			for vertex: int in [low,high,low+1,low+1,high,high+1]:
+				surface.add_index(vertex)
+	Art.piece(hat,surface.commit(),Vector3.ZERO,Vector3.ONE,paint)
+
+static func _trucker_cap(hat: Node3D, cloth: String, mesh_color: String, patch: String, logo: String) -> void:
+	var crown := Vector3(.318,.239,.274)
+	_hat_dome(hat,crown,-PI/2,PI/2,"fbedd8")
+	_hat_dome(hat,crown,PI/2,3*PI/2,mesh_color)
+	for row in 3:
+		var elevation := .22+row*.26
+		for column in 11:
+			var angle := PI/2+.20+column*.27+row%2*.085
+			var direction := Vector3(sin(angle)*cos(elevation),sin(elevation),cos(angle)*cos(elevation))
+			Art.oval(hat,direction*(crown+.002*Vector3.ONE),Vector3.ONE*.019,cloth)
+	Art.disc(hat,Vector3(0,.004,0),Vector3(.64,.044,.551),cloth)
+	Art.oval(hat,Vector3(0,.005,.27),Vector3(.57,.058,.425),cloth).rotation.x = .04
+	Art.oval(hat,Vector3(0,.241,0),Vector3(.074,.033,.074),cloth)
+	Art.oval(hat,Vector3(0,.112,.241),Vector3(.196,.113,.053),cloth)
+	Art.oval(hat,Vector3(0,.112,.265),Vector3(.164,.085,.023),patch)
+	var badge := Label3D.new()
+	badge.text = logo
+	badge.font_size = 32
+	badge.pixel_size = .0025
+	badge.outline_size = 0
+	badge.modulate = Color(cloth)
+	badge.position = Vector3(0,.112,.279)
+	hat.add_child(badge)
+
+static func _tapered_piece(parent: Node3D, at: Vector3, top: float, bottom: float, height: float, paint: String) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top
+	mesh.bottom_radius = bottom
+	mesh.height = height
+	mesh.radial_segments = 32
+	mesh.rings = 0
+	return Art.piece(parent, mesh, at, Vector3.ONE, paint)
+
 static func _fold(parent: Node3D, size: Vector3, paint: String) -> MeshInstance3D:
 	var box := BoxMesh.new()
 	box.size = size
@@ -128,12 +623,12 @@ static func _trade_top(host: Node3D, parent: Node3D, cloth: String, trim: String
 	_pocket(host,parent,.53,.55,trim,.05,.16)
 	_button(host,parent,0.0,.55,.053,.038,trim)
 
-static func _apron(host: Node3D, parent: Node3D, strap := "ac6f56", cloth := "c67f64", pocket := "eab88e") -> void:
+static func _apron(host: Node3D, parent: Node3D, strap := "ac6f56", cloth := "c67f64", pocket := "eab88e", binding := "e9be92") -> void:
 	_wrap(host, parent, Vector2(0.363, 0.423), strap, 0.028)
 	var bib := [Vector2(-0.49, 0.686), Vector2(0.49, 0.686), Vector2(0.41, 0.437), Vector2(0.93, 0.382), Vector2(1.16, 0.208), Vector2(0.91, 0.174), Vector2(-0.91, 0.174), Vector2(-1.16, 0.208), Vector2(-0.93, 0.382), Vector2(-0.41, 0.437)]
 	_panel(host, parent, bib, cloth, 0.044)
 	for side: float in [-1.0, 1.0]:
-		_seam(host, parent, [Vector2(side * 0.37, 0.674), Vector2(side * 0.49, 0.746), Vector2(side * 0.95, 0.783), Vector2(side * 1.72, 0.75)], 0.022, 0.021, "e9be92")
+		_seam(host, parent, [Vector2(side * 0.37, 0.674), Vector2(side * 0.49, 0.746), Vector2(side * 0.95, 0.783), Vector2(side * 1.72, 0.75)], 0.022, 0.021, binding)
 	_pocket(host, parent, 0.0, 0.32, pocket, 0.052, 0.42)
 
 static func _trousers(host: Node3D, parent: Node3D, heights: Vector2, paint: String, loft: float, ankle: float) -> void:
@@ -144,19 +639,19 @@ static func _trousers(host: Node3D, parent: Node3D, heights: Vector2, paint: Str
 		heights.x = 0.205
 	_wrap(host, parent, heights, paint, loft, Vector2.ZERO, false, host.uses_stl)
 
-static func _overalls(host: Node3D, parent: Node3D) -> void:
-	_trousers(host, parent, Vector2(0.165, 0.431), "668896", 0.024, 0.144 if host.uses_stl else 0.173)
-	_panel(host, parent, [Vector2(-0.65, 0.399), Vector2(-0.45, 0.636), Vector2(0.45, 0.636), Vector2(0.65, 0.399)], "7395a1", 0.033)
+static func _overalls(host: Node3D, parent: Node3D, cloth := "668896", trim := "7395a1") -> void:
+	_trousers(host, parent, Vector2(0.165, 0.431), cloth, 0.024, 0.144 if host.uses_stl else 0.173)
+	_panel(host, parent, [Vector2(-0.65, 0.399), Vector2(-0.45, 0.636), Vector2(0.45, 0.636), Vector2(0.65, 0.399)], trim, 0.033)
 	for side: float in [-1.0, 1.0]:
-		_seam(host, parent, [Vector2(side * 0.345, 0.593), Vector2(side * 0.51, 0.727), Vector2(side * 0.95, 0.789), Vector2(side * 1.87, 0.746), Vector2(side * 2.57, 0.428)], 0.034, 0.027, "7495a0")
+		_seam(host, parent, [Vector2(side * 0.345, 0.593), Vector2(side * 0.51, 0.727), Vector2(side * 0.95, 0.789), Vector2(side * 1.87, 0.746), Vector2(side * 2.57, 0.428)], 0.034, 0.027, trim)
 		_button(host, parent, side * 0.36, 0.607, 0.056, 0.037, "e2bd7c")
-	_pocket(host, parent, 0.0, 0.527, "5b8191", 0.044, 0.25)
+	_pocket(host, parent, 0.0, 0.527, cloth, 0.044, 0.25)
 
-static func _doctor(host: Node3D, parent: Node3D) -> void:
-	_wrap(host, parent, Vector2(0.246, 0.767), "90b6b2", 0.014)
-	_wrap(host, parent, Vector2(0.191, 0.757), "ece9dd", 0.037, Vector2(0.065, 0.41))
+static func _doctor(host: Node3D, parent: Node3D, cloth := "ece9dd", scrubs := "90b6b2") -> void:
+	_wrap(host, parent, Vector2(0.246, 0.767), scrubs, 0.014)
+	_wrap(host, parent, Vector2(0.191, 0.757), cloth, 0.037, Vector2(0.065, 0.41))
 	for side: float in [-1.0, 1.0]:
-		_sleeve(host, parent, side, "e7e4d8", true)
+		_sleeve(host, parent, side, Color(cloth).darkened(.025).to_html(false), true)
 		var lapel := [Vector2(side * 0.57, 0.753), Vector2(side * 0.23, 0.772), Vector2(side * 0.08, 0.513), Vector2(side * 0.52, 0.639), Vector2(side * 0.39, 0.663), Vector2(side * 0.67, 0.683)]
 		_panel(host, parent, lapel, "fffaf0", 0.053)
 		_pocket(host, parent, side * 0.625, 0.362, "dedfd7", 0.050, 0.15)
@@ -167,15 +662,16 @@ static func _doctor(host: Node3D, parent: Node3D) -> void:
 	_button(host, parent, -0.155, 0.491, 0.073, 0.064, "637c7c")
 	_button(host, parent, -0.155, 0.491, 0.085, 0.043, "bdd0c5")
 
-static func _officer(host: Node3D, parent: Node3D) -> void:
+static func _officer(host: Node3D, parent: Node3D, cloth := "84a9be", trim := "acd0d8") -> void:
+	var shaded := Color(cloth).darkened(.075).to_html(false)
 	_trousers(host, parent, Vector2(0.164, 0.409), "374963", 0.022, 0.113 if host.uses_stl else 0.150)
-	_wrap(host, parent, Vector2(0.366, 0.756), "84a9be", 0.028)
+	_wrap(host, parent, Vector2(0.366, 0.756), cloth, 0.028)
 	_wrap(host, parent, Vector2(0.352, 0.417), "3a4554", 0.048)
 	_panel(host, parent, [Vector2(-0.142, 0.406), Vector2(0.142, 0.406), Vector2(0.142, 0.365), Vector2(-0.142, 0.365)], "e7c881", 0.058)
 	for side: float in [-1.0, 1.0]:
-		_sleeve(host, parent, side, "799fb7", false)
-		_panel(host, parent, [Vector2(side * 0.05, 0.722), Vector2(side * 0.36, 0.758), Vector2(side * 0.54, 0.702), Vector2(side * 0.22, 0.665)], "acd0d8", 0.043)
-		_pocket(host, parent, side * 0.53, 0.56, "78a0b6", 0.041, 0.145)
+		_sleeve(host, parent, side, shaded, false)
+		_panel(host, parent, [Vector2(side * 0.05, 0.722), Vector2(side * 0.36, 0.758), Vector2(side * 0.54, 0.702), Vector2(side * 0.22, 0.665)], trim, 0.043)
+		_pocket(host, parent, side * 0.53, 0.56, shaded, 0.041, 0.145)
 	_panel(host, parent, [Vector2(-0.083, 0.729), Vector2(0.083, 0.729), Vector2(0.049, 0.680), Vector2(0.103, 0.526), Vector2(0, 0.489), Vector2(-0.103, 0.526), Vector2(-0.049, 0.680)], "354961", 0.052)
 	_panel(host, parent, [Vector2(0.34, 0.643), Vector2(0.47, 0.663), Vector2(0.6, 0.643), Vector2(0.578, 0.595), Vector2(0.468, 0.568), Vector2(0.358, 0.595)], "ddba72", 0.053)
 	_button(host, parent, 0.47, 0.625, 0.059, 0.030, "f4d89c")
@@ -319,7 +815,7 @@ static func _seam(host: Node3D, parent: Node3D, path: Array, lift: float, radius
 		points.append(_fabric_point(host, point.x, point.y, lift))
 	_tube(parent, points, radius, paint)
 
-static func _head_band(host: Node3D, parent: Node3D) -> void:
+static func _head_band(host: Node3D, parent: Node3D, paint := "67817d") -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	const SIDES := 48
@@ -341,7 +837,7 @@ static func _head_band(host: Node3D, parent: Node3D) -> void:
 			for index: int in [base, upper, base + 1, base + 1, upper, upper + 1]:
 				surface.add_index(index)
 	surface.generate_normals()
-	Art.piece(parent, surface.commit(), Vector3.ZERO, Vector3.ONE, "67817d")
+	Art.piece(parent, surface.commit(), Vector3.ZERO, Vector3.ONE, paint)
 
 static func _tube(parent: Node3D, knots: PackedVector3Array, radius: float, paint: String) -> void:
 	var path := PackedVector3Array()

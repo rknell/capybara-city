@@ -4,6 +4,7 @@ signal friendship_changed(at: Vector3, change: int)
 
 const Leisure = preload("res://scripts/leisure_activities.gd")
 const Routes = preload("res://scripts/home_routes.gd")
+const Resident = preload("res://scripts/resident.gd")
 const Routine = preload("res://scripts/home_routine.gd")
 const Editor = preload("res://scripts/plot_editor.gd")
 const Art = preload("res://scripts/toy_art.gd")
@@ -847,15 +848,35 @@ func waiter_target(id: String):
 	return null
 
 func update_uniforms() -> void:
-	for member: CharacterBody3D in routines:
-		var type := facility_type(facility_jobs.get(member.resident_id,""))
-		var data: Dictionary = Facilities.TYPES.get(type,{})
+	var stand_roles := {}
+	for id: String in stands:
+		for member_id: String in stand_workers.get(id,[]):
+			stand_roles[member_id] = stands[id].name
+	var legacy_shop := not workers.is_empty() and has_workplace()
+	for member: Resident in routines:
+		var job: String = facility_jobs.get(member.resident_id,"")
+		var role := facility_type(job)
+		var data: Dictionary = Facilities.TYPES.get(role,{})
 		var uniform: int = data.get("uniform",-1)
-		if type == Facilities.RESTAURANT and restaurant_waiter(facility_jobs[member.resident_id]) == member:
-			uniform = 12
-		if member.is_child and type == Facilities.SCHOOL:
-			uniform = Facilities.PUPIL_UNIFORM
-		member.wear_uniform(uniform,data.get("extra",-1))
+		if role == Facilities.RESTAURANT and restaurant_waiter(job) == member:
+			role = "Waiter"
+		elif role == Facilities.SCHOOL and member.is_child:
+			role = "Pupil"
+		elif role.is_empty() and not member.is_child:
+			role = stand_roles.get(member.resident_id,"")
+			if role.is_empty() and legacy_shop and member in workers:
+				role = "Shop duty"
+		match role:
+			"Fast food cart": uniform = 1
+			Facilities.FARM: uniform = 2
+			"Grocery stand": uniform = 6
+			"Shop duty": uniform = 7
+			"Pupil": uniform = Facilities.PUPIL_UNIFORM
+			Facilities.BOBA_CART, "Waiter": uniform = 12
+		var designs: Dictionary = Resident.Wardrobe.WORKWEAR.get(role,{})
+		var saved_style: Variant = member.workwear_preferences.get(role,"")
+		var style: String = saved_style if designs.has(saved_style) else ""
+		member.wear_uniform(uniform,data.get("extra",-1),role if not designs.is_empty() else "",style)
 
 func has_reachable_bed(member: CharacterBody3D) -> bool:
 	var routine: Routine = routines.get(member)
@@ -1549,6 +1570,7 @@ func toggle_work(candidate: CharacterBody3D) -> void:
 		for location in graph.rooms:
 			for id in location.fridges:
 				routines[candidate].cancel(Routine.refill_action(id))
+	update_uniforms()
 
 func decide(delta: float) -> void:
 	game_time += delta

@@ -77,6 +77,7 @@ static func garden_bunny(parent: Node3D) -> Node3D:
 	return bunny
 
 const Art = preload("res://scripts/toy_art.gd")
+const Clinic = preload("res://scripts/clinic_art.gd")
 const Facilities = preload("res://scripts/facilities.gd")
 const Playground = preload("res://scripts/playground_art.gd")
 const RANGE_BURNERS := [-.16,.16]
@@ -298,6 +299,8 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 			Art.box(parent,Vector3(0,.23,0),Vector3(.47,.46,.44),"8aa6a0")
 			Art.disc(parent,Vector3(0,.49,0),Vector3(.60,.075,.60),"c5b6a3")
 			Art.disc(parent,Vector3(0,.54,0),Vector3(.19,.045,.19),"b98168")
+		Facilities.STICKER_DISPENSER:
+			Clinic.draw_dispenser(parent)
 		Facilities.EXAM_TABLE:
 			var center := .4 if long_fixture else 0.0
 			var length := 1.56 if long_fixture else .77

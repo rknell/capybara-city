@@ -29,6 +29,7 @@ signal camera_turned(direction: int)
 signal outfit_picked(accessory: bool, index: int)
 signal build_action(action: String)
 signal turned
+signal workwear_picked(index: int)
 signal expression_picked(index: int)
 signal coat_picked(coat: String)
 
@@ -97,6 +98,7 @@ var template_button: Button
 var manage_button: Button
 var facility_panel: PanelContainer
 var facility_title: Label
+var facility_makeup: Button
 var facility_status: Label
 var facility_residents: Label
 var facility_resident_portraits: HFlowContainer
@@ -209,6 +211,7 @@ var wardrobe_items: HBoxContainer
 var wardrobe_arrows: Array[Button] = []
 var wardrobe_category := "Clothes"
 var wardrobe_page := 0
+var wardrobe_workwear_role := ""
 var wardrobe_resident: Resident
 var done: Button
 var turn: Button
@@ -397,6 +400,7 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	facility_unassign.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	facility_unassign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	facility_visit = _button(facility,"",func(): facility_action.emit("Visit"))
+	facility_makeup = _button(facility,"Paint Makeup",func(): facility_action.emit("Makeup"))
 	facility_report = _button(facility,"Report a case",func(): facility_action.emit("Report"))
 	facility_edit = _button(facility,"Edit structure",func(): facility_action.emit("Edit"))
 	facility_remove = _button(facility,"Delete venue (Undo available)",func(): facility_action.emit("Remove"))
@@ -458,6 +462,8 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	dress = _button(modes, "Dress", func(): mode_picked.emit(3))
 	for button in modes.get_children():
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home_buttons["Do makeup"] = _button(profile,"Do makeup",func(): home_action.emit("Do makeup"))
+	home_buttons["Do makeup"].hide()
 
 	var locations := HBoxContainer.new()
 	locations.add_theme_constant_override("separation",5)
@@ -679,7 +685,9 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	wardrobe_row.add_child(items)
 	wardrobe_items = items
-	var wardrobe_options := {"Clothes":Resident.CLOTHES.slice(0,6),"Extras":Resident.extra_choices().slice(0,Resident.SANTA_HAT),"Expression":Resident.EXPRESSIONS,"Coat":Resident.COATS.keys()}
+	var extras := Resident.extra_choices()
+	extras[Resident.SANTA_HAT] = ""
+	var wardrobe_options := {"Clothes":Resident.default_clothes(),"Extras":extras,"Expression":Resident.EXPRESSIONS,"Coat":Resident.COATS.keys(),"Workwear":[]}
 	for category: String in wardrobe_options:
 		var category_button := _button(categories,category,func(): _choose_wardrobe_category(category))
 		category_button.toggle_mode = true
@@ -688,7 +696,7 @@ func assemble(residents: Array, editor: Node3D) -> void:
 		for index in wardrobe_options[category].size():
 			var label: String = wardrobe_options[category][index]
 			if not label.is_empty():
-				_add_wardrobe_card(category,index,label)
+				_add_wardrobe_card(category,Resident.CLOTHES.find(label) if category == "Clothes" else index,label)
 	wardrobe_arrows.append(_button(wardrobe_row,"›",func(): _show_wardrobe_page(wardrobe_page+1)))
 	wardrobe_arrows[1].tooltip_text = "More items"
 	var wardrobe_actions := HBoxContainer.new()
@@ -910,11 +918,23 @@ func _wardrobe_preview(category: String, index: int, button: Button) -> Texture2
 	var clothes := index if category == "Clothes" else 0
 	var extra := index if category == "Extras" else 0
 	var coat: String = Resident.COATS.values()[index] if category == "Coat" else Resident.COATS["Honey"]
-	model.assemble("Preview",coat,"",Vector2i(clothes,extra),false)
+	var child := category == "Workwear" and wardrobe_resident.is_child
+	model.assemble("Preview",coat,"",Vector2i(clothes,extra),child)
+	if category == "Workwear":
+		var style: String = wardrobe_resident.workwear_choices()[index] if index > 0 else ""
+		model.wear_uniform(wardrobe_resident.uniform,wardrobe_resident.uniform_extra,wardrobe_resident.uniform_role,style)
+		return _preview_texture(view,Vector3(0,.43 if child else .56,.10),Vector3(.7,.25,3),.88 if child else 1.14)
 	if category in ["Coat","Expression"]:
 		if category == "Expression":
 			model.set_expression(index)
 		return _preview_texture(view,Vector3(0,1.22,.18),Vector3(0,.1,3),.82)
+	if extra >= Resident.FIRST_HAT:
+		var label: String = Resident.extra_choices()[extra]
+		if label == Resident.STETHOSCOPE:
+			return _preview_texture(view,Vector3(0,.68,.20),Vector3(.25,.12,3),.73)
+		var height := 1.61 if label == "Boba tea hat" else 1.49
+		var angle := Vector3(1.65,.85,3) if label.ends_with("trucker cap") else Vector3(.85,.48,3)
+		return _preview_texture(view,Vector3(0,height,.14),angle,.94)
 	if extra >= 2:
 		return _preview_texture(view,Vector3(0,1.52 if extra == Resident.SANTA_HAT else 1.43,.12),Vector3(.7,.35,3),.95)
 	if extra == 1:
@@ -1040,7 +1060,7 @@ func show_resident_reference(button: Button, resident: Resident, caption := "") 
 			button.custom_minimum_size.x = clampf(width + 76,125,310)
 	button.tooltip_text = "Inspect " + resident.resident_name
 	button.accessibility_name = button.tooltip_text
-	var appearance := [resident,resident.coat_color,resident.clothes,resident.extra,resident.uniform,resident.uniform_extra,resident.expression,resident.has_blush]
+	var appearance := [resident,resident.coat_color,resident.clothes,resident.extra,resident.uniform,resident.uniform_extra,resident.uniform_style,resident.expression,resident.has_blush]
 	if button.get_meta("appearance",[]) == appearance:
 		return
 	button.set_meta("resident",resident)
@@ -1054,7 +1074,7 @@ func show_resident_reference(button: Button, resident: Resident, caption := "") 
 	var model := Resident.new()
 	photo.add_child(model)
 	model.assemble("",resident.coat_color,"",Vector2i(resident.clothes,resident.extra),resident.is_child)
-	model.wear_uniform(resident.uniform,resident.uniform_extra)
+	model.wear_uniform(resident.uniform,resident.uniform_extra,resident.uniform_role,resident.uniform_style)
 	model.set_expression(resident.expression)
 	if resident.has_blush:
 		model.apply_blush()
@@ -1144,7 +1164,9 @@ func _random_creator_name() -> void:
 		creator_error.text = ""
 
 func _creation_choices(index: int) -> Array:
-	return [Resident.COATS.keys(),Resident.CLOTHES.slice(0,6),Resident.extra_choices().slice(0,Resident.SANTA_HAT).filter(func(label): return not label.is_empty()),["Adult","Child"]][index]
+	var extras := Resident.extra_choices()
+	extras.remove_at(Resident.SANTA_HAT)
+	return [Resident.COATS.keys(),Resident.default_clothes(),extras.filter(func(label): return not label.is_empty()),["Adult","Child"]][index]
 
 func _cycle_creation(index: int) -> void:
 	creation_options[index] = (creation_options[index]+1)%_creation_choices(index).size()
@@ -1161,8 +1183,15 @@ func _update_creator_preview() -> void:
 	creator_model = Resident.new()
 	creator_view.add_child(creator_model)
 	var coat: String = Resident.COATS.values()[creation_options[0]]
-	var outfit := Vector2i(creation_options[1],creation_options[2])
+	var extra := Resident.extra_choices().find(_creation_choices(2)[creation_options[2]])
+	var clothes := Resident.CLOTHES.find(_creation_choices(1)[creation_options[1]])
+	var outfit := Vector2i(clothes,extra)
 	creator_model.assemble("Preview",coat,"",outfit,creation_options[3] == 1)
+	var camera := creator_view.get_camera_3d()
+	var tall_hat: bool = extra >= Resident.FIRST_HAT and Resident.extra_choices()[extra] != Resident.STETHOSCOPE and not creator_model.is_child
+	var target := Vector3(0,.98 if tall_hat else .84,0)
+	camera.size = 2.13 if tall_hat else 1.96
+	camera.look_at_from_position(target+Vector3(.85,.32,3),target)
 	creator_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _submit_creation() -> void:
@@ -1219,6 +1248,7 @@ func _show_palette_page(page: int) -> void:
 
 func _choose_wardrobe_category(category: String) -> void:
 	wardrobe_category = category
+	wardrobe_resident.preview_casual(category != "Workwear")
 	var active: int = _equipped_wardrobe_items(wardrobe_resident)[category]
 	var cards: Array = wardrobe_cards[category]
 	var page := cards.find_custom(func(button): return button.get_meta("choice_index") == active)
@@ -1236,6 +1266,7 @@ func _add_wardrobe_card(category: String, index: int, label: String) -> void:
 		match category:
 			"Coat": coat_picked.emit(Resident.COATS.values()[index])
 			"Expression": expression_picked.emit(index)
+			"Workwear": workwear_picked.emit(index)
 			_: outfit_picked.emit(category == "Extras",index)
 	)
 	choice.set_meta("choice_index",index)
@@ -1250,7 +1281,21 @@ func _equipped_wardrobe_items(resident: Resident) -> Dictionary:
 		"Extras": resident.extra,
 		"Expression": resident.expression,
 		"Coat": Resident.COATS.values().find(Color(resident.coat_color).to_html(false)),
+		"Workwear": 0 if resident.uniform_style.is_empty() else resident.workwear_choices().find(resident.uniform_style),
 	}
+
+func _sync_workwear_cards(resident: Resident) -> void:
+	wardrobe_categories["Workwear"].visible = not resident.uniform_role.is_empty()
+	if wardrobe_workwear_role == resident.uniform_role:
+		return
+	wardrobe_workwear_role = resident.uniform_role
+	for button: Button in wardrobe_cards["Workwear"]:
+		wardrobe_items.remove_child(button)
+		button.queue_free()
+	wardrobe_cards["Workwear"].clear()
+	var choices := resident.workwear_choices()
+	for index in choices.size():
+		_add_wardrobe_card("Workwear",index,choices[index])
 
 func _show_wardrobe_page(page: int) -> void:
 	var last := (wardrobe_cards[wardrobe_category].size()-1)/PALETTE_SIZE
@@ -1290,9 +1335,13 @@ func show_resident(resident, mode: int) -> void:
 		if wardrobe.visible:
 			wardrobe_title.text = "Dress " + resident.resident_name
 			wardrobe_resident = resident
+			var role_changed: bool = wardrobe_workwear_role != resident.uniform_role
+			_sync_workwear_cards(resident)
 			if opening_wardrobe:
 				wardrobe_error.text = ""
 				_choose_wardrobe_category("Clothes")
+			elif role_changed and wardrobe_category == "Workwear":
+				_choose_wardrobe_category("Workwear" if not resident.uniform_role.is_empty() else "Clothes")
 			var equipped := _equipped_wardrobe_items(resident)
 			for category: String in wardrobe_cards:
 				var cards := wardrobe_cards[category]
@@ -1462,15 +1511,19 @@ func show_stick(active: bool, at: Vector2, offset: Vector2) -> void:
 
 func over_panel(at: Vector2) -> bool:
 	for panel in panels:
-		if panel.visible and panel.get_global_rect().has_point(at):
+		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(at):
 			return true
 	return _workplace_marker_at(at) != null
 
-func button_at(at: Vector2) -> Button:
+func button_at(at: Vector2, scope: Control = null) -> Button:
+	if scope == null and creator.visible:
+		scope = creator
 	var popup := bed_panel if bed_panel.visible else chat_panel
-	var in_popup := popup.visible and popup.get_global_rect().has_point(at)
+	var in_popup := scope == null and popup.visible and popup.get_global_rect().has_point(at)
 	for button in buttons:
 		if button.is_visible_in_tree() and not button.disabled and button.get_global_rect().has_point(at):
+			if scope != null and not scope.is_ancestor_of(button):
+				continue
 			if in_popup and not popup.is_ancestor_of(button):
 				continue
 			if button.get_parent() == roster_row and not residents_scroll.get_global_rect().has_point(at):
@@ -1481,9 +1534,9 @@ func button_at(at: Vector2) -> Button:
 				continue
 			return button
 	for panel in panels:
-		if panel.visible and panel.get_global_rect().has_point(at):
+		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(at):
 			return null
-	return _workplace_marker_at(at)
+	return _workplace_marker_at(at) if scope == null else null
 
 func _workplace_marker_at(at: Vector2) -> Button:
 	for marker: Button in workplace_markers.get_children():

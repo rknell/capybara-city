@@ -1259,6 +1259,8 @@ func structure_template(anchor: Vector2i, type: String, designate_room := true) 
 					layout[poster_walls[i]] = [MAKEUP_POSTERS[i],int(i in [2,3,4])]
 			else:
 				layout[Vector4i(0,3,0,1)] = [fixtures[1],0,"wide"] if type == "Doctor" else [fixtures[1],0]
+				if type == "Doctor":
+					layout[Vector4i(0,1,2,1)] = [Facilities.STICKER_DISPENSER,1]
 				if type == Facilities.RESTAURANT:
 					layout[Vector4i(0,2,0,1)] = ["Chair",1]
 					layout[Vector4i(0,3,1,1)] = ["Chair",2]

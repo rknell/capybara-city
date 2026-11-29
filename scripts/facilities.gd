@@ -1,6 +1,7 @@
 extends RefCounted
 
 const HOME := "Home"
+const OFFICE := "Office"
 const GROCERY := "Grocery store"
 const SCHOOL := "School"
 const POLICE := "Police station"
@@ -8,6 +9,7 @@ const MAKEUP := "Makeup shop"
 const MAKEUP_CHAIR := "Salon chair"
 const MAKEUP_COUNTER := "Makeup counter"
 const EXAM_TABLE := "Exam table"
+const STICKER_DISPENSER := "Sticker dispenser"
 const OUTDOORS := "Outdoor space"
 const RESTAURANT := "Restaurant"
 const CINEMA := "Cinema"
@@ -95,7 +97,7 @@ const TYPES := {
 	"Gym": {"finish":["Lilac floor","Mint wall"], "fixtures":["Weights rack","Exercise mat"], "uniform":10, "role":"Trainer",
 		"activity":"Work out", "needs":["Fitness"]},
 	"Doctor": {"finish":["Tile floor","Ivory wall"], "fixtures":["Waiting chair",EXAM_TABLE], "uniform":3, "extra":2, "role":"Doctor",
-		"activity":"Get a check-up", "needs":["Health"]},
+		"activity":"Get a check-up", "needs":["Health"], "furniture":[STICKER_DISPENSER]},
 	MAKEUP: {"finish":["Rose floor","Cream wall"], "fixtures":["Mirror",MAKEUP_CHAIR], "uniform":7, "role":"Makeup artist",
 		"furniture":[MAKEUP_COUNTER], "activity":"Get makeup and skin care", "needs":["Beauty","Skin care"]},
 	CINEMA: {"finish":["Slate floor","Ivory wall"], "fixtures":["Ticket counter","Movie screen","Cinema seat"], "uniform":7,
@@ -121,7 +123,7 @@ const TYPES := {
 }
 const APPLIANCES := ["Coffee counter","Range","Evidence locker","Weights rack",DRINKS,"Ticket counter",SERVICE_COUNTER,MAKEUP_COUNTER] + TRACK + LEISURE_APPLIANCES
 const FURNITURE := ["Clothes rack","Fitting mirror","Café table","Dining table","Teacher desk","Student desk",
-	"Dispatch desk","Exercise mat","Waiting chair",EXAM_TABLE,"Movie screen","Cinema seat",BUS_CART,CROP_BED] + LEISURE_FURNITURE
+	"Dispatch desk","Exercise mat","Waiting chair",EXAM_TABLE,"Movie screen","Cinema seat",BUS_CART,CROP_BED,STICKER_DISPENSER] + LEISURE_FURNITURE
 const FIXTURES := APPLIANCES + FURNITURE + PLAY_EQUIPMENT
 const PUPIL_UNIFORM := 11
 const MEAL_VENUES := ["Café",RESTAURANT,SUSHI,PICNIC,BAKERY]

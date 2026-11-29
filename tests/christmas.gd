@@ -36,7 +36,8 @@ func run() -> void:
 	var editor := town.editor
 	var anchor := Vector2i(-4,0)
 	check(town.build_options("Christmas").is_empty() and not town.christmas_parcel.visible,"no pack in a new town")
-	check(town.hud.wardrobe_cards["Clothes"].size() == 6,"the base wardrobe doesn't expose the jumper")
+	check(not town.hud.wardrobe_cards["Clothes"].any(func(card): return card.get_meta("choice_index") == town.Resident.CHRISTMAS_JUMPER),
+		"the base wardrobe doesn't expose the jumper")
 	town._build_action("Build")
 	town._build_action("Type:"+Facilities.MALL)
 	town._build_action("Template")

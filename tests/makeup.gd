@@ -24,11 +24,56 @@ func open_town() -> void:
 func tap(button: Button) -> void:
 	await process_frame
 	await process_frame
+	tap_at(button.get_global_rect().get_center())
+
+func tap_at(at: Vector2) -> void:
 	for pressed in [true,false]:
 		var event := InputEventScreenTouch.new()
-		event.position = button.get_global_rect().get_center()
+		event.position = at
 		event.pressed = pressed
 		root.push_input(event,true)
+
+func call_to_chair(id: String) -> void:
+	check(town._open_facility(id),"open the makeup shop")
+	await tap(town.hud.facility_makeup)
+	check(town.salon.visible and town.salon.chooser.visible,"open the capybara picker")
+	await tap(town.salon.call_button)
+	for frame in 1500:
+		await physics_frame
+		if town.salon.workspace.visible:
+			break
+	check(town.salon.visible and town.salon.workspace.visible and town.salon_guest == town.selected
+		and town.salon_guest.sitting,"the chosen resident arrives and sits for makeup")
+	await process_frame
+
+func paint_gesture(first: Vector2, last: Vector2, touch: bool) -> void:
+	var rect := town.salon.canvas.get_global_rect()
+	var start := rect.position + first*rect.size
+	var finish := rect.position + last*rect.size
+	if touch:
+		var down := InputEventScreenTouch.new()
+		down.position = start
+		down.pressed = true
+		root.push_input(down,true)
+		var drag := InputEventScreenDrag.new()
+		drag.position = finish
+		root.push_input(drag,true)
+		var up := InputEventScreenTouch.new()
+		up.position = finish
+		root.push_input(up,true)
+	else:
+		var down := InputEventMouseButton.new()
+		down.button_index = MOUSE_BUTTON_LEFT
+		down.position = start
+		down.pressed = true
+		root.push_input(down,true)
+		var drag := InputEventMouseMotion.new()
+		drag.position = finish
+		root.push_input(drag,true)
+		var up := InputEventMouseButton.new()
+		up.button_index = MOUSE_BUTTON_LEFT
+		up.position = finish
+		root.push_input(up,true)
 
 func run() -> void:
 	open_town()
@@ -208,6 +253,44 @@ func run() -> void:
 	town.set_view(Town.View.DRESS)
 	town.selected.set_expression(2)
 	check(town.selected.head_space.get_node("Blush").visible,"the same blush remains visible in Dress after an expression change")
+	town.set_view(Town.View.TOWN)
+	check(not town.hud.home_buttons["Do makeup"].visible,"a customer outside the salon has no direct makeup action")
+	await call_to_chair(id)
+	var first := Vector2(.40,.30)
+	var last := Vector2(.60,.30)
+	var middle := Vector2i(192,115)
+	await tap(town.salon.tool_buttons[2])
+	paint_gesture(first,last,true)
+	check(town.salon.paint.get_pixelv(middle).a > .95,"touch drag paints a continuous line")
+	await tap(town.salon.tool_buttons[3])
+	paint_gesture(Vector2(.50,.30),Vector2(.50,.30),false)
+	check(town.salon.paint.get_pixelv(middle).a == 0.0 and town.salon.paint.get_pixel(163,115).a > .95,
+		"mouse eraser removes just the touched part of the stroke")
+	await tap(town.salon.save_button)
+	check(not town.salon.visible and town.residents[1].makeup_image == null
+		and not town.selected.head_space.get_node("Blush").visible,"save applies makeup to just the called capybara")
+	town.free()
+	open_town()
+	town.select_index(3)
+	check(town.selected.makeup_image != null and town.selected.makeup_image.get_pixelv(middle).a == 0.0
+		and town.selected.makeup_image.get_pixel(163,115).a > .95,"paint and selective erasure persist after reload")
+	await call_to_chair(id)
+	await tap(town.salon.clear_button)
+	check(town.salon.paint.is_invisible() and not town.selected.makeup_image.is_invisible(),
+		"Delete All previews a bare face before saving")
+	var cancel := InputEventKey.new()
+	cancel.physical_keycode = KEY_ESCAPE
+	cancel.pressed = true
+	root.push_input(cancel,true)
+	check(not town.salon.visible and not town.selected.makeup_image.is_invisible(),"cancel preserves saved paint")
+	await call_to_chair(id)
+	await tap(town.salon.clear_button)
+	await tap(town.salon.save_button)
+	town.free()
+	open_town()
+	check(town.residents[3].makeup_image != null and town.residents[3].makeup_image.is_invisible()
+		and not town.residents[3].head_space.get_node("Blush").visible,"Delete All persists after reload")
+	check(town.residents[1].head_space.get_node("Blush").visible,"Delete All leaves other residents’ makeup in place")
 	for suffix in [".home",".plots",".wardrobe"]:
 		DirAccess.remove_absolute(save_prefix+suffix)
 	print("Makeup shop failures: ",failures)

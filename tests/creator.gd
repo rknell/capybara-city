@@ -71,6 +71,17 @@ func run() -> void:
 		tap(button.get_global_rect().get_center())
 	var preview := town.hud.creator_model
 	check(preview.coat_color == "a5afb4" and preview.clothes == 1 and preview.extra == 1 and preview.is_child,"each appearance choice updates the preview before Create")
+	var clothes_button := town.hud.creation_buttons[1]
+	var outfits := Town.Resident.default_clothes()
+	for label: String in outfits.slice(2):
+		await process_frame
+		tap(clothes_button.get_global_rect().get_center())
+		check(clothes_button.text.begins_with(label) and town.hud.creator_model.outfit_name.begins_with(label),
+			"creator previews the selected outfit · "+label)
+	for step in 2:
+		await process_frame
+		tap(clothes_button.get_global_rect().get_center())
+	await process_frame
 	town.wardrobe_save_path = path.path_join("missing-folder/wardrobe.cfg")
 	tap(town.hud.confirm_creation.get_global_rect().get_center())
 	var home_save := ConfigFile.new()
@@ -104,7 +115,8 @@ func run() -> void:
 			and coat_cards[6].button_pressed and maple.clothing_mesh == clothes_mesh and maple.extra == 1
 			and town.hud.resident_coat_icons[3].self_modulate == Color("5c555d") and town.hud.wardrobe_error.text.is_empty(),
 			"changing an existing resident's coat updates the model and roster and keeps their clothes and extra")
-		town._wear_selected(false,2)
+		var final_outfit := Town.Resident.CLOTHES.find(outfits.back())
+		town._wear_selected(false,final_outfit)
 		var id := maple.resident_id
 		town.free()
 
@@ -116,7 +128,7 @@ func run() -> void:
 		check(reloaded.residents.size() == 4,"custom resident reloads")
 		if reloaded.residents.size() == 4:
 			var restored := reloaded.residents[3]
-			check(restored.resident_id == id and restored.resident_name == "Maple" and restored.clothes == 2 and restored.extra == 1 and restored.coat_color == "5c555d","stable ID and edited appearance reload")
+			check(restored.resident_id == id and restored.resident_name == "Maple" and restored.clothes == final_outfit and restored.extra == 1 and restored.coat_color == "5c555d","stable ID and edited appearance reload")
 			check(reloaded.home.bed_owner(bed_id) == restored,"bed assignment reloads for custom resident")
 		for x in [-23,-17,-11,-5,7,13,19]:
 			reloaded.editor.home_template(Vector2i(x,1))

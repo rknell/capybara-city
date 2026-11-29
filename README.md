@@ -47,6 +47,8 @@ The second command selects the Compatibility renderer for a desktop without work
 
 Place a **Bench** from **Build → Outdoors**, then select a capybara and choose **Play as**. Walk up to the front of the bench and use **Sit on bench**. Stand up to continue walking, or return overhead with **Town**. Select any resident and choose **Dress** to mix clothes, extras, and expressions. Choose **Coat** in the wardrobe to change their fur colour. **Turn around** previews the back of the outfit. Pip wears a doctor’s coat, Clover wears a police uniform, and Bean wears a pumpkin costume. Looks save in the town’s `wardrobe.cfg` and world layouts save in its `plots.cfg`.
 
+Assigned workers and enrolled pupils can choose from three looks under **Dress → Workwear**. The town remembers each resident’s choice for that job or school role. Removing the assignment puts them back in their regular clothes.
+
 ## Build on Willow Lane
 
 In **Build** and **Follow**, foreground walls lower to reveal the room. Rotate the camera to change which side is open. You can still pick the low wall strip to edit it. Wall collision stays at full height.
@@ -133,7 +135,7 @@ New restaurant templates include a **Service counter** and a **Potted fern** by 
 | School | Teacher desk, student desk | Children attend class to restore fun and friendship. Enroll a child to give them a school uniform and assign their school. |
 | Police station | Dispatch desk, evidence locker | Use **Report a case** or wait for the daily report after 08:30. The officer investigates a random lost item. When they return a parcel to its owner, the two gain a shared friendship heart. |
 | Gym | Weights rack, exercise mat | Work out to restore fitness. |
-| Doctor | Waiting chair, exam table | Wait for a check-up to restore health. Assign the doctor a reachable bed at home. |
+| Doctor | Waiting chair, exam table | Wait for a check-up to restore health. Assign the doctor a reachable bed at home. A sticker dispenser awards a wearable sticker after a completed check-up. |
 
 Residents choose services autonomously when relevant needs are low. You can send a chosen resident from the facility panel, or use a nearby service in **Play as**. In **Play as**, use **E** at a trolley return to take or return a trolley. Use the shelf or register to open the shopping panel. After you select a product, the shopper picks it up, checks out, and returns the trolley. Each register tracks its stock, and purchases are saved per resident. **Restock shelves and fridge** replenishes products.
 
@@ -162,6 +164,8 @@ Choose **Build → Sushi train**. **Use template** gives you a working belt layo
 Choose **Build → Makeup shop**. Place the template or build a floored room with a door and a path to the sidewalk. Put a **Mirror** next to the **Salon chair** and leave room on two sides of the chair for the customer and artist.
 
 Open **Manage** and use **Assign staff** to choose an adult makeup artist. Interested capybaras visit on their own and call the artist over when it’s their turn at the chair. They return when either **Beauty** or **Skin care** gets low, and each visit restores both needs. Use **Get makeup and skin care as** in the facility panel to send a chosen capybara. Customers wear their blush around town, in **Dress**, and after reopening the game. The town request counts down as first-time customers are served. If access breaks, repairing it resumes service automatically.
+
+Choose **Paint Makeup** in the staffed shop, select a capybara, and press **Call Capybara**. Once they sit down, drag on their face with the powder, lipstick, or liner tool. Use **Eraser** on a specific area or **Delete All** to clear the face. **Save Makeup** keeps the result on that capybara, and **Cancel** discards the edits from this session.
 
 ## Project layout
 

@@ -130,6 +130,7 @@ func snapshot() -> Dictionary:
 		"laundry_day":last_laundry_day,
 		"laundry_step":laundry_step,
 		"boba_remaining":boba_remaining,
+		"clinic_sticker":resident.clinic_sticker,
 		"blush":resident.has_blush,
 		"queue": saved_queue,
 		"position": resident.sit_anchor if resident.sitting else resident.position,
@@ -146,6 +147,9 @@ func snapshot() -> Dictionary:
 func restore(state: Dictionary, residents_by_id: Dictionary) -> void:
 	if state.get("blush",false) == true:
 		resident.apply_blush()
+	var sticker = state.get("clinic_sticker",0)
+	if sticker is int:
+		resident.set_clinic_sticker(sticker)
 	var day = state.get("class_day",-1)
 	if day is int:
 		last_class_day = day
@@ -2099,6 +2103,12 @@ func finish(completed: bool, award_visit := true) -> void:
 				home.set_food(fridge,home.food_stock(fridge)-2)
 		var needs_restored := visit_needs(type) if completed else []
 		var outcome := ""
+		if completed and award_visit and exam != null:
+			var clinic = home.graph.structure_rooms.get(visit_id)
+			if clinic != null and clinic.fixtures.has(Facilities.STICKER_DISPENSER):
+				var sticker: int = resident.clinic_sticker % resident.Clinic.STICKERS.size()
+				resident.set_clinic_sticker(sticker+1)
+				outcome = "Got a sticker · " + resident.Clinic.STICKERS[sticker]
 		if completed and award_visit and type in Facilities.LEISURE_VENUES + [Facilities.PASTRIES]:
 			outcome = home.leisure.finish_visit(type,visit_id,slot,resident,outing_partner)
 		if outing_partner != null:

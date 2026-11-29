@@ -5,22 +5,29 @@ const PrintHead = preload("res://scripts/stl_head.gd")
 const FaceArt = preload("res://scripts/face_art.gd")
 const Wardrobe = preload("res://scripts/wardrobe_art.gd")
 const CoatShader = preload("res://scripts/resident_coat.gdshader")
+const MAKEUP_SIZE := 384
+const MAKEUP_WIDTH := 1.02
+const MAKEUP_TOP_LEFT := Vector2(-.51,1.69)
 const COATS := {
 	"Honey": "ecc38e",
 	"Warm brown": "c49267",
-	"Cream": "f4e5cb",
+	"Cream": "fff4d8",
 	"Chestnut": "ac6048",
 	"Cocoa": "7d5346",
 	"Ash grey": "a5afb4",
 	"Charcoal": "5c555d",
 }
 const WALK_SPEED := 3.3
-const CLOTHES := ["None", "Bakery apron", "Blue overalls", "Doctor’s coat", "Police uniform", "Pumpkin costume", "Grocer’s apron", "Shop vest", "Chef’s jacket", "Teacher’s cardigan", "Trainer’s top", "School uniform", "Barista apron", "Christmas jumper"]
+const LEGACY_CLOTHES := ["None", "Bakery apron", "Blue overalls", "Doctor’s coat", "Police uniform", "Pumpkin costume", "Grocer’s apron", "Shop vest", "Chef’s jacket", "Teacher’s cardigan", "Trainer’s top", "School uniform", "Barista apron", "Christmas jumper"]
 const EXPRESSIONS := ["Calm", "Happy", "Surprised", "Angry", "Annoyed", "Sleepy", "Sad"]
 const CHRISTMAS_JUMPER := 13
 const SANTA_HAT := 7
 const EXTRAS := ["None", "Garden scarf", "Doctor’s mirror", "Police cap", "Pumpkin stem", "Folded towel"]
+const FIRST_HAT := Wardrobe.FIRST_HAT
+const STETHOSCOPE := "Duck stethoscope"
+const Clinic = preload("res://scripts/clinic_art.gd")
 
+static var CLOTHES := LEGACY_CLOTHES + Wardrobe.CASUAL.keys()
 static var head_skin: TriangleMesh
 static var doll_torso_skin: TriangleMesh
 static var doll_sections: Dictionary[float, Vector2] = {}
@@ -37,6 +44,9 @@ var extra := 0
 var wearing_casual := false
 var uniform := -1
 var uniform_extra := -1
+var uniform_role := ""
+var uniform_style := ""
+var workwear_preferences := {}
 var clothing_mesh: Node3D
 var accessory_mesh: Node3D
 var visual: Node3D
@@ -51,6 +61,10 @@ var expression := 0
 var faces: Array[Node3D] = []
 var eyes: Array[MeshInstance3D] = []
 var has_blush := false
+var clinic_sticker := 0
+var makeup_image: Image
+var makeup_texture: ImageTexture
+var makeup_material: ShaderMaterial
 var sitting := false
 var sit_anchor := Vector3.ZERO
 
@@ -114,8 +128,15 @@ func assemble(label: String, coat: String, _muzzle: String, outfit: Vector2i, ch
 	_update_outfit()
 
 func set_coat_color(coat: String) -> void:
+	var color := Color(coat)
+	# Older saves store the original Cream swatch as a hex color.
+	if color == Color("f4e5cb"):
+		coat = COATS["Cream"]
+		color = Color(coat)
 	coat_color = coat
-	coat_material.set_shader_parameter("coat_color", Color(coat))
+	coat_material.set_shader_parameter("coat_color", color)
+	if makeup_material != null:
+		makeup_material.set_shader_parameter("coat_color",color)
 
 func _joint(label: String, at: Vector3, parts: Array) -> Node3D:
 	var pivot := Node3D.new()
@@ -166,7 +187,7 @@ static func _doll_section(height: float) -> Vector2:
 	return doll_sections[h]
 
 static func extra_choices() -> Array:
-	return EXTRAS + (["Orange"] if PrintHead.scene() != null else [""]) + ["Santa hat"]
+	return EXTRAS + (["Orange"] if PrintHead.scene() != null else [""]) + ["Santa hat"] + Wardrobe.HATS + [STETHOSCOPE]
 
 func set_expression(index: int) -> void:
 	if index < 0 or index >= faces.size():
@@ -185,12 +206,32 @@ func apply_blush() -> void:
 	var cheeks := Node3D.new()
 	cheeks.name = "Blush"
 	head_space.add_child(cheeks)
+	cheeks.visible = makeup_texture == null
 	for side: float in [-1.0,1.0]:
-		var center := Vector2(side*.317,1.219)
-		if uses_stl:
-			var landmark: MeshInstance3D = head_space.get_node("EyesR" if side < 0.0 else "EyesL")
-			center = Vector2(side*.341,landmark.get_aabb().get_center().y-.088)
-		FaceArt.blush(self,cheeks,center)
+		FaceArt.blush(self,cheeks,blush_center(side))
+
+func blush_center(side: float) -> Vector2:
+	if uses_stl:
+		var landmark: MeshInstance3D = head_space.get_node("EyesR" if side < 0.0 else "EyesL")
+		return Vector2(side*.341,landmark.get_aabb().get_center().y-.088)
+	return Vector2(side*.317,1.219)
+
+func set_makeup(image: Image) -> void:
+	makeup_image = image
+	if makeup_texture != null:
+		makeup_texture.update(image)
+		return
+	makeup_texture = ImageTexture.create_from_image(image)
+	makeup_material = coat_material.duplicate()
+	makeup_material.set_shader_parameter("has_makeup",true)
+	makeup_material.set_shader_parameter("makeup",makeup_texture)
+	makeup_material.set_shader_parameter("makeup_top_left",MAKEUP_TOP_LEFT)
+	makeup_material.set_shader_parameter("makeup_width",MAKEUP_WIDTH)
+	for part: String in (["Skull","Muzzle"] if uses_stl else ["Head"]):
+		head_space.get_node(part).material_override = makeup_material
+	var blush := head_space.get_node_or_null("Blush")
+	if blush != null:
+		blush.hide()
 
 func _update_eyes() -> void:
 	var blink := clampf(absf(fmod(blink_clock, 3.9) - 3.65) / 0.13, 0.12, 1.0)
@@ -209,11 +250,21 @@ func wear(accessory: bool, index: int) -> void:
 		clothes = index
 	_update_outfit()
 
-func wear_uniform(index: int, hat := -1) -> void:
-	if uniform == index and uniform_extra == hat:
+static func default_clothes() -> Array:
+	return CLOTHES.slice(0,6) + CLOTHES.slice(LEGACY_CLOTHES.size())
+
+func workwear_choices() -> Array:
+	if uniform_role.is_empty():
+		return []
+	return [CLOTHES[uniform]] + Wardrobe.WORKWEAR[uniform_role].keys()
+
+func wear_uniform(index: int, hat := -1, role := "", style := "") -> void:
+	if uniform == index and uniform_extra == hat and uniform_role == role and uniform_style == style:
 		return
 	uniform = index
 	uniform_extra = hat
+	uniform_role = role
+	uniform_style = style
 	_update_outfit()
 
 func preview_casual(enabled: bool) -> void:
@@ -224,6 +275,7 @@ func preview_casual(enabled: bool) -> void:
 func _update_outfit() -> void:
 	var wearing_uniform := uniform >= 0 and not wearing_casual
 	var shirt := uniform if wearing_uniform else clothes
+	var style := uniform_style if wearing_uniform else ""
 	var accessory := maxi(0,uniform_extra) if wearing_uniform else extra
 	for old in [clothing_mesh,accessory_mesh]:
 		if old != null:
@@ -231,20 +283,37 @@ func _update_outfit() -> void:
 			old.queue_free()
 	clothing_mesh = Node3D.new()
 	body.add_child(clothing_mesh)
-	Wardrobe.build_clothes(self,clothing_mesh,shirt)
+	if style.is_empty():
+		Wardrobe.build_clothes(self,clothing_mesh,shirt,CLOTHES[shirt])
+	else:
+		Wardrobe.build_workwear(self,clothing_mesh,uniform_role,style)
 	accessory_mesh = Node3D.new()
-	var mount := head_space if accessory >= 2 else body
+	var accessory_name: String = extra_choices()[accessory]
+	var stethoscope := accessory_name == STETHOSCOPE
+	var mount := head_space if accessory >= 2 and not stethoscope else body
 	mount.add_child(accessory_mesh)
 	if uses_stl:
 		head_space.get_node("Fruit").visible = accessory == EXTRAS.size()
-	if accessory != EXTRAS.size():
+	if stethoscope:
+		Wardrobe.build_stethoscope(self,accessory_mesh)
+	elif accessory != EXTRAS.size():
 		Wardrobe.build_extra(self,accessory_mesh,accessory)
+	if shirt == 3 and not stethoscope:
+		Wardrobe.build_stethoscope(self,clothing_mesh)
+	if clinic_sticker > 0:
+		var at := Wardrobe._fabric_point(self,-.43,.57,.09)
+		Clinic.sticker(clothing_mesh,at,.15,clinic_sticker)
 	var worn: Array[String] = []
 	if shirt != 0:
-		worn.append(CLOTHES[shirt])
-	if accessory != 0 and extra_choices()[accessory] != "":
-		worn.append(extra_choices()[accessory])
+		worn.append(CLOTHES[shirt] if style.is_empty() else style)
+	if accessory != 0 and not accessory_name.is_empty():
+		worn.append(accessory_name)
 	outfit_name = "  ·  ".join(worn) if not worn.is_empty() else "No clothes or extras"
+
+func set_clinic_sticker(index: int) -> void:
+	if clinic_sticker != index and index >= 0 and index <= Clinic.STICKERS.size():
+		clinic_sticker = index
+		_update_outfit()
 
 func walk(direction: Vector3, delta: float) -> void:
 	if sitting and direction.length_squared() > 0.01:
