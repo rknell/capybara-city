@@ -51,14 +51,14 @@ func check_free_time_chats() -> void:
 	for frame in 1800:
 		await process_frame
 		var bubble: PanelContainer = town.speech_bubbles.get(pip.resident)
-		if bubble != null and bubble.visible and bubble.size.y <= 90.0:
+		if bubble != null and bubble.visible and bubble.size.y <= 120.0:
 			var label: Label = bubble.get_child(0)
 			if label.text not in heard:
 				heard.append(label.text)
 		if not changes.is_empty():
 			break
-	check(heard == ["I’m glad you’re here.","Aww, thanks! I’m glad you’re here too."],
-		"free-time capybaras show a speech bubble for the opener and reply")
+	check(heard in town.home.CHAT_LINES["Nice"] or heard in town.home.CHAT_LINES["Funny"],
+		"free-time capybaras show a speech bubble for the opener and reply (heard %s)" % [heard])
 	check(changes == [1] and town.home.friendship_hearts(pip.resident,clover.resident) == 1,
 		"healthy idle capybaras gain a shared heart without a player command")
 	check(has_social_caption("Friendship ++"),"a friendly conversation displays its floating sign")
@@ -107,8 +107,9 @@ func check_nearby_chat() -> void:
 	check(pip.resident.visual.global_position.distance_to(clover.resident.visual.global_position) > 1.3,
 		"the conversation pose leaves room between both capybara models")
 	check(clover.resident.position == before,"the busy capybara stays in place during the conversation")
+	var exchange := pip.chat_exchange()
 	await wait_for_reply()
-	check(pip.chat_response.contains("I’m glad you’re here too") and clover.queue == ["Play"],"the reply arrives and the interrupted activity resumes")
+	check(pip.chat_response.contains(exchange[1]) and clover.queue == ["Play"],"the reply arrives and the interrupted activity resumes")
 	check(is_zero_approx(clover.resident.visual.position.x),"the capybara returns to its activity pose")
 	for frame in 60:
 		await physics_frame
@@ -167,7 +168,31 @@ func check_friend_list() -> void:
 	await process_frame
 	await process_frame
 	check(not scroll.visible and town.hud.card.size.y < full_card_height,"profiles with no friends use a shorter card")
+
+	var window_size := root.size
+	var scale_size := root.content_scale_size
+	root.content_scale_size = Vector2i.ZERO
+	root.size = Vector2i(1280,800)
+	town.set_physics_process(false)
+	town.hud.queue_status.text = "To-do list · Sleep" + " → Refill fridge".repeat(120)
+	for frame in 5:
+		await process_frame
+	var profile := town.hud.profile_scroll
+	check(profile.get_v_scroll_bar().visible and root.get_visible_rect().encloses(town.hud.card.get_global_rect()),
+		"a crowded profile scrolls within the game window")
+	var close_at := town.hud.close_stats.get_global_rect()
+	profile.scroll_vertical = int(profile.get_v_scroll_bar().max_value)
+	await process_frame
+	check(profile.scroll_vertical > 0 and town.hud.close_stats.get_global_rect() == close_at,
+		"scrolling a crowded profile leaves its close button in place")
+	town.hud.show_residents(true)
+	for frame in 5:
+		await process_frame
+	check(root.get_visible_rect().encloses(town.hud.residents_window.get_global_rect()),
+		"a crowded profile also fits inside the Residents window")
 	town.free()
+	root.size = window_size
+	root.content_scale_size = scale_size
 
 func run() -> void:
 	open_town()
@@ -192,14 +217,15 @@ func run() -> void:
 	await tap(town.hud.chat_button)
 	check(town.hud.chat_panel.visible and town.chat_target == clover.resident,"touch opens Say something and selects Clover")
 	var expected_hearts := [1,2,1,2]
-	var replies := ["I’m glad you’re here too","I have to laugh","Ouch","Um… thanks"]
 	var index := 0
 	for tone: String in ["Nice","Funny","Mean","Flirty"]:
 		await tap(town.hud.chat_choices[tone])
 		check(pip.chat_partner == clover.resident and clover.chat_partner == pip.resident,"both residents start the "+tone+" chat")
+		var exchange := pip.chat_exchange()
+		check(exchange in town.home.CHAT_LINES[tone] and town.hud.chat_line.text.contains(exchange[0]),tone+" shows its chosen opener")
 		await wait_for_reply()
 		check(town.home.chat_adjacent(pip.resident,clover.resident),tone+" finishes with the capybaras on separate adjacent tiles")
-		check(pip.chat_response.contains(replies[index]),tone+" gets its own reply")
+		check(pip.chat_response.contains(exchange[1]),tone+" gets the matching reply")
 		check(town.home.friendship_hearts(pip.resident,clover.resident) == expected_hearts[index],tone+" changes the shared hearts once")
 		index += 1
 	check(town.hud.friendship_portraits.get_child(0).text.contains("Clover ♥♥♡♡♡"),"Pip’s card shows the friendship")
@@ -236,6 +262,8 @@ func run() -> void:
 		check(false,"bench placed")
 		quit(1)
 		return
+	check(not town.home.find_bench_meet(pip),"two hearts are below the shared outing threshold")
+	town.home.change_friendship(pip.resident,clover.resident,1)
 	var elapsed := 0.0
 	for frame in 90*60:
 		await physics_frame
@@ -262,15 +290,17 @@ func run() -> void:
 	town.interact()
 	check(town.hud.chat_panel.visible and town.chat_target == pip.resident,"third-person interaction opens the same conversation")
 	await tap(town.hud.chat_choices["Funny"])
+	var saved_exchange := clover.chat_exchange()
 	check(clover.chat_tone == "Funny" and town.home.save_state(),"an in-progress third-person conversation checkpoints its chosen tone")
 	town.free()
 	open_town()
-	check(clover.chat_tone == "Funny" and clover.chat_partner == pip.resident,"the pending conversation restores its tone and partner")
+	check(clover.chat_tone == "Funny" and clover.chat_partner == pip.resident and clover.chat_exchange() == saved_exchange,
+		"the pending conversation restores its tone, partner and dialogue")
 	for frame in 1200:
 		if not clover.chat_response.is_empty():
 			break
 		await physics_frame
-	check(clover.chat_response.contains("I have to laugh") and town.home.friendship_hearts(pip.resident,clover.resident) == 3,"the restored conversation applies its effect exactly once")
+	check(clover.chat_response.contains(saved_exchange[1]) and town.home.friendship_hearts(pip.resident,clover.resident) == 4,"the restored conversation delivers the matching reply and applies its effect exactly once")
 
 	for frame in 5400:
 		await physics_frame

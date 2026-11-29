@@ -11,6 +11,16 @@ static func build_pose_groups(host, parent: Node3D) -> void:
 		pose.name = caption
 		parent.add_child(pose)
 		host.faces.append(pose)
+	var anger_mark := Node3D.new()
+	anger_mark.name = "AngerMark"
+	parent.get_node("Angry").add_child(anger_mark)
+	const RED := "ec252e"
+	_stroke(host, anger_mark, 1.0, Vector2(0.068, 1.446), Vector2(0.118, 1.450),
+		Vector2(0.120, 1.452), Vector2(0.118, 1.493), 0.011, RED)
+	_stroke(host, anger_mark, 1.0, Vector2(0.157, 1.499), Vector2(0.149, 1.451),
+		Vector2(0.156, 1.449), Vector2(0.200, 1.445), 0.011, RED)
+	_stroke(host, anger_mark, 1.0, Vector2(0.068, 1.413), Vector2(0.118, 1.417),
+		Vector2(0.121, 1.407), Vector2(0.124, 1.368), 0.011, RED)
 
 static func build(host, parent: Node3D) -> void:
 	build_pose_groups(host, parent)

@@ -39,7 +39,7 @@ func run() -> void:
 		chair:["Chair",0],
 		blocked_edge:["Wall",0],
 		bed:["Bed",1,"test-bed"],
-		fridge:["Fridge",0,"test-fridge"],
+		fridge:["Futuristic fridge",0,"test-fridge"],
 		Vector4i(0,3,10,1):["Trolley return",0],
 		Vector4i(0,6,10,1):["Mirror",0],
 		Vector4i(0,9,10,1):["Exercise mat",0],

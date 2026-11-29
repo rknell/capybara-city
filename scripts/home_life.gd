@@ -2,16 +2,22 @@ extends Node
 
 signal friendship_changed(at: Vector3, change: int)
 
+const Leisure = preload("res://scripts/leisure_activities.gd")
 const Routes = preload("res://scripts/home_routes.gd")
 const Routine = preload("res://scripts/home_routine.gd")
 const Editor = preload("res://scripts/plot_editor.gd")
+const Art = preload("res://scripts/toy_art.gd")
 const Facilities = Editor.Facilities
+const TRAIL_PASSES := 5
 const HOUR := 60.0
 const DAY := 24.0 * HOUR
 const MAX_STAFF := 6
-const PRODUCTS := ["Apples","Carrots","Bread","Rice","Oats","Milk","Yogurt","Cheese"]
+const STAPLES := ["Apples","Carrots","Bread","Rice","Oats","Milk","Yogurt","Cheese"]
+const PRODUCTS := STAPLES + Facilities.FARM_PRODUCE
 const CHILLED := ["Milk","Yogurt","Cheese"]
 const GROCERY_STOCK := 6
+const CROP_GROW_SECONDS := 35.0
+const HARVEST_SIZE := 3
 const STOCK_FIXTURES := ["Grocery shelf","Fridge"]
 const PARCEL_CASE := "Missing parcel"
 const CASE_RESULTS := {
@@ -21,10 +27,19 @@ const CASE_RESULTS := {
 	"Runaway sunhat": "Runaway sunhat caught",
 }
 var grocery_stock := {}
+var crop_ready_at := {}
+var crop_beds := {}
+var bunny: Node3D
+var bunny_farm := ""
+var bunny_slot := {}
+var next_bunny_at := 8.0*HOUR+randf_range(22.0,42.0)
+var bunny_leaves_at := 0.0
 var purchases := {}
 var stands := {}
 var stand_workers := {}
+var leisure := Leisure.new(self)
 var facility_jobs := {}
+var restaurant_waiters := {}
 var crime := {}
 var crime_day := -1
 var crime_status := "No active cases"
@@ -36,18 +51,132 @@ const STARTING_STOCK := 4
 const LOW_STOCK := 1
 const SAVE_INTERVAL := 5.0
 const MAX_HEARTS := 5
+const FRIENDSHIP_THRESHOLD := 2.5
 const BENCH_OFFSETS := [.03,.77]
+const HOME_MEAL_PREFIX := Facilities.HOME_MEAL+":"
 const CHAT_LINES := {
-	"Nice": ["I’m glad you’re here.","Aww, thanks! I’m glad you’re here too.",1],
-	"Funny": ["What do you call a capybara in a cape? A CAPE-ybara!","Pffft. That’s so bad I have to laugh.",1],
-	"Mean": ["Your jokes are kind of boring.","Ouch. That wasn’t very nice.",-1],
-	"Flirty": ["Um… your smile is really cute.","Oh! Um… thanks. Yours is nice too.",1],
+	"Nice": [
+		["I’m glad you’re here.","Aww, thanks! I’m glad you’re here too."],
+		["I saved you the sunny end of the bench.","Come sit with me. There’s room for both of us."],
+		["You make the walk home feel shorter.","Then let’s take the long way."],
+		["I like how you always say hello first.","I always hope you’ll say it back."],
+		["If today was a lot, we can just sit.","Quiet company sounds really good."],
+		["I made too much tea. Want a cup?","Only if you’ll have one with me."],
+		["You have a knack for making people feel welcome.","Someone did that for me once. I’m glad it stuck."],
+		["I brought an extra strawberry for you.","Let’s split it. The middle is the best bit."],
+		["I noticed how patient you were earlier.","Thanks for noticing. I was trying."],
+		["I hope you get a really good nap today.","With a patch of sun, if I’m lucky."],
+		["Should we watch the clouds for a bit?","Yes. Tell me when you see a good one."],
+		["You can tell me the long version.","Good, because the part about the trolley matters."],
+		["I’d happily share my last biscuit with you.","I’ll take the smaller half. You can break it."],
+		["I like that we can be quiet together.","Me too. There’s no rush to fill the silence."],
+		["Want me to hold your basket while you rest?","That would be lovely. It’s heavier than I thought."],
+		["Your laugh makes me want to laugh too.","That explains how we got started last time."],
+		["It’s a bit grey out. Want to go for a walk anyway?","Yes. The puddles will keep us company."],
+		["I kept your spot in line.","Thanks. I was sure I’d have to start over."],
+		["You look like you could use a snack.","Funny how you always know."],
+		["I saw a flower growing through the pavement and thought of you.","Show me where. I want to see it too."],
+		["Thanks for listening to my very long carrot story.","Honestly, I was invested by the second carrot."],
+		["You picked a lovely colour for your outfit.","It was nearly orange. I’m glad I went with this one."],
+		["Let’s sit until our toes warm up.","Mine might take a while. Good thing I like the company."],
+		["If you ever need a walking buddy, come find me.","How about tomorrow morning?"],
+		["I’d like to hear how your day went.","Pull up a seat. I’ve got a good bit and a strange bit."],
+		["I like running into you around town.","So do I. It makes the place feel like home."],
+	],
+	"Funny": [
+		["What do you call a capybara in a cape? A CAPE-ybara!","Pffft. That’s so bad I have to laugh."],
+		["I told my lettuce a secret. Now it’s a head of gossip.","Quick, put it in the crisper before word gets out."],
+		["My trolley wheel only squeaks when I’m trying to be quiet.","Have you tried asking it to use its inside voice?"],
+		["I joined a running club. We ran out of biscuits.","That sounds like a club I could keep up with."],
+		["The wind stole my hat and now it’s better dressed than I am.","Did it at least take the one that suits it?"],
+		["I went looking for one good pebble. I came home with six.","A rough day for everyone who wanted a pebble."],
+		["Why did the sandwich stay home? It felt a little crumby.","Wrap it up warm and check on it in the morning."],
+		["I practised looking mysterious. Everyone asked if I was sleepy.","The closed eyes might’ve given you away."],
+		["I made a to-do list. The first thing is ‘find the list’.","Better write that on a second list."],
+		["My snack budget is just a note that says ‘be brave’.","Brave enough for two pastries, you reckon?"],
+		["I wore slippers outside and called it a style choice.","They do look very committed to comfort."],
+		["I waved at my reflection and it didn’t wave first.","Some neighbours are shy at the pond."],
+		["My carrot has two legs. It’s already halfway out the kitchen.","Good luck catching it. You’re wearing slippers."],
+		["I sneezed into my scarf and startled myself from both ends.","I bet the scarf was surprised too."],
+		["I call this dance the Wet Sock.","I thought that was you trying to step over a puddle."],
+		["I’d tell you a joke about toast, but it’s a bit dry.","Go on. I’ll butter it up."],
+		["I tried doing yoga and got stuck in the napping position.","That’s the one pose I can hold for an hour."],
+		["I packed a picnic. It didn’t survive the packing stage.","Let me know next time. I’ll help eat it."],
+		["I’m opening a shop that only sells odd socks.","I’ve already got half your stock at home."],
+		["The bench creaked when I sat down, so I introduced myself.","Polite of you. Did it introduce itself back?"],
+		["I took a shopping list to the shop and came home with just the list.","Well, now you can use it again tomorrow."],
+		["I’m making a scrapbook of all the sandwiches I’ve eaten.","Is that why every page has crumbs?"],
+		["I named my watering can Can-do.","With a name like that, it can water my plants too."],
+		["What’s a capybara’s favourite exercise? The sit-down.","Finally, something I can do three sets of."],
+		["I asked a duck for directions. It sent me straight into the pond.","Well, it worked for the duck."],
+		["I invented a hat you can eat. So far, it’s just a big biscuit.","I’ll take one. Does it come with a cup of tea?"],
+	],
+	"Mean": [
+		["Your jokes are kind of boring.","Ouch. That wasn’t very nice."],
+		["You take forever to get to the point.","I was getting there. You could’ve let me finish."],
+		["I liked this bench better before you got here.","All right. I’ll give you the whole bench."],
+		["That hat looks like it lost a fight with a basket.","I happen to like this hat."],
+		["You always pick the slowest way home.","You can go ahead without me, then."],
+		["I’d rather listen to the trolley wheel squeak.","Well, the trolley won’t answer back."],
+		["You make a five-minute errand feel like all afternoon.","I thought we were taking our time together."],
+		["I wouldn’t ask you to pick the music again.","You could’ve just asked for a different song."],
+		["Even the pond is better at listening than you.","I was listening until you said that."],
+		["I wish you’d stop telling that same story.","You could ask me to tell a different one."],
+		["I thought you’d have a better idea by now.","Try coming up with one yourself."],
+		["That dance was hard to watch.","I was having fun until you said that."],
+		["I don’t know why I let you choose the snacks.","I picked something I thought you’d like."],
+		["You talk over the best part of every song.","I’ll stop, but you don’t have to snap at me."],
+		["You’ve got crumbs all over you. Do you ever look down?","A quiet heads-up would’ve done."],
+		["We’d be there already if you’d kept up.","Walking together means waiting sometimes."],
+		["You turned a simple game into a whole lesson.","I was only explaining how to play."],
+		["Did you get dressed in the dark?","I chose this outfit on purpose."],
+		["Your whistling makes me want to go inside.","I’ll stop. You could’ve just asked."],
+		["I’d lend you my scarf if I ever got things back from you.","Tell me what I forgot to return and I’ll bring it over."],
+		["That was your best idea? Really?","It was the best I had. You don’t have to mock it."],
+		["I’d rather carry both bags than wait for you.","Fine. I’ll walk home on my own."],
+		["You can stop humming now. Nobody asked for a show.","I didn’t realise it bothered you. That was rude, though."],
+		["I don’t want to hear another word about your garden.","Oh. I was excited to tell you how it turned out."],
+		["You always make picking a seat such a fuss.","I just wanted somewhere we’d both be comfortable."],
+		["Next time I’ll plan the picnic myself.","If you didn’t like it, you could’ve said so kindly."],
+	],
+	"Flirty": [
+		["Um… your smile is really cute.","Oh! Um… thanks. Yours is nice too."],
+		["I had a whole greeting planned, and then you smiled.","What was it? I promise to try keeping a straight face."],
+		["I saved you a seat. It happens to be right beside me.","What a lucky coincidence. Scoot over."],
+		["Can I walk you home, even if it’s the long way?","Yes. I was hoping you’d ask."],
+		["You look especially lovely in this light.","Let’s stay here a little longer, then."],
+		["I like the way you say my name.","Come a little closer. I’ll say it again."],
+		["Would you split a pastry with me sometime?","Yes, but we each get our own if it’s chocolate."],
+		["I keep looking for you when I get to the park.","Try the sunny bench tomorrow."],
+		["I wanted to ask you to dance. My paws are still deciding.","Let’s give them an easy song to start with."],
+		["That colour looks really good on you.","I was hoping you’d notice."],
+		["I circled the block twice before I worked up the nerve to say hi.","I’m glad you didn’t go round a third time."],
+		["I picked this flower for you. It’s a little bent.","I like it that way. It’ll fit behind my ear."],
+		["I get a little warmer when you sit next to me.","Good, because I intend to stay a while."],
+		["Want to watch the sunset together?","I’ll bring a blanket large enough for two."],
+		["I think the pond looks prettier when you’re here.","Careful. If you keep that up, I’ll blush."],
+		["You’re cute when you’re concentrating.","Now how am I supposed to concentrate?"],
+		["I’ve been hoping we’d bump into each other.","I may have taken this way home on purpose."],
+		["May I have this very slow dance?","Finally, a dance at my speed."],
+		["I like the sound of your laugh from across the street.","Then come over and hear it properly."],
+		["If I bring tea tomorrow, will you meet me here?","Yes. I’ll bring something for us to nibble on."],
+		["Do you mind if I sit a little closer?","I was about to ask the same thing."],
+		["I was saving my best joke for you, but now I can’t remember it.","I’ll keep you company while you try."],
+		["I like how your nose scrunches up when you smile.","Well, now you’re going to see a lot of it."],
+		["Should we call our next walk a date?","I’d like that. Same time tomorrow?"],
+		["I tied my scarf extra carefully because I thought I might see you.","You can leave it a little crooked next time. I like that too."],
+		["Would it be too forward to ask for another minute with you?","Ask for five. I’m still finishing my tea."],
+	],
 }
 var friendships := {}
 var controlled: CharacterBody3D
 
 var graph: Routes
 var editor: Node3D
+var trail_counts := {}
+var trail_layer := Node3D.new()
+var laundry_piles := {}
+var laundry_layer := Node3D.new()
 var path := "user://home.cfg"
 var households := {}
 var routines := {}
@@ -61,6 +190,8 @@ var save_error := false
 
 func setup(world_editor: Node3D, residents: Array) -> void:
 	editor = world_editor
+	add_child(trail_layer)
+	add_child(laundry_layer)
 	editor.layout_changed.connect(refresh)
 	refresh()
 	for candidate: CharacterBody3D in residents:
@@ -70,6 +201,17 @@ func setup(world_editor: Node3D, residents: Array) -> void:
 	if result != OK:
 		save_error = result != ERR_FILE_NOT_FOUND
 		return
+	var saved_trails = cfg.get_value("walking","trails",{})
+	if saved_trails is Dictionary:
+		for key in saved_trails:
+			if not key is Vector4i or not saved_trails[key] is int or saved_trails[key] <= 0:
+				continue
+			var a := Vector2i(key.x,key.y)
+			var b := Vector2i(key.z,key.w)
+			if Editor.WORLD.has_point(a) and Editor.WORLD.has_point(b) and b-a in [Vector2i.RIGHT,Vector2i.DOWN]:
+				trail_counts[key] = mini(saved_trails[key],TRAIL_PASSES)
+				if trail_counts[key] == TRAIL_PASSES:
+					draw_trail(a,b)
 	var saved_friendships = cfg.get_value("social","friendships",{})
 	if saved_friendships is Dictionary:
 		for key in saved_friendships:
@@ -93,6 +235,12 @@ func setup(world_editor: Node3D, residents: Array) -> void:
 				ordered[member] = facility_jobs[member]
 		ordered.merge(facility_jobs)
 		facility_jobs = ordered
+	var saved_waiters = cfg.get_value("facilities","waiters",{})
+	if saved_waiters is Dictionary:
+		for id in saved_waiters:
+			var member = saved_waiters[id]
+			if id is String and member is String and facility_type(id) == Facilities.RESTAURANT and facility_jobs.get(member) == id:
+				restaurant_waiters[id] = member
 	var saved_crime = cfg.get_value("facilities","crime",{})
 	if saved_crime is Dictionary and saved_crime.get("id") is String and facility_type(saved_crime.id) == Facilities.POLICE and saved_crime.get("cell") is Vector2i and Editor.WORLD.has_point(saved_crime.cell):
 		var kind = saved_crime.get("kind",PARCEL_CASE)
@@ -122,6 +270,15 @@ func setup(world_editor: Node3D, residents: Array) -> void:
 	var saved_time = cfg.get_value("stands","time",game_time)
 	if (saved_time is float or saved_time is int) and is_finite(float(saved_time)):
 		game_time = maxf(0.0,saved_time)
+	next_bunny_at = game_time+randf_range(22.0,42.0)
+	var saved_crops = cfg.get_value("farms","ready_at",{})
+	crop_ready_at.clear()
+	if saved_crops is Dictionary:
+		for id in saved_crops:
+			var ready = saved_crops[id]
+			if id is String and (ready is float or ready is int) and is_finite(float(ready)):
+				crop_ready_at[id] = clampf(ready,0.0,game_time+CROP_GROW_SECONDS)
+	update_crop_art()
 	var saved_visitors = cfg.get_value("venues","visitors",{})
 	if saved_visitors is Dictionary:
 		visitor_day = floori(game_time/DAY)
@@ -159,6 +316,13 @@ func setup(world_editor: Node3D, residents: Array) -> void:
 		if bed is String and not bed.is_empty():
 			households[candidate] = routines[candidate]
 			routines[candidate].bed_id = bed
+	leisure.restore(cfg.get_value("venues","leisure",{}))
+	var saved_piles = cfg.get_value("home","laundry_piles",[])
+	if saved_piles is Array:
+		for cell in saved_piles:
+			if cell is Vector2i and Editor.WORLD.has_point(cell):
+				laundry_piles[cell] = true
+	draw_laundry_piles()
 	for candidate in residents:
 		var routine: Routine = routines[candidate]
 		var state = saved_routines.get(candidate.resident_id)
@@ -198,13 +362,22 @@ func register_resident(candidate: CharacterBody3D) -> void:
 	residents_by_id[candidate.resident_id] = candidate
 
 func refresh() -> void:
+	shoo_bunny()
 	graph = Routes.new(editor)
+	draw_laundry_piles()
+	editor.clear(trail_layer)
+	for key: Vector4i in trail_counts:
+		if trail_counts[key] == TRAIL_PASSES:
+			draw_trail(Vector2i(key.x,key.y),Vector2i(key.z,key.w))
 	if not crime.is_empty() and facility_type(crime.id) != Facilities.POLICE:
 		crime.clear()
 		crime_status = "No active cases"
 	stands.clear()
+	crop_beds.clear()
 	for key: Vector4i in editor.pieces:
 		var item: Array = editor.pieces[key]
+		if item[0] == Facilities.CROP_BED:
+			crop_beds[item[2]] = editor.nodes[key].get_node("Vegetables")
 		if item[0] not in Editor.STANDS:
 			continue
 		var front: Vector2i = [Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i.LEFT][posmod(item[1],4)]
@@ -213,7 +386,67 @@ func refresh() -> void:
 		}
 	for routine: Routine in routines.values():
 		routine.refresh()
+	update_crop_art()
 	update_uniforms()
+	leisure.sync_art()
+
+func draw_laundry_piles() -> void:
+	editor.clear(laundry_layer)
+	for cell: Vector2i in laundry_piles:
+		if graph.room_at.has(cell) and not editor.occupied_cells.has(cell):
+			Editor.HomeArt.folded_clothes(laundry_layer,laundry_pile_position(cell))
+
+func laundry_pile_position(cell: Vector2i) -> Vector3:
+	return Editor.center(cell)+Vector3(.18,.065,.14)
+
+func record_walk(start: Vector3, end: Vector3) -> void:
+	var a := Editor.cell_at(start)
+	var b := Editor.cell_at(end)
+	var step := (b-a).abs()
+	if a == b or step.x > 1 or step.y > 1:
+		return
+	if step == Vector2i.ONE:
+		var edge_x := (Editor.center(a).x+Editor.center(b).x)*.5
+		var crossing := start.lerp(end,(edge_x-start.x)/(end.x-start.x))
+		var middle := Vector2i(b.x,a.y) if Editor.cell_at(crossing).y == a.y else Vector2i(a.x,b.y)
+		if graph.connected(a,middle) and graph.connected(middle,b):
+			record_trail(a,middle)
+			record_trail(middle,b)
+	elif graph.connected(a,b):
+		record_trail(a,b)
+
+func record_trail(a: Vector2i, b: Vector2i) -> void:
+	if not graph.grass.has(graph.id_at(a)) and not graph.grass.has(graph.id_at(b)):
+		return
+	if a.x > b.x or a.y > b.y:
+		var first := a
+		a = b
+		b = first
+	var key := Vector4i(a.x,a.y,b.x,b.y)
+	var count: int = trail_counts.get(key,0)
+	if count < TRAIL_PASSES:
+		trail_counts[key] = count+1
+		if count+1 == TRAIL_PASSES:
+			draw_trail(a,b)
+
+func draw_trail(a: Vector2i, b: Vector2i) -> void:
+	if not graph.connected(a,b):
+		return
+	var first := graph.grass.has(graph.id_at(a))
+	var last := graph.grass.has(graph.id_at(b))
+	if not first and not last:
+		return
+	var start := Editor.center(a)
+	var end := Editor.center(b)
+	var middle := (start+end)*.5
+	if not first:
+		start = middle
+	if not last:
+		end = middle
+	var length := start.distance_to(end)+.16
+	var size := Vector3(length,.011,.28) if a.x != b.x else Vector3(.28,.011,length)
+	var strip := Art.disc(trail_layer,(start+end)*.5+Vector3.UP*.005,size,"a89060")
+	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func friendship_key(first: CharacterBody3D, second: CharacterBody3D) -> String:
 	var a: String = first.resident_id
@@ -223,11 +456,13 @@ func friendship_key(first: CharacterBody3D, second: CharacterBody3D) -> String:
 func friendship_hearts(first: CharacterBody3D, second: CharacterBody3D) -> int:
 	return friendships.get(friendship_key(first,second),0)
 
+func are_friends(first: CharacterBody3D, second: CharacterBody3D) -> bool:
+	return friendship_hearts(first,second) >= FRIENDSHIP_THRESHOLD
+
 func record_conversation(first: Routine, second: Routine) -> void:
-	var line: Array = CHAT_LINES[first.chat_tone]
-	var delta := change_friendship(first.resident,second.resident,int(line[2]))
+	var delta := change_friendship(first.resident,second.resident,-1 if first.chat_tone == "Mean" else 1)
 	var change: String = {1:"  +1 heart",-1:"  −1 heart"}.get(delta,"")
-	first.chat_response = "%s “%s”%s" % [second.resident.resident_name,line[1],change]
+	first.chat_response = "%s “%s”%s" % [second.resident.resident_name,first.chat_exchange()[1],change]
 
 func change_friendship(first: CharacterBody3D, second: CharacterBody3D, amount: int) -> int:
 	var key := friendship_key(first,second)
@@ -329,9 +564,13 @@ func chat_spots(first: CharacterBody3D, second: CharacterBody3D) -> Array[Vector
 func bench_seat(bench: Node3D, index: int) -> Vector3:
 	return bench.to_global(Vector3(BENCH_OFFSETS[index],.30,.04))
 
-func bench_seat_free(bench: Node3D, index: int) -> bool:
+func bench_seat_free(bench: Node3D, index: int, guest: CharacterBody3D = null) -> bool:
 	var seat := bench_seat(bench,index)
 	for routine: Routine in routines.values():
+		if routine.resident == guest:
+			continue
+		if routine.slot.get("bench_index",-1) == index and editor.nodes.get(routine.slot.get("key")) == bench:
+			return false
 		if (routine.chat_bench == bench and routine.bench_index == index) or (routine.resident.sitting and routine.resident.position.distance_to(seat) < .3):
 			return false
 	return true
@@ -342,11 +581,86 @@ func bench_approach_open(bench: Node3D, destination: Vector3) -> bool:
 	return (Editor.WORLD.has_point(at) and graph.nav.has_point(graph.id_at(at))
 		and not graph.enclosed.has(at) and graph.edge(face,at).is_empty())
 
+func start_friendly_visit(first: Routine, id: String, preferred := {}) -> bool:
+	if not first.available_to_chat() or not can_visit(id,first.resident):
+		return false
+	var type := facility_type(id)
+	if type == Facilities.HOME_MEAL and (id != home_meal_id(first.resident) or home_meal_fridge(id).is_empty()):
+		return false
+	if type == Facilities.PASTRIES and leisure.count(first.resident,"pastries") < 2:
+		return false
+	var friends := routines.values().filter(func(other: Routine):
+		return (other.can_chat_with(first) and are_friends(first.resident,other.resident)
+			and game_time >= other.next_outing.get(type,0.0)))
+	friends.sort_custom(func(a: Routine, b: Routine):
+		return friendship_hearts(first.resident,a.resident) > friendship_hearts(first.resident,b.resident))
+	if friends.is_empty():
+		return false
+	var options: Array = visit_options(id,first.resident) if preferred.is_empty() else [preferred]
+	if options.is_empty():
+		return false
+	for second: Routine in friends:
+		var partner_options := visit_options(id,second.resident,false,preferred.get("activity","") if type == Facilities.ARCADE else "")
+		for seat: Dictionary in options:
+			if not preferred.is_empty() and seat != preferred:
+				continue
+			for next: Dictionary in partner_options:
+				if not shared_seats(type,seat,next):
+					continue
+				first.start_outing(id,seat,second.resident)
+				second.start_outing(id,next,first.resident)
+				first.next_outing[type] = game_time+90.0
+				second.next_outing[type] = game_time+90.0
+				return true
+	return false
+
+func shared_seats(type: String, first: Dictionary, second: Dictionary) -> bool:
+	if first.at == second.at:
+		return false
+	if type == Facilities.HOME_MEAL:
+		return first.seat != second.seat and (first.key == second.key if first.has("index") else not second.has("index"))
+	if type == Facilities.MOVIE_NIGHT:
+		return first.key == second.key
+	if type == Facilities.PASTRIES:
+		return first.key == second.key and (not first.has("bench_index") or first.face != second.face)
+	if type == Facilities.TREE_POSE:
+		return first.key == second.key and Vector2(first.at-second.at).length_squared() == 2.0
+	if type == Facilities.FISHING:
+		return Vector2(first.at-second.at).length_squared() <= 2.0 and Vector2(first.face-second.face).length_squared() <= 1.0
+	if type == Facilities.PLAYGROUND:
+		return first.key != second.key
+	if type in ["Café",Facilities.BAKERY,Facilities.GARDEN,Facilities.PICNIC,Facilities.ARCADE]:
+		return first.key == second.key and (type != Facilities.ARCADE or first.get("activity") == "Two-player cabinet")
+	if type in [Facilities.LIBRARY,Facilities.POTTERY,Facilities.SPRINGS]:
+		if first.get("activity","") != second.get("activity",""):
+			return false
+		if type == Facilities.LIBRARY and first.get("activity") == "Story rug":
+			return first.key == second.key
+		var max_gap := 1.0 if type == Facilities.SPRINGS else 2.0
+		return Vector2(first.face-second.face).length_squared() <= max_gap and first.key != second.key
+	if type == Facilities.RESTAURANT:
+		return first.group == second.group and first.key != second.key
+	return first.group == second.group and Vector2(first.seat-second.seat).length_squared() in [1.0,2.0]
+
+func find_friendly_outing(first: Routine) -> bool:
+	var choices: Array = [Facilities.TREE_POSE]
+	for id: String in graph.structure_types:
+		var type := facility_type(id)
+		if type in Facilities.MEAL_VENUES:
+			choices.insert(1,id)
+		elif type == Facilities.CINEMA or type in Facilities.LEISURE_VENUES:
+			choices.append(id)
+	choices.append(Facilities.FISHING)
+	for id: String in choices:
+		if game_time >= first.next_outing.get(facility_type(id),0.0) and start_friendly_visit(first,id):
+			return true
+	return false
+
 func find_bench_meet(first: Routine) -> bool:
 	if first.resident == controlled or game_time < first.next_bench_visit:
 		return false
 	for second: Routine in routines.values():
-		if not second.can_chat_with(first) or friendship_hearts(first.resident,second.resident) == 0 or game_time < second.next_bench_visit:
+		if not second.can_chat_with(first) or not are_friends(first.resident,second.resident) or game_time < second.next_bench_visit:
 			continue
 		for key: Vector4i in editor.pieces:
 			var item: Array = editor.pieces[key]
@@ -372,6 +686,13 @@ func building_checklist(id: String, type: String) -> Array[String]:
 	var lines: Array[String] = []
 	var room: Routes.Room = graph.structure_rooms.get(id)
 	var cell: Vector2i = editor.structures.get(id,{}).get("cell",Vector2i.ZERO)
+	if type in Facilities.OUTDOOR_VENUES:
+		lines.append("Place equipment within the 6 × 5 outdoor site")
+		for fixture: String in Facilities.TYPES[type].fixtures:
+			lines.append(("✓ " if room != null and room.slots.has(fixture) else "○ Add reachable ") + fixture)
+		if type == Facilities.FARM and workplace_staff(id).is_empty():
+			lines.append("○ Assign a farmer")
+		return lines
 	var enclosed_ready: bool = not id.is_empty() and graph.enclosed.has(cell)
 	lines.append("✓ Enclosed walls" if enclosed_ready else "○ Enclose the walls")
 	lines.append("✓ Indoor flooring" if room != null else "○ Cover the enclosed floor")
@@ -391,11 +712,14 @@ func building_checklist(id: String, type: String) -> Array[String]:
 	lines.append("✓ Clear path to a road" if room != null and not room.entrances.is_empty() else "○ Connect the door to a road or sidewalk")
 	for fixture: String in Facilities.TYPES[type].fixtures:
 		var state := "○ Missing"
-		if room != null and room.slots.has(fixture):
+		if room != null and (room.slots.has(fixture) or (fixture in ["Dining table","Movie screen"] and not room.guest_seats.is_empty())):
 			state = "✓"
-		elif (room != null and room.fixtures.has(fixture)) or interior.any(func(tile): return editor.pieces.get(Vector4i(0,tile.x,tile.y,1),[""])[0] == fixture):
+		elif (room != null and room.fixtures.has(fixture)) or interior.any(func(tile): return Facilities.fixture_kind(editor.pieces.get(Vector4i(0,tile.x,tile.y,1),[""])[0]) == fixture):
 			state = "! Unreachable"
 		lines.append(state + " " + fixture)
+	if type in [Facilities.RESTAURANT,Facilities.CINEMA,Facilities.SUSHI] and room != null and room.guest_seats.is_empty():
+		var target: String = {Facilities.RESTAURANT:"a dining table",Facilities.CINEMA:"a movie screen",Facilities.SUSHI:"a closed sushi belt"}[type]
+		lines.append("○ Face seating toward " + target + " and leave aisle space")
 	if Facilities.TYPES[type].has("role"):
 		var role: String = Facilities.TYPES[type].role
 		if room != null and graph.room_problem(room,type).is_empty():
@@ -406,7 +730,9 @@ func building_checklist(id: String, type: String) -> Array[String]:
 			elif room.work_slot.is_empty():
 				lines.append(issue)
 		var staff := workplace_staff(id)
-		lines.append("○ Assign a " + role.to_lower() if staff.is_empty() else "✓ %s · %d assigned" % [role,staff.size()])
+		var waiter := restaurant_waiter(id)
+		var role_count := staff.size()-int(waiter != null)
+		lines.append("○ Assign a " + role.to_lower() if role_count == 0 else "✓ %s · %d assigned" % [role,role_count])
 		if type == "Doctor":
 			for worker: CharacterBody3D in staff:
 				if not has_reachable_bed(worker):
@@ -414,11 +740,36 @@ func building_checklist(id: String, type: String) -> Array[String]:
 	return lines
 
 func facility_type(id: String) -> String:
-	return graph.structure_types.get(id,"")
+	if id.begins_with(HOME_MEAL_PREFIX):
+		return Facilities.HOME_MEAL
+	return id if id in [Facilities.FISHING,Facilities.TREE_POSE,Facilities.PASTRIES,Facilities.MOVIE_NIGHT] else graph.structure_types.get(id,"")
+
+func home_meal_id(host: CharacterBody3D) -> String:
+	return HOME_MEAL_PREFIX+host.resident_id
+
+func home_meal_room(id: String) -> Routes.Room:
+	var host = residents_by_id.get(id.trim_prefix(HOME_MEAL_PREFIX))
+	if host == null:
+		return null
+	var room := bed_plot(routines[host].bed_id)
+	if room == null or not can_use_fridge(host,room) or not graph.room_problem(room,Facilities.HOME,false).is_empty():
+		return null
+	return room
+
+func home_meal_fridge(id: String) -> String:
+	var room := home_meal_room(id)
+	if room != null:
+		for fridge: String in room.fridges:
+			if food_stock(fridge) >= 2 + int(fridge_users.has(fridge)):
+				return fridge
+	return ""
 
 func facility_worker(id: String) -> CharacterBody3D:
-	var staff := workplace_staff(id)
-	return staff[0] if not staff.is_empty() else null
+	var waiter := restaurant_waiter(id)
+	for worker: CharacterBody3D in workplace_staff(id):
+		if worker != waiter:
+			return worker
+	return null
 
 func facility_members(id: String) -> Array:
 	return routines.keys().filter(func(member): return facility_jobs.get(member.resident_id) == id)
@@ -431,16 +782,27 @@ func home_residents(id: String) -> Array:
 
 func assign_facility(id: String, member: CharacterBody3D, assigned: bool, replace := -1) -> bool:
 	var type := facility_type(id)
-	if type not in Facilities.TYPES or type == Facilities.HOME or not routines.has(member) or (member.is_child and type != Facilities.SCHOOL):
+	if type not in Facilities.TYPES or not Facilities.TYPES[type].has("role") or not routines.has(member) or (member.is_child and type != Facilities.SCHOOL):
 		return false
 	if assigned and not has_reachable_bed(member):
 		return false
 	var staff := workplace_staff(id)
 	if assigned and not member.is_child and member not in staff:
-		if replace >= staff.size() or (replace < 0 and staff.size() >= MAX_STAFF):
+		if replace >= staff.size() or (replace < 0 and staff.size() >= staff_limit(id)):
 			return false
 	var previous := facility_jobs.duplicate()
 	var previous_stands := stand_workers.duplicate()
+	var previous_waiters := restaurant_waiters.duplicate()
+	var waiter := restaurant_waiter(id)
+	if assigned and member not in staff:
+		var old_job: String = facility_jobs.get(member.resident_id,"")
+		if restaurant_waiters.get(old_job) == member.resident_id:
+			restaurant_waiters.erase(old_job)
+		if type == Facilities.RESTAURANT and ((replace >= 0 and staff[replace] == waiter)
+			or (replace < 0 and waiter == null and not staff.is_empty())):
+			restaurant_waiters[id] = member.resident_id
+	elif not assigned and member == waiter:
+		restaurant_waiters.erase(id)
 	if assigned:
 		remove_stand_jobs(member.resident_id)
 		if not member.is_child and member not in staff and replace >= 0:
@@ -455,6 +817,7 @@ func assign_facility(id: String, member: CharacterBody3D, assigned: bool, replac
 		facility_jobs.erase(member.resident_id)
 	if not save_state():
 		facility_jobs = previous
+		restaurant_waiters = previous_waiters
 		stand_workers = previous_stands
 		return false
 	for routine: Routine in routines.values():
@@ -462,11 +825,34 @@ func assign_facility(id: String, member: CharacterBody3D, assigned: bool, replac
 	update_uniforms()
 	return true
 
+func staff_limit(id: String) -> int:
+	match facility_type(id):
+		Facilities.RESTAURANT: return 2
+		Facilities.FARM: return 1
+		_: return MAX_STAFF
+
+func restaurant_waiter(id: String) -> CharacterBody3D:
+	if facility_type(id) != Facilities.RESTAURANT:
+		return null
+	var member_id: String = restaurant_waiters.get(id,"")
+	return residents_by_id.get(member_id) if facility_jobs.get(member_id) == id else null
+
+func waiter_target(id: String):
+	var room: Routes.Room = graph.structure_rooms.get(id)
+	if not facility_ready(id) or room.waiter_slot.is_empty():
+		return null
+	for routine: Routine in routines.values():
+		if routine.visit_id == id and routine.service_call == id and not routine.slot.is_empty():
+			return Editor.center(routine.slot.at)
+	return null
+
 func update_uniforms() -> void:
 	for member: CharacterBody3D in routines:
 		var type := facility_type(facility_jobs.get(member.resident_id,""))
 		var data: Dictionary = Facilities.TYPES.get(type,{})
 		var uniform: int = data.get("uniform",-1)
+		if type == Facilities.RESTAURANT and restaurant_waiter(facility_jobs[member.resident_id]) == member:
+			uniform = 12
 		if member.is_child and type == Facilities.SCHOOL:
 			uniform = Facilities.PUPIL_UNIFORM
 		member.wear_uniform(uniform,data.get("extra",-1))
@@ -476,16 +862,20 @@ func has_reachable_bed(member: CharacterBody3D) -> bool:
 	if routine == null:
 		return false
 	var room := bed_plot(routine.bed_id)
-	return room != null and room.problem.is_empty() and room.beds.has(routine.bed_id)
+	return room != null and room.beds.has(routine.bed_id) and graph.room_problem(room,Facilities.HOME,false).is_empty()
 
 func facility_ready(id: String) -> bool:
 	var room: Routes.Room = graph.structure_rooms.get(id)
 	var type := facility_type(id)
+	if id == Facilities.FISHING:
+		return not graph.fishing_spots.is_empty()
 	if room == null or not graph.room_problem(room,type).is_empty():
 		return false
-	if type == Facilities.HOME:
+	if not Facilities.TYPES[type].has("role"):
 		return true
-	return not room.work_slot.is_empty() and workplace_staff(id).any(func(worker): return type != "Doctor" or has_reachable_bed(worker))
+	var waiter := restaurant_waiter(id)
+	return not room.work_slot.is_empty() and workplace_staff(id).any(func(worker):
+		return worker != waiter and (type != "Doctor" or has_reachable_bed(worker)))
 
 func wants_blush(guest: CharacterBody3D) -> bool:
 	return not guest.has_blush and facility_type(facility_jobs.get(guest.resident_id,"")) != Facilities.MAKEUP
@@ -550,7 +940,7 @@ func called_worker(id: String) -> CharacterBody3D:
 	var closest: CharacterBody3D
 	var distance := INF
 	for worker: CharacterBody3D in workplace_staff(id):
-		if worker == owner:
+		if worker == owner or worker == restaurant_waiter(id):
 			continue
 		var routine: Routine = routines[worker]
 		if routine.being_carried or routine.direct_fixture != null or (routine.message == "Direct control" and routine.retry > 0):
@@ -573,8 +963,12 @@ func called_worker(id: String) -> CharacterBody3D:
 
 func service_job(worker: CharacterBody3D) -> String:
 	var job: String = facility_jobs.get(worker.resident_id,"")
-	if not job.is_empty() and called_worker(job) == worker:
-		return job
+	if not job.is_empty():
+		if restaurant_waiter(job) == worker:
+			if waiter_target(job) != null:
+				return job
+		elif called_worker(job) == worker:
+			return job
 	for id: String in stands:
 		if worker.resident_id in stand_workers.get(id,[]) and called_worker(id) == worker:
 			return id
@@ -585,14 +979,29 @@ func serving_worker(id: String) -> CharacterBody3D:
 		return null
 	for worker: CharacterBody3D in workplace_staff(id):
 		var routine: Routine = routines[worker]
-		if routine.work_id == id and not routine.investigating_crime and worker.position.distance_to(service_target(id)) < .14:
+		if worker != restaurant_waiter(id) and routine.work_id == id and not routine.investigating_crime and worker.position.distance_to(service_target(id)) < .14:
 			return worker
 	return null
 
+func visit_requires_staff(id: String) -> bool:
+	return Facilities.TYPES.get(facility_type(id),{}).has("role")
+
 func can_visit(id: String, guest: CharacterBody3D) -> bool:
+	if id.begins_with(HOME_MEAL_PREFIX):
+		return home_meal_room(id) != null
+	if id == Facilities.PASTRIES:
+		return true
+	if id == Facilities.FISHING:
+		return facility_ready(id)
+	if id == Facilities.TREE_POSE:
+		return not graph.christmas_spots.is_empty()
+	if id == Facilities.MOVIE_NIGHT:
+		return not graph.movie_seats.is_empty()
 	var type := facility_type(id)
 	var data: Dictionary = Facilities.TYPES.get(type,{})
 	if not data.has("activity") or not facility_ready(id) or guest in workplace_staff(id):
+		return false
+	if type == Facilities.BAKERY and leisure.count(guest,"pastries") > 0:
 		return false
 	if type != Facilities.SCHOOL:
 		return true
@@ -600,31 +1009,111 @@ func can_visit(id: String, guest: CharacterBody3D) -> bool:
 	return guest.is_child and (enrollment.is_empty() or enrollment == id)
 
 func visit_slot(id: String, guest: CharacterBody3D, waiting := false) -> Dictionary:
+	var options := visit_options(id,guest,waiting)
+	return options.front() if not options.is_empty() else {}
+
+func visit_options(id: String, guest: CharacterBody3D, waiting := false, fixture := "") -> Array[Dictionary]:
+	var available: Array[Dictionary] = []
 	if not can_visit(id,guest):
-		return {}
+		return available
 	var type := facility_type(id)
-	var room: Routes.Room = graph.structure_rooms[id]
-	var fixtures: Array = Facilities.TYPES[type].fixtures
-	var duty := duty_slot(id)
-	var best := {}
-	var distance := INF
-	var options: Array = room.makeup_slots if type == Facilities.MAKEUP else room.service_slots.get(fixtures[0 if waiting else 1],[])
+	var options: Array
+	var duty := {}
+	var origin: Vector3 = guest.sit_anchor if type == Facilities.PLAYGROUND and guest.sitting else guest.position
+	if id == Facilities.PASTRIES:
+		options = outdoor_meal_seats()
+	elif id == Facilities.FISHING:
+		options = graph.fishing_spots
+	elif id == Facilities.TREE_POSE:
+		options = graph.christmas_spots
+	elif id == Facilities.MOVIE_NIGHT:
+		options = graph.movie_seats
+	elif type == Facilities.HOME_MEAL:
+		options = home_meal_room(id).home_meal_seats
+	else:
+		var room: Routes.Room = graph.structure_rooms[id]
+		var fixtures: Array = Facilities.TYPES[type].fixtures
+		duty = duty_slot(id)
+		options = room.service_slots.get(fixtures[0 if waiting else 1],[])
+		if not fixture.is_empty():
+			options = room.service_slots.get(fixture,[])
+		elif type == Facilities.PLAYGROUND:
+			options = []
+			for equipment: String in Facilities.PLAY_EQUIPMENT:
+				options.append_array(room.service_slots.get(equipment,[]))
+		elif type == Facilities.LIBRARY and guest.is_child:
+			options = room.service_slots.get("Story rug",[]) + options
+		if type == Facilities.MAKEUP:
+			options = room.makeup_slots
+		elif fixture.is_empty() and not room.guest_seats.is_empty():
+			options = room.guest_seats
 	for option: Dictionary in options:
-		if option.at == duty.at or service_slot_taken(guest,option):
+		if option.has("bench_index") and not bench_seat_free(editor.nodes[option.key],option.bench_index,guest):
+			continue
+		if type == Facilities.ARCADE and editor.pieces[option.key][0] == "Prize counter" and leisure.count(guest,"tokens") == 0:
+			continue
+		if type == Facilities.ARCADE and editor.pieces[option.key][0] == "Two-player cabinet":
+			var turn: int = editor.pieces[option.key][1]
+			if option.at-option.face != Editor.STEPS[posmod(2-turn,4)]:
+				continue
+		if option.at == duty.get("at") or service_slot_taken(guest,option,type):
 			continue
 		if type == "Doctor" and not waiting and option.key != duty.key:
 			continue
-		if type == Facilities.MAKEUP and routines.values().any(func(routine): return routine.manual_seat == editor.nodes.get(option.key)):
+		if town_route(origin,Editor.center(option.at)).is_empty():
 			continue
-		var gap := guest.position.distance_squared_to(Editor.center(option.at))
-		if gap < distance and not town_route(guest.position,Editor.center(option.at)).is_empty():
-			best = option
-			distance = gap
-	return best
+		var choice := option
+		if type in Facilities.LEISURE_VENUES:
+			choice = option.duplicate()
+			choice["activity"] = editor.pieces[option.key][0]
+		available.append(choice)
+	available.sort_custom(func(a: Dictionary, b: Dictionary):
+		if type == Facilities.LIBRARY and guest.is_child and a.activity != b.activity:
+			return a.activity == "Story rug"
+		if type == Facilities.GARDEN:
+			var growth_a: int = leisure.crops.get(a.id,0)
+			var growth_b: int = leisure.crops.get(b.id,0)
+			if growth_a != growth_b:
+				return growth_a > growth_b
+		return origin.distance_squared_to(Editor.center(a.at)) < origin.distance_squared_to(Editor.center(b.at)))
+	return available
 
-func service_slot_taken(guest: CharacterBody3D, option: Dictionary) -> bool:
+func outdoor_meal_seats(include_tables := true) -> Array[Dictionary]:
+	var seats: Array[Dictionary] = []
+	for key: Vector4i in editor.pieces:
+		var item: Array = editor.pieces[key]
+		if item[0] == "Bench":
+			var forward: Vector2i = Editor.STEPS[posmod(2-item[1],4)]
+			var tiles: Array[Vector2i] = editor.cells(key,item)
+			for index in tiles.size():
+				var at := tiles[index]+forward
+				if bench_approach_open(editor.nodes[key],Editor.center(at)):
+					seats.append({"key":key,"face":tiles[index],"at":at,"bench_index":index})
+		elif include_tables and item[0] == "Picnic table":
+			var room: Routes.Room = graph.fixture_rooms.get(key)
+			if room != null:
+				for seat: Dictionary in room.service_slots.get("Picnic table",[]):
+					if seat.key == key:
+						seats.append(seat)
+	return seats
+
+func service_slot_taken(guest: CharacterBody3D, option: Dictionary, type := "") -> bool:
 	return routines.values().any(func(routine):
-		return routine.resident != guest and not routine.visit_id.is_empty() and not routine.slot.is_empty() and (routine.slot.key == option.key or routine.slot.at == option.at))
+		if routine.resident == guest:
+			return false
+		if routine.resident.sitting and Editor.cell_at(routine.resident.sit_anchor) in [option.at,option.get("seat")]:
+			return true
+		if type == Facilities.HOME_MEAL and routine.resident.sitting and Editor.cell_at(routine.resident.position) == option.seat:
+			return true
+		if type in [Facilities.MAKEUP,Facilities.CINEMA,Facilities.RESTAURANT,Facilities.SUSHI] and is_instance_valid(routine.manual_seat) and routine.manual_seat == editor.nodes.get(option.key):
+			return true
+		if type == Facilities.MOVIE_NIGHT and routine.visit_id == type and option.has("screen") and routine.slot.get("screen") == option.screen and routine.slot.key != option.key:
+			return true
+		if not routine.visit_id.is_empty() and routine.slot.has("seat") and option.has("seat") and (
+				type == Facilities.HOME_MEAL or facility_type(routine.visit_id) == Facilities.HOME_MEAL):
+			return routine.slot.at == option.at or routine.slot.seat == option.seat
+		return (not routine.visit_id.is_empty() and not routine.slot.is_empty() and
+			(routine.slot.at == option.at or (type not in ["Café",Facilities.FISHING,Facilities.TREE_POSE,Facilities.PASTRIES,Facilities.GARDEN,Facilities.PICNIC,Facilities.ARCADE,Facilities.LIBRARY,Facilities.BAKERY,Facilities.MOVIE_NIGHT] and routine.slot.key == option.key))))
 
 func makeup_wait_slot(id: String, guest: CharacterBody3D) -> Dictionary:
 	var room: Routes.Room = graph.structure_rooms[id]
@@ -759,7 +1248,7 @@ func remove_stand_jobs(member_id: String) -> void:
 				stand_workers[id] = staff
 
 func assign_stand(id: String, worker: CharacterBody3D, replace := -1) -> bool:
-	if not stands.has(id) or save_error:
+	if not stands.has(id) or save_error or (worker != null and worker.is_child):
 		return false
 	var staff: Array = stand_workers.get(id,[]).duplicate()
 	if replace >= staff.size() or (worker != null and (not has_reachable_bed(worker) or worker.resident_id in staff or (replace < 0 and staff.size() >= MAX_STAFF))):
@@ -853,14 +1342,96 @@ func can_use_fridge(member: CharacterBody3D, location: Routes.Room) -> bool:
 		or (location.structures.size() == 1 and facility_type(location.structures[0]) == Facilities.GROCERY and facility_jobs.get(member.resident_id) == location.structures[0]))
 
 func has_meal(resident: CharacterBody3D) -> bool:
+	if leisure.count(resident,"produce") > 0 or leisure.count(resident,"pastries") > 0:
+		return true
 	for room in graph.rooms:
 		if can_use_fridge(resident,room) and room.fridges.keys().any(func(id): return food_stock(id) > 0):
 			return true
 	return not stand_sources("Fast food cart",resident).is_empty() or graph.structure_types.keys().any(
-		func(id): return facility_type(id) in ["Café","Restaurant"] and not visit_slot(id,resident).is_empty())
+		func(id): return facility_type(id) in Facilities.MEAL_VENUES and not visit_slot(id,resident).is_empty())
 
 func product_stock(plot: int, product: String) -> int:
-	return grocery_stock.get(plot,{}).get(product,GROCERY_STOCK)
+	return grocery_stock.get(plot,{}).get(product,GROCERY_STOCK if product in STAPLES else 0)
+
+func update_crop_art() -> void:
+	for id: String in crop_beds:
+		var ready_at: float = crop_ready_at.get_or_add(id,game_time+CROP_GROW_SECONDS)
+		var growth := clampf(1.0-(ready_at-game_time)/CROP_GROW_SECONDS,0.0,1.0)
+		var plants: Node3D = crop_beds[id]
+		plants.scale.y = lerpf(.16,1.0,growth)
+
+func farm_delivery_slot(register: int) -> Dictionary:
+	var room := store(register)
+	if room == null or not room.grocery_problem.is_empty():
+		return {}
+	return room.slots["Grocery shelf"]
+
+func update_farm_bunny() -> void:
+	if bunny != null:
+		if game_time >= bunny_leaves_at:
+			shoo_bunny()
+		return
+	if game_time < next_bunny_at:
+		return
+	var sites := graph.structure_types.keys()
+	sites.shuffle()
+	for id: String in sites:
+		if facility_type(id) != Facilities.FARM or not facility_ready(id):
+			continue
+		for target: Dictionary in graph.structure_rooms[id].service_slots.get(Facilities.CROP_BED,[]):
+			if crop_ready_at[target.id]-game_time > CROP_GROW_SECONDS*.4:
+				continue
+			var at := Editor.center(target.at)
+			var worker := facility_worker(id)
+			if town_route(worker.position,at).is_empty():
+				continue
+			bunny_farm = id
+			bunny_slot = target
+			bunny_leaves_at = game_time+45.0
+			bunny = Editor.FacilityArt.garden_bunny(editor)
+			var toward := Editor.center(target.face)-at
+			bunny.position = at+toward*.57+Vector3.UP*.29
+			bunny.rotation.y = atan2(toward.x,toward.z)
+			return
+
+func shoo_bunny() -> void:
+	if bunny == null:
+		return
+	var runner := bunny
+	bunny = null
+	var start := runner.position
+	var ground := Editor.center(bunny_slot.at)
+	var toward := ground-start
+	toward.y = 0.0
+	var away := toward.normalized().rotated(Vector3.UP,.65)
+	runner.rotation.y = atan2(away.x,away.z)
+	var escape := runner.create_tween()
+	escape.tween_method(func(distance: float):
+		runner.position = start+away*distance
+		runner.position.y = lerpf(start.y,ground.y,smoothstep(0.0,.85,distance))+absf(sin(distance*4.7))*.24,
+		0.0,2.7,.85)
+	escape.tween_callback(runner.queue_free)
+	bunny_farm = ""
+	bunny_slot = {}
+	next_bunny_at = game_time+randf_range(65.0,110.0)
+
+func finish_farm_delivery(member: CharacterBody3D, bed: String, register: int) -> bool:
+	var dropoff := farm_delivery_slot(register)
+	if (save_error or dropoff.is_empty() or member.position.distance_to(Editor.center(dropoff.at)) >= .14
+		or not crop_beds.has(bed) or crop_ready_at[bed] > game_time):
+		return false
+	var previous: Dictionary = grocery_stock.get(register,{}).duplicate()
+	var inventory: Dictionary = grocery_stock.get_or_add(register,{})
+	for crop: String in Facilities.CROPS:
+		inventory[crop] = product_stock(register,crop)+HARVEST_SIZE
+	var ready_at: float = crop_ready_at[bed]
+	crop_ready_at[bed] = game_time+CROP_GROW_SECONDS
+	if save_state():
+		update_crop_art()
+		return true
+	grocery_stock[register] = previous
+	crop_ready_at[bed] = ready_at
+	return false
 
 func checkout(member: CharacterBody3D, plot: int, product: String) -> bool:
 	var location := store(plot)
@@ -882,7 +1453,7 @@ func checkout(member: CharacterBody3D, plot: int, product: String) -> bool:
 
 func low_grocery_section(register: int) -> String:
 	for fixture in STOCK_FIXTURES:
-		for product: String in PRODUCTS:
+		for product: String in STAPLES:
 			if (product in CHILLED) == (fixture == "Fridge") and product_stock(register,product) <= LOW_STOCK:
 				return fixture
 	return ""
@@ -910,8 +1481,8 @@ func restock_grocery_section(member: CharacterBody3D, register: int, fixture: St
 		return false
 	var previous: Dictionary = grocery_stock.get(register,{}).duplicate()
 	var inventory: Dictionary = grocery_stock.get_or_add(register,{})
-	for product: String in PRODUCTS:
-		if (product in CHILLED) == (fixture == "Fridge"):
+	for product: String in STAPLES:
+		if (product in CHILLED) == (fixture == "Fridge") and product_stock(register,product) <= GROCERY_STOCK:
 			inventory.erase(product)
 	if save_state():
 		return true
@@ -921,6 +1492,9 @@ func restock_grocery_section(member: CharacterBody3D, register: int, fixture: St
 func restock_grocery(plot: int) -> void:
 	var previous: Dictionary = grocery_stock.get(plot,{})
 	grocery_stock[plot] = {}
+	for crop: String in Facilities.CROPS:
+		if previous.has(crop) and (crop not in STAPLES or previous[crop] > GROCERY_STOCK):
+			grocery_stock[plot][crop] = previous[crop]
 	if not save_state():
 		grocery_stock[plot] = previous
 
@@ -965,7 +1539,7 @@ func toggle_work(candidate: CharacterBody3D) -> void:
 	var previous := workers.duplicate()
 	if candidate in workers:
 		workers.erase(candidate)
-	elif has_reachable_bed(candidate) and has_workplace():
+	elif not candidate.is_child and has_reachable_bed(candidate) and has_workplace():
 		workers.append(candidate)
 	else:
 		return
@@ -982,6 +1556,8 @@ func decide(delta: float) -> void:
 	if next_decision > 0:
 		return
 	next_decision = 1.0
+	update_crop_art()
+	update_farm_bunny()
 	if crime.is_empty() and crime_day < floori(game_time/DAY) and fposmod(game_time,DAY) >= 8.5*HOUR:
 		for id: String in graph.structure_types:
 			if facility_type(id) == Facilities.POLICE and report_crime(id):
@@ -1059,6 +1635,7 @@ func assign_bed(candidate: CharacterBody3D, bed: String) -> bool:
 			households[member].reassign_bed(assigned)
 		else:
 			add_resident(member,assigned)
+	leisure.sync_art()
 	return true
 
 func save_state(bed_changes := {}) -> bool:
@@ -1077,13 +1654,17 @@ func save_state(bed_changes := {}) -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("home","beds",saved)
 	cfg.set_value("home","food",stock)
+	cfg.set_value("home","laundry_piles",laundry_piles.keys())
 	cfg.set_value("stands","time",game_time)
 	cfg.set_value("stands","workers",stand_workers)
 	if visitor_day == floori(game_time/DAY):
 		cfg.set_value("venues","visitors",venue_visitors)
 	cfg.set_value("grocery","stock",grocery_stock)
+	cfg.set_value("farms","ready_at",crop_ready_at)
+	cfg.set_value("venues","leisure",leisure.snapshot())
 	cfg.set_value("facilities","jobs",facility_jobs)
 	cfg.set_value("facilities","job_order",facility_jobs.keys())
+	cfg.set_value("facilities","waiters",restaurant_waiters)
 	cfg.set_value("facilities","crime",crime)
 	cfg.set_value("facilities","crime_day",crime_day)
 	cfg.set_value("facilities","crime_status",crime_status)
@@ -1097,6 +1678,7 @@ func save_state(bed_changes := {}) -> bool:
 		saved_routines[member.resident_id] = routines[member].snapshot()
 	cfg.set_value("home","routines",saved_routines)
 	cfg.set_value("social","friendships",friendships)
+	cfg.set_value("walking","trails",trail_counts)
 	if cfg.save(path+".tmp") != OK or DirAccess.rename_absolute(path+".tmp",path) != OK:
 		save_error = true
 		return false

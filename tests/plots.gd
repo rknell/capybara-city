@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Editor = preload("res://scripts/plot_editor.gd")
+const Routes = preload("res://scripts/home_routes.gd")
 var errors := 0
 
 func check(ok: bool, label: String) -> void:
@@ -18,7 +19,7 @@ func run() -> void:
 	e.open()
 	e.home_template(Vector2i(1,1))
 	var count := e.pieces.size()
-	check(count == 30,"template footprint")
+	check(count == 31,"template footprint includes the bathtub")
 	e.home_template(Vector2i(1,1))
 	check(e.pieces.size() == count and e.history.size() == 1,"preserve existing work")
 	e.tool = "Chair"
@@ -57,7 +58,7 @@ func run() -> void:
 	other.draw_wall_run(start,end)
 	check(other.stroke.size() == 12,"diagonal drag outlines a 3 by 3 room")
 	other.commit()
-	var unfinished = preload("res://scripts/home_routes.gd").new(other)
+	var unfinished := Routes.new(other)
 	check(not unfinished.room_at.has(Vector2i(-22,-15)),"walls alone do not form a finished house")
 	other.filling = true
 	other.tool = "Mint floor"
@@ -78,20 +79,99 @@ func run() -> void:
 	other.aim(start)
 	check(other.stroke.size() == 9,"floor fill stops at a doorway")
 	other.commit()
-	var routes = preload("res://scripts/home_routes.gd").new(other)
+	var routes := Routes.new(other)
 	check(routes.room_at.has(Vector2i(-22,-15)),"new floor finishes count as indoor flooring")
+	var facilities = Editor.Facilities
+	var home_styles: Array = facilities.BATHTUBS + facilities.COUNTERS + facilities.LAMPS + facilities.LIGHTS + facilities.FRIDGES + facilities.COUCHES + facilities.SINKS + facilities.TVS
+	for index in home_styles.size():
+		var cell := Vector2i(-20+2*(index%14),-10+2*floori(index/14.0))
+		var key := Vector4i(0,cell.x,cell.y,1)
+		var style: String = home_styles[index]
+		other.tool = style
+		other.aim(other.center(cell))
+		other.commit()
+		check(other.pieces.get(key,[""])[0] == style and other.nodes.has(key),"catalogue style places a model · "+style)
+	rug_placement(other)
 	var wallpaper_reload := Editor.new()
 	wallpaper_reload.path = other.path
 	root.add_child(wallpaper_reload)
-	check(wallpaper_reload.pieces == other.pieces,"new finishes survive reload")
+	check(wallpaper_reload.pieces == other.pieces,"new finishes and furniture styles survive reload")
 	wallpaper_reload.free()
 	DirAccess.remove_absolute(e.path)
 	await touch_workshop()
 	await expanded_island()
 	street_crossings()
+	path_preference_and_wear()
 	legacy_layout()
+	reshape_house()
 	print("World editor failures: ",errors)
 	quit(int(errors>0))
+
+func rug_placement(editor: Editor) -> void:
+	var floor := editor.pieces.duplicate()
+	for x in range(1,33):
+		for z in range(-24,-12):
+			floor[Vector4i(0,x,z,0)] = ["Oak floor",0]
+	editor.apply(floor)
+	for index in Editor.Facilities.RUGS.size():
+		var key := Vector4i(0,2+6*index,-18,Editor.RUG_LAYER)
+		var cell := Vector2i(key.y,key.z)
+		var style: String = Editor.Facilities.RUGS[index]
+		editor.tool = style
+		editor.turns = 0
+		editor.aim(editor.center(cell))
+		editor.commit()
+		var tiles := editor.cells(key,[style,0])
+		var depth := 4 if index < 3 else 6
+		var model: Node3D = editor.nodes.get(key)
+		check(model != null and tiles.size() == 4*depth and cell+Vector2i(3,depth-1) in tiles,
+			"rug places with the expected tile footprint · "+style)
+		if model != null:
+			var face := model.get_child(0) as MeshInstance3D
+			check(is_equal_approx(face.scale.x,4*Editor.STEP-.06) and is_equal_approx(face.scale.z,depth*Editor.STEP-.06)
+				and model.find_children("*","StaticBody3D",false,false).is_empty()
+				and tiles.all(func(tile): return not editor.occupied_cells.has(tile)),
+				"rug has the expected shape and stays walkable · "+style)
+		editor.aim(editor.center(cell+Vector2i.ONE))
+		check(editor.target == Editor.NONE,"another rug cannot overlap · "+style)
+	var circle := Vector4i(0,2,-18,Editor.RUG_LAYER)
+	var circle_center: Vector3 = editor.nodes[circle].position
+	var lens := Camera3D.new()
+	editor.add_child(lens)
+	lens.projection = Camera3D.PROJECTION_ORTHOGONAL
+	lens.size = 5
+	lens.look_at_from_position(circle_center+Vector3.UP*6,circle_center,Vector3.FORWARD)
+	var corner := editor.center(Vector2i(circle.y,circle.z))+Vector3(-.34,.08,-.34)
+	check(editor.pick(lens,lens.unproject_position(circle_center)) == circle
+		and editor.pick(lens,lens.unproject_position(corner)) == Vector4i(0,circle.y,circle.z,0),
+		"the rug is selectable inside its round edge and exposes the flooring in its corners")
+	lens.free()
+	var oval := Vector4i(0,26,-18,Editor.RUG_LAYER)
+	var anchor := Vector2i(oval.y,oval.z)
+	editor.grab(oval)
+	editor.rotate_in_place()
+	check(editor.pieces[oval][1] == 1 and editor.rug_cells.get(anchor+Vector2i(5,-3)) == oval,
+		"rotating an oval rug swaps its footprint axes")
+	var moved := oval+Vector4i(0,0,1,0)
+	editor.aim(editor.center(Vector2i(moved.y,moved.z)))
+	editor.commit()
+	check(editor.pieces.has(moved) and not editor.pieces.has(oval),"move a rotated rug")
+	editor.tool = "Chair"
+	var chair := Vector4i(0,moved.y+2,moved.z-2,1)
+	editor.aim(editor.center(Vector2i(chair.y,chair.z)))
+	editor.commit()
+	check(editor.pieces.has(chair) and editor.pieces.has(moved),"furniture can sit on a rug")
+	editor.demolish(moved)
+	check(not editor.pieces.has(moved) and editor.pieces.has(chair),"removing a rug leaves its furniture")
+	editor.undo()
+	check(editor.pieces.has(moved),"undo restores a rug under furniture")
+	editor.demolish(Vector4i(0,moved.y,moved.z,0))
+	check(not editor.pieces.has(moved),"removing flooring clears the rug it supports")
+	editor.undo()
+	check(editor.pieces.has(moved) and editor.pieces.has(chair),"undo restores the floor and rug")
+	editor.tool = "Wall"
+	editor.aim(editor.center(Vector2i(moved.y,moved.z))+Vector3(.38,0,0))
+	check(editor.target == Editor.NONE,"a wall cannot cut through the rug")
 
 func touch(at: Vector2, pressed: bool, index := 0) -> void:
 	var event := InputEventScreenTouch.new()
@@ -202,7 +282,7 @@ func touch_workshop() -> void:
 	var occupied: Vector2 = town.camera.unproject_position(town.editor.nodes[first].position+Vector3(0,.37,.42))
 	tap(occupied)
 	check(town.hud.bed_panel.visible and not town.building,"click bed in town opens its owner picker")
-	check(town.hud.bed_choices[0].disabled,"incomplete home cannot assign a bed")
+	check(not town.hud.bed_options.visible and not town.hud.bed_status.text.is_empty(),"incomplete home explains why the bed cannot be assigned")
 	town._close_bed_picker()
 	tap(build_button.get_global_rect().get_center())
 	check(town.building,"the Build button reopens the world workshop")
@@ -320,14 +400,44 @@ func expanded_island() -> void:
 		var bed: Dictionary = house.beds.values()[0]
 		check(not town.home.town_route(town.residents[0].position,editor.center(bed.at)).is_empty(),"residents can route to a distant bed")
 		check(town.home.assign_bed(town.residents[0],bed.id),"a resident can move into the distant home")
-	var outdoor_objects: Array = editor.CATALOG["Outdoors"].filter(func(item): return item not in editor.STREETS)
+	town._build_action("Type:Outdoor space")
+	var outdoor_objects := ["Tree","Fast food cart","Bench","Pond","Grocery stand","Water"]
 	for index in outdoor_objects.size():
 		var item: String = outdoor_objects[index]
 		town._build_action("Outdoors")
 		town._build_action(item)
-		var cell := anchor+Vector2i(6,index*2-3)
-		tap(town.camera.unproject_position(editor.center(cell)))
-		check(editor.pieces.get(Vector4i(0,cell.x,cell.y,1),[""])[0] == item,item+" is placeable outside the building")
+		var layer := 0 if item == "Water" else 1
+		var cell := anchor+Vector2i(6,-5 if item == "Water" else index*2-3)
+		tap(town.camera.unproject_position(editor.center(cell)+Vector3.UP*.06))
+		check(editor.pieces.get(Vector4i(0,cell.x,cell.y,layer),[""])[0] == item,item+" is placeable outside the building")
+	var garden := anchor+Vector2i(13,-4)
+	town.town_focus = editor.center(garden+Vector2i(3,3))
+	town._update_camera()
+	await process_frame
+	await process_frame
+	var items: Array = editor.Landscape.ITEMS
+	for index in items.size():
+		var item: String = items[index]
+		var button: Button = town.hud.choices[item]
+		if not button.visible:
+			tap(town.hud.palette_arrows[1].get_global_rect().get_center())
+			await process_frame
+		check(button.is_visible_in_tree() and button.icon != null,item+" has a catalogue card")
+		tap(button.get_global_rect().get_center())
+		check(editor.tool == item,item+" can be selected from its page")
+		var cell := garden+Vector2i(index%4*2,index/4*2)
+		var key := Vector4i(0,cell.x,cell.y,1)
+		tap(town.camera.unproject_position(editor.center(cell)+Vector3.UP*.06))
+		check(editor.pieces.get(key,[""])[0] == item and editor.nodes.has(key),item+" places a model")
+		check(town.home.graph.blocked(cell),item+" reserves its tile for resident routing")
+	var birdhouse := garden+Vector2i(2,6)
+	var birdhouse_key := Vector4i(0,birdhouse.x,birdhouse.y,1)
+	town._build_action("Move")
+	tap(town.camera.unproject_position(editor.center(birdhouse)+Vector3.UP*.75))
+	town._build_action("Rotate")
+	check(editor.pieces.get(birdhouse_key,["",0]) == ["Birdhouse",1],"a placed birdhouse can be rotated")
+	town._build_action("Undo")
+	check(editor.pieces.get(birdhouse_key,["",0]) == ["Birdhouse",0],"Undo restores the previous orientation")
 	var reloaded := Editor.new()
 	reloaded.path = editor.path
 	root.add_child(reloaded)
@@ -402,6 +512,57 @@ func street_crossings() -> void:
 	DirAccess.remove_absolute(editor.path)
 	town.free()
 
+func path_preference_and_wear() -> void:
+	var town = load("res://scenes/town.tscn").instantiate()
+	var editor: Editor = town.editor
+	editor.path = "user://trail-test-%s.cfg" % OS.get_process_id()
+	town.home.path = editor.path + ".home"
+	root.add_child(town)
+	var start := editor.center(Vector2i.ZERO)
+	var finish := editor.center(Vector2i(6,0))
+	var grass_middle := editor.center(Vector2i(3,0))
+	for depth in [6,7,8]:
+		var layout := {}
+		for z in range(depth+1):
+			layout[Vector4i(0,0,z,0)] = ["Path",0]
+			layout[Vector4i(0,6,z,0)] = ["Path",0]
+		for x in range(1,6):
+			layout[Vector4i(0,x,depth,0)] = ["Path",0]
+		editor.apply(layout)
+		var route: Array[Vector3] = town.home.town_route(start,finish)
+		check(not route.is_empty() and (grass_middle in route) == (depth >= 7),
+			"grass shortcut requires at least 70%% savings (detour depth %d)" % depth)
+	check(town.home.trail_counts.is_empty(),"planning a shortcut does not wear the grass")
+	for pass_index in range(town.home.TRAIL_PASSES):
+		for x in range(6):
+			var a := editor.center(Vector2i(x,0))
+			var b := editor.center(Vector2i(x+1,0))
+			if pass_index%2 == 0:
+				town.home.record_walk(a,b)
+			else:
+				town.home.record_walk(b,a)
+		town.home.record_walk(start,editor.center(Vector2i.DOWN))
+		check(town.home.trail_layer.get_child_count() == (6 if pass_index+1 == town.home.TRAIL_PASSES else 0),
+			"traffic in both directions wears only the grass shortcut after enough passes")
+	check(town.home.save_state(),"save grass wear with the town")
+	var reloaded = load("res://scenes/town.tscn").instantiate()
+	reloaded.editor.path = editor.path
+	reloaded.home.path = town.home.path
+	root.add_child(reloaded)
+	check(reloaded.home.trail_layer.get_child_count() == 6,"worn grass reappears after reopening the town")
+	reloaded.free()
+	editor.tool = "Path"
+	editor.paint_area(start,finish)
+	editor.commit()
+	check(town.home.trail_layer.get_child_count() == 0,"paving the shortcut covers the worn grass")
+	editor.undo()
+	check(town.home.trail_layer.get_child_count() == 6,"undo uncovers the worn grass")
+	editor.apply({Vector4i.ZERO:["Path",0],Vector4i(0,6,0,0):["Path",0]})
+	check(grass_middle in town.home.town_route(start,finish),"disconnected paths still allow reaching destinations over grass")
+	DirAccess.remove_absolute(editor.path)
+	DirAccess.remove_absolute(town.home.path)
+	town.free()
+
 func legacy_layout() -> void:
 	var path := "user://legacy-world-test-%s.cfg" % OS.get_process_id()
 	var cfg := ConfigFile.new()
@@ -424,6 +585,88 @@ func legacy_layout() -> void:
 	check(cfg.has_section("world"),"first edit saves the migrated world layout")
 	editor.free()
 	DirAccess.remove_absolute(path)
+
+func reshape_house() -> void:
+	var editor := Editor.new()
+	editor.path = "user://reshape-house-test-%s.cfg" % OS.get_process_id()
+	root.add_child(editor)
+	var anchor := Vector2i(1,1)
+	var id := editor.structure_template(anchor,Editor.Facilities.HOME)
+	var bed := Vector4i(0,1,1,1)
+	var bed_id: String = editor.pieces[bed][2]
+	editor.grab(bed)
+	editor.aim(editor.center(Vector2i(3,1)))
+	editor.commit()
+	var original := editor.pieces.duplicate()
+
+	editor.tool = "Sage wall"
+	var divider := editor.center(Vector2i(2,1))-Vector3.RIGHT*Editor.STEP*.49
+	editor.draw_wall_run(divider,divider+Vector3.BACK*Editor.STEP*2)
+	editor.commit()
+	var graph := Routes.new(editor)
+	check(graph.structure_id(Vector2i(3,1)) == id and graph.structure_id(anchor).is_empty(),
+		"the original home ID follows the furnished side of a new wall")
+	check(graph.bed_rooms.get(bed_id) == graph.structure_rooms.get(id),"the moved home keeps its original bed ID")
+	var spare: Routes.Room = graph.room_at.get(anchor)
+	check(spare != null and spare.doors.is_empty() and not spare.problem.is_empty(),
+		"the enclosed spare space has its own room and needs an entrance")
+
+	editor.tool = "Door"
+	editor.aim(editor.center(anchor)-Vector3.BACK*Editor.STEP*.49)
+	editor.commit()
+	graph = Routes.new(editor)
+	check(not graph.room_at[anchor].doors.is_empty() and graph.room_at[anchor] != graph.structure_rooms[id],
+		"the spare space can get its own exterior door")
+	editor.undo()
+
+	editor.preview_demolition(editor.center(anchor),editor.center(anchor+Vector2i(0,2)))
+	editor.demolish_stroke()
+	graph = Routes.new(editor)
+	check(graph.structure_rooms.has(id) and not graph.enclosed.has(anchor) and editor.pieces.get(Vector4i(0,2,1,2)) == ["Sage wall",0],
+		"bulldozing the detached space keeps its existing shared wall")
+	editor.undo()
+	editor.undo()
+	check(editor.pieces == original and editor.structures[id].cell == anchor,"undo restores the original house after a split")
+
+	editor.preview_demolition(editor.center(anchor),editor.center(anchor+Vector2i(0,2)))
+	editor.demolish_stroke()
+	graph = Routes.new(editor)
+	check(graph.structure_id(Vector2i(3,1)) == id and not graph.enclosed.has(anchor),
+		"the bulldozer removes the old anchor and keeps the retained rooms enclosed under the same ID")
+	check(graph.structure_rooms[id].cells.size() == 9 and not graph.structure_rooms[id].doors.is_empty(),
+		"the shortened home keeps its remaining floor and exterior door")
+	check(not editor.pieces.has(Vector4i(0,1,3,1)) and not editor.pieces.has(Vector4i(0,1,1,2)),
+		"bulldozing the strip removes furniture and its original outer wall")
+	for z in range(1,4):
+		check(editor.pieces.get(Vector4i(0,2,z,2),[""])[0] in Editor.WALL_FINISHES,"bulldozer caps every exposed edge")
+	var reloaded := Editor.new()
+	reloaded.path = editor.path
+	root.add_child(reloaded)
+	check(reloaded.structures == editor.structures and reloaded.pieces == editor.pieces,
+		"new walls and the reanchored home survive reload")
+	reloaded.free()
+	editor.undo()
+	check(editor.pieces == original and editor.structures[id].cell == anchor,"one undo restores the whole bulldozer cut")
+
+	editor.demolish(Vector4i(0,4,3,0))
+	graph = Routes.new(editor)
+	check(graph.structure_rooms[id].cells.size() == 11 and not graph.enclosed.has(Vector2i(4,3)),
+		"tapping indoor flooring cuts and encloses one tile")
+	editor.preview_demolition(editor.center(Vector2i(3,3)),editor.center(Vector2i(4,3)))
+	editor.demolish_stroke()
+	graph = Routes.new(editor)
+	check(graph.structure_rooms.has(id) and graph.structure_rooms[id].cells.size() == 10,
+		"a cut that includes grass preserves the wall around the retained corner")
+	editor.undo()
+	editor.undo()
+
+	editor.preview_demolition(editor.center(anchor),editor.center(anchor+Vector2i(3,2)))
+	editor.demolish_stroke()
+	check(not editor.structures.has(id),"bulldozing an entire house removes its designation")
+	editor.undo()
+	check(editor.pieces == original and editor.structures.has(id),"undo restores a bulldozed house")
+	DirAccess.remove_absolute(editor.path)
+	editor.free()
 
 func drag_touch(at: Vector2, change: Vector2) -> void:
 	var event := InputEventScreenDrag.new()

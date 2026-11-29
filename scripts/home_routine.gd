@@ -3,12 +3,31 @@ extends RefCounted
 const Resident = preload("res://scripts/resident.gd")
 const Art = preload("res://scripts/toy_art.gd")
 const Facilities = preload("res://scripts/facilities.gd")
+const FacilityArt = preload("res://scripts/facility_art.gd")
+const Playground = preload("res://scripts/playground_art.gd")
 const DoctorExam = preload("res://scripts/doctor_exam.gd")
 const SkinCare = preload("res://scripts/skin_care.gd")
+const Kitchen = preload("res://scripts/kitchen_art.gd")
+const HomeArt = preload("res://scripts/home_art.gd")
 const DECAY := {"Hunger":1.15,"Tiredness":.64,"Boredom":.53,"Friendship":.46,"Hygiene":.41,"Fitness":.30,"Health":.23,"Beauty":.27,"Skin care":.34}
 const ACTIVITIES := {"Hunger":"Eat","Tiredness":"Sleep","Boredom":"Play","Friendship":"Chat","Hygiene":"Wash"}
 const ACTIVITY_SECONDS := {"Eat":2.8,"Sleep":4.0,"Play":3.2,"Chat":4.4,"Wash":2.7,"Exercise":4.0,"Water plant":2.0}
 const FACILITY_SECONDS := 4.0
+const COOK := "Use kitchen appliance"
+const LAUNDRY := "Laundry"
+enum LaundryStep { WASH, DRY, FOLD, STORE }
+const LAUNDRY_TIMES := [3.5,3.0,2.0,1.4]
+const LAUNDRY_WALK := ["Taking laundry to the washer","Taking laundry to the dryer","Finding a place to fold","Taking clothes to the wardrobe"]
+const LAUNDRY_WORK := ["Washing clothes","Drying clothes","Folding clothes","Putting clothes away"]
+const HELD_CLOTHES := Vector3(0,.56,.43)
+var laundry_step := LaundryStep.WASH
+var last_laundry_day := -1
+const SNACK_SECONDS := 1.3
+const SNACK_LIMIT := 85.0
+var kitchen: Kitchen
+var cook_slot := {}
+var cooked_dish := ""
+var next_appliance := 0
 const SHOPPING := "Buy: "
 var checkout_plot := -1
 var shopping_step := 0
@@ -17,19 +36,31 @@ var refill_product := ""
 var grocery_bag: Node3D
 const REFILL := "Refill fridge:"
 const VISIT := "Visit stand:"
+const TAKEAWAY := "Eat takeaway"
+const BOBA_WALK := "Walk with boba"
+const BOBA_SECONDS := 10.0
+var boba_remaining := 0.0
 var work_id := ""
 var stand_visit := ""
 const FACILITY := "Visit facility:"
 const LEAVE_MAKEUP := "Leave makeup shop:"
 var visit_id := ""
+var outing_partner: CharacterBody3D
+var outing_arrived := false
+var picnic_grill := {}
+var carried_meal := ""
+var next_outing := {}
 var waited_for_doctor := false
 var exam: DoctorExam
 var skin_care: SkinCare
 var service_call := ""
+var drinks_collected := false
 var restock_register := -1
 var restock_fixture := ""
 var stocking_time := 0.0
 var restock_retry := 0.0
+var farm_task := {}
+var farm_crate: Node3D
 var investigating_crime := false
 var investigation_time := 0.0
 var duty_retry := 0.0
@@ -49,7 +80,8 @@ var manual_seat: Node3D
 var retry := 0.0
 var message := "Free time"
 var activity_error := ""
-var food: MeshInstance3D
+var food: Node3D
+var takeaway_bite: Node3D
 var using_fridge := ""
 var meal_seat := {}
 var groceries := false
@@ -62,6 +94,7 @@ var chat_remaining := 0.0
 var chat_wait := 0.0
 var at_chat_spot := false
 var chat_tone := ""
+var chat_line_index := 0
 var chat_response := ""
 var chat_destination = null
 var chat_bench: Node3D
@@ -84,9 +117,14 @@ func snapshot() -> Dictionary:
 		saved_queue.pop_front()
 	if chat_bench != null:
 		saved_queue.erase("Chat")
+	if outing_partner != null or visit_id in [Facilities.TREE_POSE,Facilities.PASTRIES]:
+		saved_queue.erase(FACILITY+visit_id)
 	return {
 		"needs": needs.duplicate(),
 		"class_day":last_class_day,
+		"laundry_day":last_laundry_day,
+		"laundry_step":laundry_step,
+		"boba_remaining":boba_remaining,
 		"blush":resident.has_blush,
 		"queue": saved_queue,
 		"position": resident.sit_anchor if resident.sitting else resident.position,
@@ -94,6 +132,7 @@ func snapshot() -> Dictionary:
 		"refill_trip": [checkout_plot,shopping_step,refill_product] if not refill_product.is_empty() else [],
 		"chat_partner": chat_partner.resident_id if chat_partner != null and chat_bench == null else "",
 		"chat_tone": chat_tone,
+		"chat_line_index": chat_line_index,
 		"nearby_chat": nearby_chat,
 		"chat_remaining": chat_remaining,
 		"chat_destination": chat_destination if chat_bench == null else null,
@@ -105,6 +144,12 @@ func restore(state: Dictionary, residents_by_id: Dictionary) -> void:
 	var day = state.get("class_day",-1)
 	if day is int:
 		last_class_day = day
+	var laundry_day = state.get("laundry_day",-1)
+	if laundry_day is int:
+		last_laundry_day = laundry_day
+	var step = state.get("laundry_step")
+	if step is int and step >= LaundryStep.WASH and step <= LaundryStep.STORE:
+		laundry_step = step
 	var saved_needs = state.get("needs")
 	if saved_needs is Dictionary:
 		for need: String in needs:
@@ -119,12 +164,17 @@ func restore(state: Dictionary, residents_by_id: Dictionary) -> void:
 		for action in actions:
 			if not action is String or action in queue:
 				continue
-			if action in ACTIVITIES.values() or (action.begins_with(REFILL) and resident in home.refill_members(action.trim_prefix(REFILL))) or (action.begins_with(VISIT) and home.stands.has(action.trim_prefix(VISIT))):
+			if action in ACTIVITIES.values() or action in [TAKEAWAY,BOBA_WALK,LAUNDRY] or (action.begins_with(REFILL) and resident in home.refill_members(action.trim_prefix(REFILL))) or (action.begins_with(VISIT) and home.stands.has(action.trim_prefix(VISIT))):
 				queue.append(action)
-			elif action.begins_with(FACILITY) and home.can_visit(action.trim_prefix(FACILITY),resident):
-				queue.append(action)
+			elif action.begins_with(FACILITY):
+				var id: String = action.trim_prefix(FACILITY)
+				if home.facility_type(id) != Facilities.HOME_MEAL and home.can_visit(id,resident):
+					queue.append(action)
 			elif resident.has_blush and action.begins_with(LEAVE_MAKEUP) and home.facility_type(action.trim_prefix(LEAVE_MAKEUP)) == Facilities.MAKEUP:
 				queue.append(action)
+	var remaining_boba = state.get("boba_remaining",BOBA_SECONDS)
+	if BOBA_WALK in queue and (remaining_boba is float or remaining_boba is int) and is_finite(float(remaining_boba)):
+		boba_remaining = clampf(remaining_boba,.01,BOBA_SECONDS)
 	var has_groceries = state.get("groceries",false)
 	groceries = has_groceries is bool and has_groceries and not queue.is_empty() and queue[0].begins_with(REFILL)
 	var trip = state.get("refill_trip",[])
@@ -142,6 +192,9 @@ func restore(state: Dictionary, residents_by_id: Dictionary) -> void:
 		chat_partner = residents_by_id.get(state.get("chat_partner"))
 		if home.CHAT_LINES.has(state.get("chat_tone")):
 			chat_tone = state.chat_tone
+			var line_index = state.get("chat_line_index",0)
+			if line_index is int and line_index >= 0 and line_index < home.CHAT_LINES[chat_tone].size():
+				chat_line_index = line_index
 			var remaining = state.get("chat_remaining",ACTIVITY_SECONDS["Chat"])
 			if nearby_chat:
 				chat_remaining = clampf(remaining,.01,ACTIVITY_SECONDS["Chat"]) if remaining is float and is_finite(remaining) else ACTIVITY_SECONDS["Chat"]
@@ -158,30 +211,67 @@ func happiness() -> float:
 func need_rates() -> Dictionary:
 	var active := timer > 0 and not nearby_chat
 	var action := queue[0] if active and not queue.is_empty() else ""
-	var seconds: float = ACTIVITY_SECONDS.get(action,0.0)
+	var seconds: float = ACTIVITY_SECONDS.get("Eat" if action == TAKEAWAY else action,0.0)
 	var recovered: Array = ["Fitness"] if action == "Exercise" else []
-	if active and not visit_id.is_empty() and not slot.get("waiting",false) and (home.facility_type(visit_id) != "Doctor" or waited_for_doctor):
-		recovered = Facilities.TYPES.get(home.facility_type(visit_id),{}).get("needs",[])
-		seconds = FACILITY_SECONDS
+	if action == TAKEAWAY:
+		recovered = ["Hunger"]
+	if kitchen != null:
+		recovered = ["Hunger"]
+		seconds = Kitchen.SECONDS + (SNACK_SECONDS if action == COOK else 0.0)
+	if active and not visit_id.is_empty() and picnic_grill.is_empty() and not slot.get("waiting",false) and (home.facility_type(visit_id) != "Doctor" or waited_for_doctor):
+		recovered = visit_needs(home.facility_type(visit_id))
+		seconds = visit_seconds(home.facility_type(visit_id))
 	var rates := {}
 	var total := 0.0
 	for need: String in needs:
 		var rate: float = -DECAY[need]*(.25 if not work_id.is_empty() else 1.0) if needs[need] > 0 else 0.0
 		if seconds > 0 and (ACTIVITIES.get(need) == action or need in recovered):
 			rate = (100.0-needs[need])/seconds
+			if kitchen != null and need == "Hunger":
+				rate = (snack_fullness()-needs[need])/seconds
+			elif action == "Eat" and need == "Hunger":
+				rate = (meal_fullness()-needs[need])/seconds
 		rates[need] = rate
 		total += rate
 	rates["Happiness"] = total / needs.size()
 	return rates
 
+func visit_seconds(type: String) -> float:
+	match type:
+		Facilities.CINEMA,Facilities.MOVIE_NIGHT:
+			return 10.0
+		Facilities.FISHING,Facilities.RESTAURANT,Facilities.SUSHI,Facilities.PICNIC,Facilities.POTTERY,Facilities.SPRINGS:
+			return 7.0
+	return FACILITY_SECONDS
+
+func visit_needs(type: String) -> Array:
+	if type == Facilities.MOVIE_NIGHT:
+		return []
+	if type == Facilities.HOME_MEAL:
+		return ["Hunger","Friendship"]
+	if type == Facilities.PASTRIES:
+		return ["Hunger","Friendship"] if outing_partner != null else ["Hunger"]
+	if type == Facilities.BAKERY:
+		return []
+	if type in [Facilities.FISHING,Facilities.TREE_POSE]:
+		return ["Boredom","Friendship"] if outing_partner != null else ["Boredom"]
+	return Facilities.TYPES[type].needs
+
 func issue() -> String:
-	if not bed_id.is_empty():
-		var residence = home.bed_plot(bed_id)
-		if residence == null:
-			return "Their assigned bed is missing."
-		if not residence.beds.has(bed_id):
-			return "Can’t reach their bed."
-	return activity_error
+	var housing_issue := bed_issue()
+	if housing_issue.is_empty():
+		return activity_error
+	return housing_issue if activity_error.is_empty() else housing_issue + "\n" + activity_error
+
+func bed_issue() -> String:
+	if bed_id.is_empty():
+		return "No bed assigned."
+	var residence = home.bed_plot(bed_id)
+	if residence == null:
+		return "Their assigned bed is missing."
+	if not home.has_reachable_bed(resident):
+		return "Can’t reach their bed."
+	return ""
 
 func move_in(bed: String) -> void:
 	bed_id = bed
@@ -191,7 +281,10 @@ func move_in(bed: String) -> void:
 func request(action: String) -> void:
 	if action != "Chat" and chat_bench != null:
 		resolve_chat(false)
+	if outing_partner != null and action != FACILITY+visit_id:
+		finish(false)
 	if action not in queue:
+		clear_farm_task()
 		clear_store_restock()
 		queue.append(action)
 		if queue.size() == 1:
@@ -266,12 +359,22 @@ func cancel(action: String) -> void:
 		resolve_chat(false)
 		return
 	if not queue.is_empty() and queue[0] == action:
+		if action == LAUNDRY:
+			laundry_step = LaundryStep.WASH
+			last_laundry_day = floori(home.game_time/home.DAY)
 		finish(false)
 	else:
 		queue.erase(action)
 
 func reassign_bed(bed: String) -> void:
+	if home.facility_type(visit_id) == Facilities.HOME_MEAL:
+		finish(false)
 	bed_id = bed
+	if not queue.is_empty() and queue[0] == LAUNDRY:
+		stop_using()
+		plan()
+	if not queue.is_empty() and queue[0] == "Wash" and slot not in home_bathtub_slots():
+		finish(false)
 	if not queue.is_empty() and queue[0] == "Sleep":
 		stop_using()
 		plan()
@@ -279,9 +382,21 @@ func reassign_bed(bed: String) -> void:
 		request("Sleep")
 
 func refresh() -> void:
+	clear_farm_task()
 	clear_store_restock()
+	if not queue.is_empty() and queue[0] == LAUNDRY:
+		stop_using()
+		plan()
+		return
 	if chat_bench != null:
 		resolve_chat(false)
+		return
+	if not cook_slot.is_empty() and not using_fridge.is_empty():
+		var room = home.graph.fixture_rooms.get(slot.key)
+		if (room == null or home.fridge_slot(using_fridge).get("key") != slot.key
+			or cook_slot not in room.kitchen_slots or (kitchen != null and kitchen.appliance.is_queued_for_deletion())
+			or (kitchen == null and not route_to(home.editor.center(cook_slot.at),message))):
+			finish(false)
 		return
 	if not meal_seat.is_empty():
 		var room = home.graph.fixture_rooms.get(slot.key)
@@ -301,7 +416,17 @@ func refresh() -> void:
 			stand_up()
 		return
 	if direct_fixture != null:
-		if direct_fixture.is_queued_for_deletion() or home.editor.occupied_cells.has(slot.at) or not home.graph.edge(slot.at,slot.face).is_empty():
+		if (direct_fixture.is_queued_for_deletion() or home.editor.occupied_cells.has(slot.at) or not home.graph.edge(slot.at,slot.face).is_empty()
+			or (queue[0] == "Wash" and slot not in home_bathtub_slots())):
+			finish(false)
+		return
+	if outing_partner != null or visit_id in [Facilities.TREE_POSE,Facilities.PASTRIES] or home.facility_type(visit_id) in Facilities.LEISURE_VENUES:
+		if not picnic_grill.is_empty():
+			var room = home.graph.structure_rooms.get(visit_id)
+			if room == null or picnic_grill not in room.service_slots.get("Barbecue",[]):
+				finish(false)
+				return
+		if slot not in home.visit_options(visit_id,resident,false,slot.get("activity","")) or (timer <= 0 and not outing_arrived and not route_to(home.editor.center(picnic_grill.get("at",slot.at)),message)):
 			finish(false)
 		return
 	if not visit_id.is_empty():
@@ -315,7 +440,17 @@ func refresh() -> void:
 		return
 	if queue.is_empty():
 		return
-	if stand_visit.is_empty() and timer > 0 and (slot.is_empty() or home.editor.pieces.has(slot.key)):
+	if queue[0] == TAKEAWAY:
+		stop_using()
+		plan()
+		return
+	if queue[0] == BOBA_WALK:
+		plan()
+		return
+	if queue[0] == "Wash" and timer > 0 and not slot.is_empty():
+		if slot in home_bathtub_slots():
+			return
+	elif stand_visit.is_empty() and timer > 0 and (slot.is_empty() or home.editor.pieces.has(slot.key)):
 		var item: Array = home.editor.pieces.get(slot.get("key"),[])
 		if slot.is_empty() or (item.size() == 3 and item[2] == slot.id):
 			return
@@ -325,7 +460,9 @@ func refresh() -> void:
 func choose_activity() -> void:
 	if being_carried or nearby_chat or chat_preview or restock_register >= 0 or resident == home.controlled:
 		return
-	if not work_id.is_empty() or not queue.is_empty() or retry > 0 or resident.sitting:
+	if not work_id.is_empty() or not queue.is_empty() or not farm_task.is_empty() or retry > 0 or resident.sitting:
+		return
+	if waypoints.is_empty() and plan_farm_task():
 		return
 	if resident.is_child and last_class_day != floori(home.game_time/home.DAY):
 		for id: String in home.graph.structure_types:
@@ -335,8 +472,16 @@ func choose_activity() -> void:
 		var makeup_shop: String = home.preferred_makeup_shop(resident)
 		if not makeup_shop.is_empty() and visit_facility(makeup_shop):
 			return
+	if home.leisure.count(resident,"pastries") > 0:
+		if home.start_friendly_visit(self,Facilities.PASTRIES):
+			return
+		var seat: Dictionary = home.visit_slot(Facilities.PASTRIES,resident)
+		if not seat.is_empty() and needs.Hunger < 60.0:
+			start_outing(Facilities.PASTRIES,seat)
+			return
 	var lowest := 36.0
 	var action := ""
+	var chosen_need := ""
 	for need: String in needs:
 		if needs[need] >= lowest:
 			continue
@@ -344,20 +489,36 @@ func choose_activity() -> void:
 		if not venue.is_empty():
 			lowest = needs[need]
 			action = FACILITY+venue
+			chosen_need = need
 			continue
 		if not ACTIVITIES.has(need):
 			continue
 		if need == "Hunger" and not home.has_meal(resident):
 			continue
+		if need == "Hygiene" and home_bathtub_slots().is_empty():
+			continue
 		if need == "Friendship" and not home.routines.values().any(func(other): return other.can_chat_with(self)):
 			continue
 		lowest = needs[need]
 		action = ACTIVITIES[need]
+		chosen_need = need
+	if chosen_need == "Hunger":
+		var residence = home.bed_plot(bed_id)
+		if (residence == null or residence.kitchen_slots.is_empty()) and home.game_time >= next_outing.get(Facilities.HOME_MEAL,0.0):
+			if home.start_friendly_visit(self,home.home_meal_id(resident)):
+				return
 	if action == "Chat":
 		home.find_social_chat(self,false)
 	elif not action.is_empty():
+		if action.begins_with(FACILITY):
+			var id := action.trim_prefix(FACILITY)
+			var type: String = home.facility_type(id)
+			if (type in Facilities.MEAL_VENUES + Facilities.LEISURE_VENUES or type == Facilities.CINEMA) and home.start_friendly_visit(self,id):
+				return
 		request(action)
-	else:
+	elif last_laundry_day != floori(home.game_time/home.DAY) and can_do_laundry():
+		request(LAUNDRY)
+	elif not home.find_friendly_outing(self):
 		home.find_bench_meet(self)
 
 func available_to_chat() -> bool:
@@ -368,7 +529,7 @@ func can_chat_with(other: RefCounted) -> bool:
 	return self != other and resident != home.controlled and available_to_chat()
 
 func can_chat_in_place() -> bool:
-	return not being_carried and chat_partner == null
+	return not being_carried and chat_partner == null and outing_partner == null and farm_task.is_empty()
 
 func face_chat_partner(toward: Vector3, visual_offset: Vector3) -> void:
 	chat_yaw = resident.visual.rotation.y
@@ -383,6 +544,7 @@ func begin_nearby_chat(partner: CharacterBody3D, tone: String) -> void:
 	chat_partner = partner
 	chat_tone = tone
 	if not tone.is_empty():
+		chat_line_index = randi_range(0,home.CHAT_LINES[tone].size()-1)
 		chat_response = ""
 		chat_remaining = ACTIVITY_SECONDS["Chat"]
 	social_cooldown = maxf(25.0,social_cooldown)
@@ -394,8 +556,12 @@ func prepare_chat(partner: CharacterBody3D, destination: Vector3, bench: Node3D,
 	bench_index = seat
 	chat_tone = tone
 	if not tone.is_empty():
+		chat_line_index = randi_range(0,home.CHAT_LINES[tone].size()-1)
 		chat_response = ""
 	request("Chat")
+
+func chat_exchange() -> Array:
+	return home.CHAT_LINES[chat_tone][chat_line_index]
 
 func resolve_chat(completed: bool) -> void:
 	var partner = home.routines.get(chat_partner)
@@ -428,16 +594,39 @@ func end_chat(completed: bool) -> void:
 	chat_partner = null
 	chat_destination = null
 	chat_tone = ""
+	chat_line_index = 0
 	at_chat_spot = false
 	queue.erase("Chat")
 	if active:
 		stop_using()
 		plan()
 
+func start_outing(id: String, target: Dictionary, partner: CharacterBody3D = null) -> void:
+	outing_partner = partner
+	outing_arrived = false
+	visit_id = id
+	queue.push_front(FACILITY+id)
+	var type: String = home.facility_type(id)
+	var activity: String = {Facilities.FISHING:"Going fishing",Facilities.TREE_POSE:"Heading to the Christmas tree",
+		Facilities.HOME_MEAL:"Heading to a home meal"}.get(type,"Going to " + type.to_lower())
+	if partner != null:
+		activity += " with " + partner.resident_name
+	route_to_visit(target,activity)
+
+func use_leisure_fixture(id: String, target: Dictionary) -> void:
+	if not available_to_chat():
+		return
+	var type: String = home.facility_type(id)
+	if (type != Facilities.LIBRARY or target.activity != "Bookshelf") and home.start_friendly_visit(self,id,target):
+		return
+	start_outing(id,target)
+
 func visit_facility(id: String) -> bool:
 	var action := FACILITY+id
 	if queue.has(action) or not home.can_visit(id,resident):
 		return false
+	if available_to_chat() and (home.facility_type(id) in Facilities.MEAL_VENUES or home.facility_type(id) in Facilities.LEISURE_VENUES + [Facilities.CINEMA]) and home.start_friendly_visit(self,id):
+		return true
 	request(action)
 	return action in queue
 
@@ -467,7 +656,7 @@ func plan_facility(id: String) -> void:
 	if not home.can_visit(id,resident):
 		finish(false)
 	elif not target.is_empty():
-		route_to_slot(target,"Going to " + type.to_lower())
+		route_to_visit(target,"Going fishing" if type == Facilities.FISHING else "Going to " + type.to_lower())
 	else:
 		if type == Facilities.MAKEUP:
 			var waiting: Dictionary = home.makeup_wait_slot(id,resident)
@@ -476,9 +665,26 @@ func plan_facility(id: String) -> void:
 		retry = 1.0
 		message = "Waiting for a free spot · " + type
 
+func route_to_visit(target: Dictionary, activity: String) -> void:
+	if home.facility_type(visit_id) == Facilities.PICNIC:
+		var room = home.graph.structure_rooms[visit_id]
+		for grill: Dictionary in room.service_slots.get("Barbecue",[]):
+			if home.routines.values().any(func(routine): return routine != self and routine.picnic_grill.get("at") == grill.at):
+				continue
+			if route_to(home.editor.center(grill.at),"Walking to the barbecue"):
+				slot = target
+				picnic_grill = grill
+				return
+	route_to_slot(target,activity)
+
 func begin_facility_visit() -> void:
 	var type: String = home.facility_type(visit_id)
-	var action: String = Facilities.TYPES[type].activity
+	var action: String = {Facilities.PASTRIES:"Sharing pastries",Facilities.FISHING:"Fishing",Facilities.TREE_POSE:"Posing by the tree",
+		Facilities.MOVIE_NIGHT:"Watching a movie",Facilities.HOME_MEAL:"Eating at home"}.get(type,Facilities.TYPES.get(type,{}).get("activity",""))
+	if type in Facilities.LEISURE_VENUES + [Facilities.PASTRIES]:
+		action = home.leisure.action(type,slot,resident)
+	if outing_partner != null:
+		action += " with " + outing_partner.resident_name
 	if slot.get("waiting",false):
 		timer = 1.0
 		message = "Waiting for the salon chair"
@@ -487,7 +693,91 @@ func begin_facility_visit() -> void:
 	var facing: Vector3 = home.editor.center(slot.face)-resident.position
 	resident.visual.rotation.y = atan2(facing.x,facing.z)
 	message = action
-	timer = FACILITY_SECONDS
+	timer = visit_seconds(type)
+	if type == Facilities.PLAYGROUND:
+		resident.sit(resident.position)
+		pose_playground(0.0)
+		return
+	if type == Facilities.MOVIE_NIGHT:
+		var couch: Node3D = home.editor.nodes[slot.key]
+		var screen: Node3D = home.editor.nodes[slot.screen]
+		resident.sit(home.bench_seat(couch,slot.index) + Vector3.UP*.075)
+		var toward := screen.position-resident.position
+		resident.visual.rotation.y = atan2(toward.x,toward.z)
+		home.editor.FacilityArt.play_movie(screen,timer)
+		food = Art.box(resident.visual,Vector3(.17,.49,.31),Vector3(.153,.16,.14),"cc7976")
+		for offset in [-.30,0,.30]:
+			Art.oval(food,Vector3(offset,.55,0),Vector3(.40,.42,.45),"f8e4b8")
+		return
+	if type in [Facilities.PASTRIES,Facilities.PICNIC]:
+		if slot.has("bench_index"):
+			var bench: Node3D = home.editor.nodes[slot.key]
+			resident.sit(home.bench_seat(bench,slot.bench_index))
+			resident.visual.rotation.y = bench.rotation.y
+		else:
+			var table: Node3D = home.editor.nodes[slot.key]
+			var side := signf(table.to_local(resident.position).z)
+			resident.sit(table.to_global(Vector3(0,.30,side*.28)))
+			resident.visual.rotation.y = atan2(facing.x,facing.z)
+		food = Art.oval(resident.visual,Vector3(.14,.60,.39),Vector3(.24,.11,.18),"e4a26c" if type == Facilities.PASTRIES else "bd815c")
+		return
+	if type == Facilities.SPRINGS:
+		resident.sit(home.editor.center(slot.face)+Vector3.DOWN*.14)
+		resident.visual.rotation.y = atan2(-facing.x,-facing.z)
+		return
+	if item in ["Reading chair","Story rug","Bookshelf"]:
+		if item == "Reading chair":
+			var chair: Node3D = home.editor.nodes[slot.key]
+			resident.sit(chair.position+Vector3.UP*.30)
+			resident.visual.rotation.y = chair.rotation.y
+		elif item == "Story rug":
+			resident.sit(resident.position+Vector3.UP*.09)
+			resident.visual.rotation.y = atan2(facing.x,facing.z)
+		food = Art.box(resident.visual,Vector3(.12,.63,.38),Vector3(.25,.046,.19),"c191ad")
+		Art.box(food,Vector3(0,.6,0),Vector3(.91,.23,.93),"f6e9cd")
+		return
+	if item in ["Pottery wheel","Raised bed","Two-player cabinet","Claw machine","Takeaway counter","Prize counter"]:
+		if item == "Pottery wheel":
+			food = Art.disc(resident.visual,Vector3(.13,.61,.46),Vector3(.15,.17,.15),"c5866a")
+		elif item == "Takeaway counter":
+			food = Art.box(resident.visual,Vector3(.15,.59,.36),Vector3(.24,.21,.18),"e8c38f")
+		elif item == "Raised bed":
+			var stage: int = home.leisure.crops.get(slot.id,0)
+			food = Art.oval(resident.visual,Vector3(.15,.56,.40),Vector3(.19,.17,.18),["9a7555","7ab3bf","d89062"][stage])
+		return
+	if type == Facilities.TREE_POSE:
+		if outing_partner == null:
+			resident.visual.rotation.y += PI
+		else:
+			var partner_slot: Dictionary = home.routines[outing_partner].slot
+			var forward: Vector2 = Vector2(slot.at+partner_slot.at-2*slot.face)
+			resident.visual.rotation.y = atan2(forward.x,forward.y)
+		return
+	if type == Facilities.FISHING:
+		food = Art.box(resident.visual,Vector3(.22,.74,.71),Vector3(.032,.032,1.18),"aa7c57")
+		food.rotation.x = -.32
+		var line := Art.box(resident.visual,Vector3(.22,.73,1.24),Vector3(.009,.36,.009),"f4e6cc")
+		var float_ := Art.oval(resident.visual,Vector3(.22,.54,1.24),Vector3(.055,.065,.055),"df8a76")
+		line.reparent(food)
+		float_.reparent(food)
+		return
+	if slot.has("seat"):
+		var chair: Node3D = home.editor.nodes[slot.key]
+		var seat: Vector3 = chair.position + Vector3.UP*.30
+		if type == Facilities.HOME_MEAL and slot.has("index"):
+			seat = home.bench_seat(chair,slot.index) + Vector3.UP*.075
+		resident.sit(seat)
+		resident.visual.rotation.y = chair.rotation.y
+		if type == Facilities.CINEMA:
+			var screen_key := Vector4i(0,slot.group.x,slot.group.y,1)
+			home.editor.FacilityArt.play_movie(home.editor.nodes[screen_key],timer)
+			food = Art.box(resident.visual,Vector3(.19,.67,.39),Vector3(.15,.20,.13),"dc8a8c")
+		else:
+			food = Art.disc(resident.visual,Vector3(0,.53,.43),Vector3(.24,.032,.24),"f0dbb2")
+			Art.oval(food,Vector3(0,.83,0),Vector3(.60,.92,.52),"e39671")
+			if type == Facilities.RESTAURANT:
+				Art.disc(food,Vector3(1.0,2.0,.2),Vector3(.34,3.4,.34),"8abbbc")
+		return
 	match item:
 		Facilities.MAKEUP_CHAIR:
 			var chair: Node3D = home.editor.nodes[slot.key]
@@ -581,6 +871,79 @@ func tick_restock(delta: float) -> bool:
 			return tick_store_restock(delta)
 	return false
 
+func plan_farm_task() -> bool:
+	var id: String = home.facility_jobs.get(resident.resident_id,"")
+	if home.facility_type(id) != Facilities.FARM or not home.facility_ready(id) or not home.has_reachable_bed(resident):
+		return false
+	if home.bunny_farm == id and route_to(home.editor.center(home.bunny_slot.at),"Shooing a bunny from the vegetables"):
+		farm_task = {"farm":id,"chase":true}
+		return true
+	if home.save_error:
+		return false
+	var room = home.graph.structure_rooms[id]
+	for bed: Dictionary in room.service_slots.get(Facilities.CROP_BED,[]):
+		if home.crop_ready_at[bed.id] > home.game_time:
+			continue
+		var at: Vector3 = home.editor.center(bed.at)
+		var walk: Array[Vector3] = home.town_route(resident.position,at)
+		if walk.is_empty():
+			continue
+		var closest := -1
+		var shortest := INF
+		for register: int in home.graph.stores:
+			var dropoff: Dictionary = home.farm_delivery_slot(register)
+			if dropoff.is_empty():
+				continue
+			var destination: Vector3 = home.editor.center(dropoff.at)
+			var route: Array[Vector3] = home.town_route(at,destination)
+			if not route.is_empty() and route.size() < shortest:
+				closest = register
+				shortest = route.size()
+		if closest >= 0:
+			farm_task = {"farm":id,"chase":false,"bed":bed.id,"register":closest}
+			waypoints = walk
+			message = "Collecting ripe vegetables"
+			return true
+	return false
+
+func clear_farm_task() -> void:
+	if farm_task.is_empty():
+		return
+	if is_instance_valid(farm_crate):
+		farm_crate.queue_free()
+		farm_crate = null
+		var plants: Node3D = home.crop_beds.get(farm_task.bed)
+		if plants != null:
+			plants.show()
+	farm_task.clear()
+	waypoints.clear()
+	message = "Free time"
+
+func tick_farm_task(delta: float) -> bool:
+	if farm_task.is_empty():
+		return false
+	if resident == home.controlled or (farm_task.chase and home.bunny_farm != farm_task.farm):
+		clear_farm_task()
+		return false
+	if walk_route(delta):
+		if farm_crate != null:
+			for arm: Node3D in resident.arms:
+				arm.rotation.x = -.65
+		return true
+	resident.walk(Vector3.ZERO,delta)
+	if farm_task.chase:
+		home.shoo_bunny()
+	elif farm_crate != null:
+		home.finish_farm_delivery(resident,farm_task.bed,farm_task.register)
+	else:
+		var dropoff: Dictionary = home.farm_delivery_slot(farm_task.register)
+		if not dropoff.is_empty() and route_to(home.editor.center(dropoff.at),"Delivering vegetables to the grocery store"):
+			home.crop_beds[farm_task.bed].hide()
+			farm_crate = home.editor.FacilityArt.vegetable_crate(resident.visual)
+			return true
+	clear_farm_task()
+	return true
+
 func route_to(at: Vector3, activity: String) -> bool:
 	waypoints = home.town_route(resident.position,at)
 	if waypoints.is_empty():
@@ -617,6 +980,54 @@ func route_to_service(sources: Array[Dictionary], refilling := false) -> bool:
 			message = "Walking to " + source.name
 	return best < INF
 
+func plan_takeaway() -> void:
+	food = Node3D.new()
+	food.name = "TakeawayBag"
+	resident.visual.add_child(food)
+	Art.box(food,Vector3(.26,.47,.30),Vector3(.20,.24,.14),"d8a36c")
+	Art.box(food,Vector3(.26,.595,.30),Vector3(.20,.027,.10),"bb8958")
+	Art.box(food,Vector3(.26,.49,.373),Vector3(.10,.08,.007),"fff0ce")
+	Art.box(food,Vector3(.26,.49,.378),Vector3(.048,.021,.008),"d98072")
+	var benches: Array[Dictionary] = []
+	for seat: Dictionary in home.outdoor_meal_seats(false):
+		if home.bench_seat_free(home.editor.nodes[seat.key],seat.bench_index,resident):
+			benches.append({"name":"a park bench","at":home.editor.center(seat.at),"slot":seat})
+	if route_to_service(benches):
+		message = "Carrying takeaway to a park bench"
+	elif not route_to(home.outdoor_spot(resident.position),"Finding a place to eat takeaway"):
+		begin_use()
+
+func begin_takeaway_meal() -> void:
+	if not slot.is_empty():
+		var bench: Node3D = home.editor.nodes[slot.key]
+		resident.sit(home.bench_seat(bench,slot.bench_index))
+		resident.visual.rotation.y = bench.rotation.y
+	takeaway_bite = Node3D.new()
+	food.add_child(takeaway_bite)
+	Art.oval(takeaway_bite,Vector3.DOWN*.029,Vector3(.16,.061,.14),"dc9a55")
+	Art.disc(takeaway_bite,Vector3.ZERO,Vector3(.16,.026,.14),"88523c")
+	Art.disc(takeaway_bite,Vector3.UP*.016,Vector3(.168,.012,.15),"86a77c")
+	Art.oval(takeaway_bite,Vector3.UP*.023,Vector3(.16,.071,.14),"efb674")
+	takeaway_bite.position = Vector3(-.23,.53,.38)
+	timer = ACTIVITY_SECONDS["Eat"]
+	message = "Eating takeaway on the park bench" if resident.sitting else "Eating takeaway"
+
+func plan_boba_walk() -> void:
+	message = "Walking with boba"
+	var start: Vector2i = home.editor.cell_at(resident.position)
+	var directions: Array = home.editor.STEPS.duplicate()
+	directions.shuffle()
+	for distance: int in [5,2,1]:
+		for direction: Vector2i in directions:
+			var cell := start + direction*distance
+			if not home.graph.room_at.has(cell) and route_to(home.editor.center(cell),message):
+				return
+
+func pose_boba() -> void:
+	var paw: Node3D = resident.arms[1]
+	paw.rotation.x = -.95
+	food.rotation.x = -paw.rotation.x-resident.body.rotation.x
+
 func plan() -> void:
 	if being_carried or not work_id.is_empty():
 		return
@@ -624,6 +1035,8 @@ func plan() -> void:
 	waypoints.clear()
 	stand_visit = ""
 	visit_id = ""
+	picnic_grill = {}
+	carried_meal = ""
 	slot = {}
 	at_chat_spot = false
 	activity_error = ""
@@ -633,6 +1046,19 @@ func plan() -> void:
 	manual_seat = null
 	resident.stand()
 	var action := queue[0]
+	if action == LAUNDRY:
+		plan_laundry()
+		return
+	if action == TAKEAWAY:
+		plan_takeaway()
+		return
+	if action == BOBA_WALK:
+		if not is_instance_valid(food):
+			var grip := Vector3(.035,-.31,.10) if resident.uses_stl else Vector3(.035,-.23,.26)
+			food = FacilityArt.boba_cup(resident.arms[1],grip)
+		pose_boba()
+		plan_boba_walk()
+		return
 	if action.begins_with(FACILITY):
 		plan_facility(action.trim_prefix(FACILITY))
 		return
@@ -663,6 +1089,19 @@ func plan() -> void:
 		return
 	match action:
 		"Eat":
+			if home.leisure.count(resident,"produce") > 0 or home.leisure.count(resident,"pastries") > 0:
+				var meal := "produce" if home.leisure.count(resident,"produce") > 0 else "pastries"
+				var room = home.bed_plot(bed_id)
+				var target: Vector3 = home.outdoor_spot(resident.position)
+				if room != null:
+					for table_kind in home.Routes.MEAL_TABLES:
+						var table: Dictionary = room.slots.get(table_kind,{})
+						if not table.is_empty():
+							target = home.editor.center(table.at)
+							break
+				if route_to(target,"Finding a place to eat"):
+					carried_meal = meal
+					return
 			var residence = home.bed_plot(bed_id)
 			if residence != null:
 				for id: String in residence.fridges:
@@ -700,8 +1139,14 @@ func plan() -> void:
 			if route_to(home.outdoor_spot(resident.position),"Finding space to play"):
 				return
 		"Wash":
-			if route_to(home.outdoor_spot(resident.position),"Finding space to wash up"):
+			var tubs := home_bathtub_slots()
+			if tubs.is_empty():
+				finish(false)
+				activity_error = "Needs a reachable bathtub at home."
 				return
+			for target: Dictionary in tubs:
+				if bathtub_free(target.key) and route_to_slot(target,"Walking home · take a bath"):
+					return
 		"Chat":
 			if chat_partner != null:
 				if not chat_destination is Vector3:
@@ -746,12 +1191,121 @@ func plan() -> void:
 			"Eat":"Can’t reach a fridge or the café.",
 			"Sleep":"Can’t reach a place to rest.",
 			"Play":"Can’t reach the park to play.",
-			"Wash":"Can’t reach the wash station.",
+			"Wash":"The bathtub at home is occupied or unreachable.",
 			"Chat":"Can’t reach the meeting spot.",
 		}.get(action,"Can’t complete the grocery delivery." if groceries else "Can’t reach the grocer to buy food.")
 
 func can_start_direct_action() -> bool:
 	return timer <= 0 and using_fridge.is_empty() and checkout_plot < 0 and not groceries
+
+func appliance_free(key: Vector4i) -> bool:
+	return not home.routines.values().any(func(other): return other.cook_slot.get("key") == key)
+
+func snack_fullness() -> float:
+	return maxf(needs.Hunger,minf(SNACK_LIMIT,lerpf(needs.Hunger,100.0,.5)))
+
+func meal_appliances() -> Array:
+	var room = home.graph.fixture_rooms.get(slot.get("key"))
+	if room != null and room.register_id < 0 and (room.structures.is_empty() or home.facility_type(room.structures[0]) == Facilities.HOME):
+		return room.kitchen_slots
+	return []
+
+func meal_fullness() -> float:
+	if not using_fridge.is_empty() and cooked_dish.is_empty() and not meal_appliances().is_empty():
+		return snack_fullness()
+	return 100.0
+
+func pose_bite(elapsed: float) -> void:
+	var bite := pow(maxf(0.0,sin(elapsed*6.5)),4.0)
+	resident.arms[1].rotation.x = -.54 - .86*bite
+	resident.head_joint.rotation.x += .15*bite
+	food.position = Vector3(.22,.61,.37).lerp(Vector3(.10,.80,.49),bite)
+
+func residence_room() -> RefCounted:
+	var residence = home.bed_plot(bed_id)
+	if residence == null or (not residence.structures.is_empty() and home.facility_type(residence.structures[0]) != Facilities.HOME):
+		return null
+	return residence
+
+func home_bathtub_slots() -> Array:
+	var residence = residence_room()
+	return [] if residence == null else residence.service_slots.get(Facilities.BATHTUB,[])
+
+func can_do_laundry() -> bool:
+	var residence = residence_room()
+	return residence != null and (laundry_step >= LaundryStep.FOLD or (
+		residence.service_slots.has(Facilities.DRYER)
+		and (laundry_step == LaundryStep.DRY or residence.service_slots.has(Facilities.WASHER))))
+
+func plan_laundry() -> void:
+	if not can_do_laundry():
+		finish(false)
+		activity_error = "Laundry needs a reachable washer and dryer at home."
+		return
+	var residence = residence_room()
+	var fixture: String = [Facilities.WASHER,Facilities.DRYER,"",Facilities.WARDROBE][laundry_step]
+	var waiting_for_fixture := false
+	for target: Dictionary in residence.service_slots.get(fixture,[]):
+		if home.routines.values().any(func(other):
+			return other != self and not other.queue.is_empty() and other.queue[0] == LAUNDRY and other.slot.get("key") == target.key):
+			waiting_for_fixture = true
+			continue
+		if route_to_slot(target,LAUNDRY_WALK[laundry_step]):
+			return
+	if laundry_step >= LaundryStep.FOLD and not waiting_for_fixture:
+		var current: Vector2i = home.editor.cell_at(resident.position)
+		var cells: Array = residence.cells.keys()
+		if residence.cells.has(current):
+			cells.erase(current)
+			cells.push_front(current)
+		var activity: String = LAUNDRY_WALK[LaundryStep.FOLD] if laundry_step == LaundryStep.FOLD else "Finding clear floor space"
+		for cell: Vector2i in cells:
+			if not home.editor.occupied_cells.has(cell) and route_to_slot({"at":cell},activity):
+				return
+	message = "Waiting for laundry access"
+	retry = 1.0
+
+func begin_laundry_step() -> void:
+	timer = LAUNDRY_TIMES[laundry_step]
+	message = LAUNDRY_WORK[laundry_step]
+	if laundry_step == LaundryStep.STORE and not slot.has("key"):
+		message = "Setting folded clothes on the floor"
+	if slot.has("face"):
+		var toward: Vector3 = home.editor.center(slot.face)-resident.position
+		resident.visual.rotation.y = atan2(toward.x,toward.z)
+	if laundry_step >= LaundryStep.FOLD and not is_instance_valid(food):
+		food = HomeArt.folded_clothes(resident.visual,HELD_CLOTHES)
+
+func finish_laundry(completed: bool) -> void:
+	var stored := slot.has("key")
+	stop_using()
+	if completed and laundry_step < LaundryStep.STORE:
+		laundry_step += 1
+	else:
+		queue.pop_front()
+		if completed:
+			if not stored:
+				home.laundry_piles[slot.at] = true
+				home.draw_laundry_piles()
+			last_laundry_day = floori(home.game_time/home.DAY)
+			laundry_step = LaundryStep.WASH
+	plan()
+	if completed and queue.is_empty():
+		message = "Clothes put away" if stored else "Folded clothes left on the floor"
+	home.save_in = 0.0
+
+func pose_laundry_wardrobe(amount: float) -> void:
+	var wardrobe: Node3D = home.editor.nodes.get(slot.get("key"))
+	if wardrobe != null:
+		var left := wardrobe.get_node_or_null("LeftDoor") as Node3D
+		var right := wardrobe.get_node_or_null("RightDoor") as Node3D
+		if left != null and right != null:
+			left.rotation.y = -amount
+			right.rotation.y = amount
+
+func bathtub_free(key: Vector4i) -> bool:
+	return not home.routines.values().any(func(routine): return (routine != self and routine.timer > 0
+		and not routine.queue.is_empty() and routine.queue[0] == "Wash" and routine.slot.get("key") == key))
 
 func can_eat_from(target: Dictionary, direct: bool) -> bool:
 	if home.food_stock(target.id) <= 0:
@@ -791,9 +1345,12 @@ func carry_meal_to_seat() -> bool:
 	return false
 
 func use_nearby(action: String, target: Dictionary) -> void:
+	clear_farm_task()
 	clear_store_restock()
 	if chat_partner != null:
 		resolve_chat(false)
+	if not queue.is_empty() and queue[0] in [TAKEAWAY,BOBA_WALK]:
+		stop_using()
 	direct_only = action not in queue
 	queue.erase(action)
 	queue.push_front(action)
@@ -807,6 +1364,7 @@ func use_nearby(action: String, target: Dictionary) -> void:
 	begin_use()
 
 func take_seat(node: Node3D, at: Vector3, angle: float, label: String) -> void:
+	clear_farm_task()
 	clear_store_restock()
 	manual_seat = node
 	at_chat_spot = false
@@ -815,6 +1373,9 @@ func take_seat(node: Node3D, at: Vector3, angle: float, label: String) -> void:
 	message = label
 
 func stand_up() -> void:
+	if outing_partner != null:
+		finish(false)
+		return
 	if chat_bench != null:
 		resolve_chat(false)
 		return
@@ -822,7 +1383,38 @@ func stand_up() -> void:
 	resident.stand()
 	plan()
 
+func pose_playground(elapsed: float) -> void:
+	var equipment: Node3D = home.editor.nodes.get(slot.key)
+	if equipment == null:
+		return
+	var item: String = slot.activity
+	var side := -1.0 if equipment.to_local(resident.sit_anchor).x < .4 else 1.0
+	resident.position = Playground.ride(equipment,item,elapsed,visit_seconds(Facilities.PLAYGROUND),side)
+	resident.visual.rotation.y = equipment.rotation.y
+	if item == "Seesaw":
+		resident.visual.rotation.y -= side*PI/2
+	elif item == "Flying fox":
+		for arm: Node3D in resident.arms:
+			arm.rotation.x = -1.25
+
 func stop_using() -> void:
+	if not queue.is_empty() and queue[0] == LAUNDRY and laundry_step == LaundryStep.STORE and slot.has("key"):
+		pose_laundry_wardrobe(0.0)
+	if kitchen != null:
+		kitchen.stop()
+		kitchen = null
+	cook_slot = {}
+	cooked_dish = ""
+	if visit_id == Facilities.MOVIE_NIGHT and resident.sitting:
+		var screen: Node3D = home.editor.nodes.get(slot.screen)
+		if screen != null:
+			home.editor.FacilityArt.stop_movie(screen)
+	if visit_id == Facilities.TREE_POSE:
+		resident.arms[1].rotation.z = 0.0
+	if resident.sitting and slot.get("activity") in Facilities.PLAY_EQUIPMENT and home.editor.pieces.get(slot.key,[""])[0] == slot.activity:
+		var equipment: Node3D = home.editor.nodes.get(slot.key)
+		if equipment != null:
+			Playground.reset(equipment,slot.activity)
 	if exam != null:
 		exam.stop()
 		exam = null
@@ -831,7 +1423,7 @@ func stop_using() -> void:
 		skin_care.queue_free()
 		skin_care = null
 		resident.head_joint.rotation.x = 0.0
-	if (not visit_id.is_empty() or not meal_seat.is_empty()) and resident.sitting:
+	if (not visit_id.is_empty() or not meal_seat.is_empty() or is_instance_valid(takeaway_bite)) and resident.sitting:
 		resident.stand()
 	meal_seat = {}
 	timer = 0.0
@@ -843,6 +1435,9 @@ func stop_using() -> void:
 	if is_instance_valid(food):
 		food.queue_free()
 		food = null
+	takeaway_bite = null
+	if not queue.is_empty() and queue[0] == TAKEAWAY:
+		slot = {}
 	resident.visual.rotation.x = 0.0
 	resident.visual.position = Vector3.ZERO
 
@@ -851,8 +1446,17 @@ func walk_route(delta: float) -> bool:
 		waypoints.pop_front()
 	if waypoints.is_empty():
 		return false
+	var previous: Vector3 = resident.sit_anchor if resident.sitting else resident.position
 	var difference := waypoints[0]-resident.position
 	resident.walk(difference.limit_length(Resident.WALK_SPEED*delta)/(Resident.WALK_SPEED*delta),delta)
+	home.record_walk(previous,resident.position)
+	if work_id.is_empty() and not queue.is_empty() and queue[0] == TAKEAWAY:
+		resident.arms[1].rotation.x = -.63
+	elif work_id.is_empty() and not queue.is_empty() and queue[0] == LAUNDRY and laundry_step == LaundryStep.STORE:
+		if not is_instance_valid(food):
+			food = HomeArt.folded_clothes(resident.visual,HELD_CLOTHES)
+		for arm: Node3D in resident.arms:
+			arm.rotation.x = -.65
 	return true
 
 func tick_work(delta: float) -> bool:
@@ -866,8 +1470,10 @@ func tick_work(delta: float) -> bool:
 		waypoints.clear()
 		investigation_time = 0.0
 		duty_retry = 0.0
+		drinks_collected = false
 		if job.is_empty():
 			if not previous_job.is_empty():
+				stop_using()
 				plan()
 				if queue.is_empty() and home.workplace_ready(previous_job):
 					var exit = home.workplace_exit(previous_job,resident)
@@ -880,6 +1486,8 @@ func tick_work(delta: float) -> bool:
 			return false
 		if chat_partner != null:
 			resolve_chat(false)
+		if outing_partner != null:
+			finish(false)
 		stop_using()
 		service_call = ""
 		visit_id = ""
@@ -892,8 +1500,19 @@ func tick_work(delta: float) -> bool:
 		return false
 	var is_stand: bool = home.stands.has(job)
 	var venue: String = home.stands[job].name if is_stand else home.facility_type(job)
+	var serving_tables: bool = home.restaurant_waiter(job) == resident
 	var owner: CharacterBody3D = home.parcel_owner() if investigating else null
 	var target: Vector3 = home.case_target(owner) if investigating else home.service_target(job)
+	if serving_tables:
+		var fridge: Dictionary = home.graph.structure_rooms[job].waiter_slot
+		target = home.waiter_target(job) if drinks_collected else home.editor.center(fridge.at)
+		if not drinks_collected and resident.position.distance_to(target) < .14:
+			drinks_collected = true
+			target = home.waiter_target(job)
+			food = Art.disc(resident.visual,Vector3(.15,.55,.43),Vector3(.26,.035,.23),"c79b8c")
+			Art.disc(food,Vector3(0,2.0,0),Vector3(.41,3.4,.41),"8abbbc")
+		if not waypoints.is_empty() and waypoints.back() != target:
+			waypoints.clear()
 	if owner != null:
 		var from: Vector2i = home.editor.cell_at(resident.position)
 		var to: Vector2i = home.editor.cell_at(target)
@@ -924,13 +1543,15 @@ func tick_work(delta: float) -> bool:
 			var face: Vector3 = home.editor.nodes[home.stands[job].key].position if is_stand else home.editor.center(home.duty_slot(job).face)
 			var toward := face-resident.position
 			resident.visual.rotation.y = atan2(toward.x,toward.z)
-			message = "Serving customers · " + venue
+			message = "Serving drinks at the table" if serving_tables else "Serving customers · " + venue
 		return true
 	if waypoints.is_empty():
 		duty_retry = maxf(0.0,duty_retry-delta)
 		if duty_retry > 0:
 			return true
 		var activity := "Called to " + venue
+		if serving_tables:
+			activity = "Bringing drinks to the table" if drinks_collected else "Collecting drinks from the fridge"
 		if investigating:
 			activity = "Returning the parcel to " + owner.resident_name if owner != null else "Responding · " + home.crime.kind
 		if not route_to(target,activity):
@@ -949,12 +1570,32 @@ func tick(delta: float, manual: Vector3) -> void:
 	social_cooldown = maxf(0.0,social_cooldown-delta)
 	for need: String in needs:
 		needs[need] = maxf(0.0,needs[need]-DECAY[need]*delta*(.25 if not work_id.is_empty() else 1.0))
+	if not nearby_chat and not queue.is_empty() and queue[0] == BOBA_WALK and is_instance_valid(food):
+		if manual.length_squared() > .01:
+			waypoints.clear()
+			message = "Carrying boba"
+			resident.walk(manual,delta)
+		else:
+			if message == "Carrying boba":
+				plan_boba_walk()
+			if waypoints.is_empty():
+				resident.walk(Vector3.ZERO,delta)
+			elif not walk_route(delta):
+				plan_boba_walk()
+		pose_boba()
+		boba_remaining -= delta
+		if boba_remaining <= 0.0:
+			finish(true)
+		return
 	if manual.length_squared() > .01:
+		clear_farm_task()
+		if outing_partner != null or visit_id in [Facilities.TREE_POSE,Facilities.PASTRIES] or home.facility_type(visit_id) in Facilities.LEISURE_VENUES:
+			finish(false)
 		if chat_partner != null:
 			resolve_chat(false)
 		clear_store_restock()
 		manual_seat = null
-		if direct_fixture != null:
+		if direct_fixture != null or not cook_slot.is_empty():
 			finish(false)
 		if message != "Direct control":
 			stop_using()
@@ -974,7 +1615,7 @@ func tick(delta: float, manual: Vector3) -> void:
 			if chat_remaining <= 0.0:
 				resolve_chat(true)
 		return
-	if direct_fixture == null and (tick_work(delta) or tick_restock(delta)):
+	if direct_fixture == null and (tick_farm_task(delta) or tick_work(delta) or tick_restock(delta)):
 		return
 	if manual_seat != null:
 		resident.walk(Vector3.ZERO,delta)
@@ -993,13 +1634,84 @@ func tick(delta: float, manual: Vector3) -> void:
 			return
 	if timer > 0:
 		var exercising: bool = queue[0] == "Exercise" or (not visit_id.is_empty() and home.facility_type(visit_id) == "Gym")
+		var crafting: bool = not picnic_grill.is_empty() or slot.get("activity") in ["Two-player cabinet","Claw machine","Pottery wheel","Raised bed"]
 		if not visit_id.is_empty() or exercising or resident.sitting or queue[0] == "Chat":
 			resident.walk(Vector3.ZERO,delta)
-		if exercising:
+		if queue[0] == TAKEAWAY:
+			if not resident.sitting:
+				resident.walk(Vector3.ZERO,delta)
+			var bite := pow(maxf(0.0,sin((ACTIVITY_SECONDS["Eat"]-timer)*5.6)),4.0)
+			resident.arms[1].rotation.x = -.63
+			resident.arms[0].rotation.x = -.54 - .86*bite
+			resident.head_joint.rotation.x += .13*bite
+			takeaway_bite.position = Vector3(-.23,.53,.38).lerp(Vector3(-.12,.79,.48),bite)
+		if queue[0] == LAUNDRY:
+			resident.walk(Vector3.ZERO,delta)
+			for arm: Node3D in resident.arms:
+				arm.rotation.x = -.55 - .25*sin(timer*7.0)
+			if laundry_step < LaundryStep.FOLD:
+				var drum: Node3D = home.editor.nodes[slot.key].get_node("LaundryDrum")
+				drum.rotation.z += delta * (8.0 if laundry_step == LaundryStep.WASH else 4.0)
+			elif laundry_step == LaundryStep.FOLD:
+				food.scale.x = lerpf(1.5,1.0,1.0-timer/LAUNDRY_TIMES[LaundryStep.FOLD])
+				food.rotation.z = .25*sin(timer*7.0)
+			else:
+				var finish_reach := 1.0-timer/LAUNDRY_TIMES[LaundryStep.STORE]
+				if slot.has("key"):
+					food.position.z = lerpf(HELD_CLOTHES.z,.70,finish_reach)
+					pose_laundry_wardrobe(1.05*smoothstep(0.0,.35,finish_reach)*(1.0-smoothstep(.77,1.0,finish_reach)))
+					food.visible = finish_reach < .77
+				else:
+					var drop: Vector3 = resident.visual.to_local(home.laundry_pile_position(slot.at))
+					food.position = HELD_CLOTHES.lerp(drop,finish_reach)
+		if visit_id == Facilities.TREE_POSE:
+			var arm: Node3D = resident.arms[1]
+			arm.rotation.x = -.95 - .39*sin(timer*8.0)*smoothstep(1.8,3.5,timer)
+			arm.rotation.z = -.5
+		if visit_id == Facilities.MOVIE_NIGHT:
+			var snack := pow(maxf(0.0,sin(timer*2.3+slot.index*2.2)),7.0)
+			resident.arms[1].rotation.x -= .92*snack
+			resident.head_joint.rotation.x += .09*snack
+		if exercising or crafting:
 			for arm: Node3D in resident.arms:
 				arm.rotation.x = -0.55 + .45 * sin(timer * 6.0)
+		if kitchen != null:
+			resident.walk(Vector3.ZERO,delta)
+			var elapsed := Kitchen.SECONDS-timer + (SNACK_SECONDS if queue[0] == COOK else 0.0)
+			var reach := smoothstep(0.0,.35,elapsed)*(1.0-smoothstep(1.0,1.55,elapsed)) + smoothstep(3.70,4.16,elapsed)*(1.0-smoothstep(4.85,5.35,elapsed))
+			resident.arms[1].rotation.x = -.15 - .86*reach
+			resident.head_joint.rotation.x += .18*reach
+			match kitchen.kind:
+				"Stand mixer":
+					var whisking := smoothstep(.55,1.1,elapsed)*(1.0-smoothstep(4.08,4.76,elapsed))
+					resident.arms[0].rotation.x -= (.49 + .08*sin(elapsed*15.0))*whisking
+				"Toaster":
+					resident.head_joint.rotation.x -= .27*smoothstep(3.84,3.98,elapsed)*(1.0-smoothstep(4.05,4.6,elapsed))
+				"Home oven","Air fryer":
+					resident.arms[0].rotation.x -= .74*reach
+			if elapsed >= Kitchen.SECONDS:
+				if not is_instance_valid(food):
+					kitchen.pose(Kitchen.SECONDS)
+					food = Kitchen.bite(resident.visual,kitchen.kind)
+					kitchen.prop.hide()
+				pose_bite(elapsed-Kitchen.SECONDS)
+				message = "Tasting " + Kitchen.DISH[kitchen.kind]
+			else:
+				message = kitchen.pose(elapsed)
+		elif queue[0] == "Eat" and not cooked_dish.is_empty():
+			if not resident.sitting:
+				resident.walk(Vector3.ZERO,delta)
+			pose_bite(ACTIVITY_SECONDS["Eat"]-timer)
 		if exam != null:
 			message = exam.caption
+		if slot.get("activity") == "Two-player cabinet":
+			var cabinet: Node3D = home.editor.nodes.get(slot.key)
+			if cabinet != null:
+				home.editor.FacilityArt.animate_arcade(cabinet,timer)
+		elif slot.get("activity") == "Pottery wheel" and is_instance_valid(food):
+			food.rotation.y += delta*5.0
+		elif slot.get("activity") in Facilities.PLAY_EQUIPMENT:
+			pose_playground(visit_seconds(Facilities.PLAYGROUND)-timer)
 		if skin_care != null:
 			var elapsed := FACILITY_SECONDS-timer
 			var relaxing := smoothstep(.2,1.03,elapsed)*(1.0-smoothstep(2.55,3.25,elapsed))
@@ -1009,7 +1721,20 @@ func tick(delta: float, manual: Vector3) -> void:
 				message = "Finishing with blush"
 		timer -= delta
 		if timer <= 0:
-			finish(true)
+			if kitchen != null and queue[0] == "Eat":
+				needs.Hunger = snack_fullness()
+				cooked_dish = kitchen.kind
+				kitchen.stop()
+				kitchen = null
+				cook_slot = {}
+				begin_use()
+			elif not picnic_grill.is_empty():
+				picnic_grill = {}
+				stop_using()
+				if not route_to_slot(slot,"Taking food to the picnic table"):
+					finish(false)
+			else:
+				finish(true)
 		return
 	if not waypoints.is_empty():
 		if not walk_route(delta):
@@ -1017,6 +1742,9 @@ func tick(delta: float, manual: Vector3) -> void:
 				message = "Free time"
 			else:
 				begin_use()
+		return
+	if outing_partner != null and outing_arrived:
+		begin_use()
 		return
 	if at_chat_spot:
 		chat_wait -= delta
@@ -1032,6 +1760,9 @@ func tick(delta: float, manual: Vector3) -> void:
 	resident.walk(Vector3.ZERO,delta)
 
 func relocate(at: Vector3) -> void:
+	clear_farm_task()
+	if outing_partner != null or visit_id in [Facilities.TREE_POSE,Facilities.PASTRIES] or home.facility_type(visit_id) in Facilities.LEISURE_VENUES:
+		finish(false)
 	being_carried = true
 	if chat_partner != null:
 		resolve_chat(false)
@@ -1061,7 +1792,56 @@ func await_service(id: String) -> bool:
 
 func begin_use() -> void:
 	var action := queue[0]
+	if action == LAUNDRY:
+		begin_laundry_step()
+		return
+	if action == TAKEAWAY:
+		begin_takeaway_meal()
+		return
+	if action == COOK or not cook_slot.is_empty():
+		if action == COOK:
+			cook_slot = slot
+		var node: Node3D = home.editor.nodes[cook_slot.key]
+		kitchen = Kitchen.new()
+		kitchen.begin(node,home.editor.pieces[cook_slot.key][0])
+		var toward: Vector3 = node.position-resident.position
+		resident.visual.rotation.y = atan2(toward.x,toward.z)
+		timer = Kitchen.SECONDS + (SNACK_SECONDS if action == COOK else 0.0)
+		message = kitchen.pose(0.0)
+		return
 	if action.begins_with(FACILITY):
+		if not picnic_grill.is_empty():
+			var forward: Vector3 = home.editor.center(picnic_grill.face)-resident.position
+			resident.visual.rotation.y = atan2(forward.x,forward.z)
+			timer = 2.8
+			message = "Grilling vegetables" if home.leisure.count(resident,"produce") > 0 else "Grilling picnic food"
+			food = Art.box(resident.visual,Vector3(.19,.57,.46),Vector3(.055,.035,.37),"9a7867")
+			Art.box(food,Vector3(0,0,.45),Vector3(3.5,1.3,.30),"b8b1ad")
+			return
+		if outing_partner != null:
+			outing_arrived = true
+			var partner = home.routines[outing_partner]
+			if not partner.outing_arrived:
+				message = "Waiting for " + outing_partner.resident_name
+				return
+			if home.facility_type(visit_id) == Facilities.HOME_MEAL and home.home_meal_fridge(visit_id).is_empty():
+				finish(false)
+				return
+			if home.visit_requires_staff(visit_id):
+				partner.service_call = visit_id
+				if not await_service(visit_id):
+					return
+			if visit_id in home.graph.structure_types:
+				home.record_visitor(visit_id,partner.resident)
+				home.record_visitor(visit_id,resident)
+			begin_facility_visit()
+			partner.begin_facility_visit()
+			return
+		if not home.visit_requires_staff(visit_id):
+			if visit_id in home.graph.structure_types:
+				home.record_visitor(visit_id,resident)
+			begin_facility_visit()
+			return
 		if not slot.get("waiting",false) and not waited_for_doctor and service_call != visit_id:
 			home.record_visitor(visit_id,resident)
 		if slot.get("waiting",false) or await_service(visit_id):
@@ -1078,10 +1858,20 @@ func begin_use() -> void:
 		var at: Vector3 = home.editor.nodes[home.stands[stand_visit].key].position
 		var toward := at-resident.position
 		resident.visual.rotation.y = atan2(toward.x,toward.z)
+		if home.stands[stand_visit].name == "Fast food cart":
+			queue[0] = TAKEAWAY
+			plan()
+			home.save_in = 0.0
+			return
+		if home.stands[stand_visit].name == Facilities.BOBA_CART:
+			boba_remaining = BOBA_SECONDS
+			queue[0] = BOBA_WALK
+			plan()
+			home.save_in = 0.0
+			return
 	if action.begins_with(VISIT):
 		timer = ACTIVITY_SECONDS["Eat"]
-		var kind: String = home.stands[stand_visit].name
-		message = "Eating at the food cart" if kind == "Fast food cart" else "Buying groceries"
+		message = "Buying groceries"
 		return
 	if action.begins_with(SHOPPING) or (action.begins_with(REFILL) and not refill_product.is_empty()):
 		if shopping_step == 0:
@@ -1122,9 +1912,21 @@ func begin_use() -> void:
 					return
 				home.fridge_users[id] = resident
 				using_fridge = id
+				var appliances := meal_appliances()
+				for offset in appliances.size():
+					var index := (next_appliance+offset) % appliances.size()
+					var target: Dictionary = appliances[index]
+					if appliance_free(target.key) and route_to(home.editor.center(target.at),"Taking ingredients to the kitchen"):
+						cook_slot = target
+						next_appliance = index+1
+						return
 			if not is_instance_valid(food):
-				food = Art.oval(resident.visual,Vector3(.17,.62,.39),Vector3(.18,.18,.18),"df7652")
-				Art.oval(food,Vector3(.1,.5,0),Vector3(.52,.24,.4),"749f65")
+				if cooked_dish.is_empty():
+					food = Art.oval(resident.visual,Vector3(.17,.62,.39),Vector3(.18,.18,.18),"df7652")
+					Art.oval(food,Vector3(.1,.5,0),Vector3(.52,.24,.4),"749f65")
+				else:
+					food = Kitchen.bite(resident.visual,cooked_dish)
+					food.position = Vector3(.22,.61,.37)
 				if not using_fridge.is_empty() and carry_meal_to_seat():
 					return
 			if not meal_seat.is_empty():
@@ -1142,7 +1944,12 @@ func begin_use() -> void:
 					if carry_meal_to_seat():
 						return
 			timer = ACTIVITY_SECONDS[action]
-			message = "Eating at the food cart" if slot.is_empty() else "Eating from the fridge"
+			if not cooked_dish.is_empty():
+				message = "Eating " + Kitchen.DISH[cooked_dish]
+			elif not carried_meal.is_empty():
+				message = "Eating garden vegetables" if carried_meal == "produce" else "Eating a bakery pastry"
+			else:
+				message = "Eating from the fridge"
 			food.position.y = .77
 		"Sleep":
 			if not slot.is_empty() and not can_sleep_in(slot):
@@ -1173,8 +1980,14 @@ func begin_use() -> void:
 			message = "Playing"
 			food = Art.oval(resident.visual,Vector3(.24,.62,.36),Vector3(.24,.24,.24),"e5ba70")
 		"Wash":
+			if slot not in home_bathtub_slots() or not bathtub_free(slot.key):
+				finish(false)
+				return
+			var tub: Node3D = home.editor.nodes[slot.key]
+			resident.visual.rotation.y = tub.rotation.y
+			resident.visual.position = tub.position - resident.position + Vector3.DOWN*.16
 			timer = ACTIVITY_SECONDS[action]
-			message = "Washing up"
+			message = "Soaking in the bathtub"
 		"Chat":
 			if not at_chat_spot:
 				chat_wait = 30.0
@@ -1197,8 +2010,13 @@ func begin_use() -> void:
 			timer = 1.6 if groceries else 2.2
 			message = "Putting groceries away" if groceries else "Buying groceries"
 
-func finish(completed: bool) -> void:
+func finish(completed: bool, award_visit := true) -> void:
 	var action := queue[0]
+	if action == BOBA_WALK:
+		boba_remaining = 0.0
+	if action == LAUNDRY:
+		finish_laundry(completed)
+		return
 	if action == "Chat":
 		resolve_chat(completed)
 		return
@@ -1208,6 +2026,27 @@ func finish(completed: bool) -> void:
 		return
 	if action.begins_with(FACILITY):
 		var type: String = home.facility_type(visit_id)
+		if completed and award_visit and type == Facilities.HOME_MEAL:
+			var fridge: String = home.home_meal_fridge(visit_id)
+			completed = not fridge.is_empty()
+			if completed:
+				home.set_food(fridge,home.food_stock(fridge)-2)
+		var needs_restored := visit_needs(type) if completed else []
+		var outcome := ""
+		if completed and award_visit and type in Facilities.LEISURE_VENUES + [Facilities.PASTRIES]:
+			outcome = home.leisure.finish_visit(type,visit_id,slot,resident,outing_partner)
+		if outing_partner != null:
+			var partner = home.routines[outing_partner]
+			var companion_needs: Array = partner.visit_needs(type)
+			outing_partner = null
+			partner.outing_partner = null
+			partner.finish(completed,false)
+			if completed:
+				if not outcome.is_empty() and partner.queue.is_empty():
+					partner.message = outcome
+				for need: String in companion_needs:
+					partner.needs[need] = 100.0
+		outing_arrived = false
 		stop_using()
 		if completed and slot.get("waiting",false):
 			plan()
@@ -1217,7 +2056,7 @@ func finish(completed: bool) -> void:
 			plan()
 			return
 		if completed:
-			for need: String in Facilities.TYPES[type].needs:
+			for need: String in needs_restored:
 				needs[need] = 100.0
 			if type == "Gym":
 				var trainer = home.serving_worker(visit_id)
@@ -1231,18 +2070,18 @@ func finish(completed: bool) -> void:
 			resident.apply_blush()
 			queue.push_front(LEAVE_MAKEUP+visit_id)
 		plan()
-		if queue.is_empty() and not completed:
-			message = "Facility unavailable · visit canceled"
+		if queue.is_empty():
+			if not completed:
+				message = {Facilities.MOVIE_NIGHT:"Movie night ended",Facilities.HOME_MEAL:"Home meal canceled"}.get(type,"Facility unavailable · visit canceled")
+			elif not outcome.is_empty():
+				message = outcome
 		home.save_in = 0.0
 		return
 	if not stand_visit.is_empty() and home.serving_worker(stand_visit) == null:
 		completed = false
 	if action.begins_with(VISIT):
 		if completed:
-			if home.stands[stand_visit].name == "Fast food cart":
-				needs["Hunger"] = 100.0
-			else:
-				home.stand_purchase(resident)
+			home.stand_purchase(resident)
 		stop_using()
 		queue.pop_front()
 		plan()
@@ -1285,13 +2124,19 @@ func finish(completed: bool) -> void:
 			return
 		home.set_food(action.trim_prefix(REFILL),home.CAPACITY)
 	elif completed:
+		if action == COOK:
+			needs.Hunger = snack_fullness()
+		if action == TAKEAWAY:
+			needs["Hunger"] = 100.0
+		if action == "Eat" and not carried_meal.is_empty():
+			home.leisure.add(resident,carried_meal,-1)
 		if action == "Exercise":
 			needs["Fitness"] = 100.0
 		if not using_fridge.is_empty():
 			home.set_food(using_fridge,home.food_stock(using_fridge)-1)
 		for need: String in ACTIVITIES:
 			if ACTIVITIES[need] == action:
-				needs[need] = 100.0
+				needs[need] = meal_fullness() if action == "Eat" else 100.0
 	stop_using()
 	groceries = false
 	if is_instance_valid(grocery_bag):

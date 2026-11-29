@@ -104,6 +104,9 @@ func run() -> void:
 	var bench_approach: Vector3 = starter.editor.center(Vector2i(1,5))
 	check(starter.residents.all(func(member): return not starter.home.town_route(member.position,bench_approach).is_empty()),
 		"all three residents can reach the bench")
+	var garden_approach: Vector3 = starter.editor.center(Vector2i(2,2))
+	check(starter.residents.all(func(member): return not starter.home.town_route(member.position,garden_approach).is_empty()),
+		"all three residents can reach the fountain path")
 	check(starter.editor.pieces.get(Vector4i(0,-2,3,1),[""])[0] == "Table" and starter.editor.pieces.size() < 100,"furnishings and open building land")
 	check(not starter.editor.pieces.has(Vector4i(0,10,10,1)) and starter.editor.history.is_empty(),"replaced layout is fresh and undo cannot remove the starter")
 	starter.select_index(2)
@@ -125,6 +128,11 @@ func run() -> void:
 	if screen.town != null:
 		check(not screen.town.residents[2].is_child and screen.town.home.households.size() == 2,"Resume restores the starter ages and cottage assignments")
 		check(screen.town.editor.pieces.has(Vector4i(0,1,4,1)),"Resume restores the public bench")
+		var garden := screen.town.editor.pieces
+		check(garden.get(Vector4i(0,2,1,1),[""])[0] == "Lily fountain"
+			and garden.get(Vector4i(0,4,1,1),[""])[0] == "Cherry blossom"
+			and garden.get(Vector4i(0,4,4,1),[""])[0] == "Capybara statue",
+			"Resume restores the garden's fountain, cherry tree and statue")
 	else:
 		check(false,"Resume can reopen the new generation")
 	screen.free()

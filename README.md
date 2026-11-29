@@ -12,7 +12,7 @@ On Linux x86-64, run the local export from this directory.
 ./builds/CapybaraCity.x86_64
 ```
 
-Choose **Resume** on the start screen to open the current town. Choose **New Town** to start with three adult capybaras, a furnished cottage shared by Pip and Clover, a public bench, and plenty of open building space. If a save exists, choose **Keep current town** or confirm **Replace with New Town**.
+Choose **Resume** on the start screen to open the current town. Choose **New Town** to start with three adult capybaras, a furnished cottage shared by Pip and Clover, and a small public garden with a bench and lily fountain. Most of the island is open for building. If a save exists, choose **Keep current town** or confirm **Replace with New Town**.
 
 For a separate test town on Linux, launch with an isolated data directory.
 
@@ -56,7 +56,7 @@ Choose **Build** in Town view and pick the structure type. Start placing pieces 
 
 Choose **Outdoor space → Outdoors → Road**, then drag to draw a straight stretch. The first movement sets its direction. Use **Rotate** or right-click to switch between north–south and east–west. Begin a second stretch at the end of the first to make a curved bend. The carriageway is three tiles wide with dashed centre markings and sidewalks on both sides. Choose **Crosswalk** and tap a straight stretch in either direction to let capybaras cross there. Drag with a flooring finish or **Path** selected to paint a rectangle. With **Walls** selected, drag straight for a wall or diagonally between opposite corner tiles to enclose a room. Select **Door** or **Window** and click an existing wall section to insert it.
 
-Choose **Outdoors** to place trees, fast food carts, benches, and ponds. **Appliances** and **Furniture** use the same placement tools. Right-click or use **Rotate piece** to turn a piece. Use **Move** to relocate it or **Demolish** to tap a single piece or drag a box around an area. **Undo** reverses the last edit.
+Choose **Build → Outdoor space → Outdoors** and use the catalogue arrows to browse four tree styles, four garden beds, four animated fountains, and a hedge, birdhouse, lantern, and capybara statue. Tap a clear tile to place a piece. **Appliances** and **Furniture** use the same placement tools. Right-click or use **Rotate piece** to turn a piece. Use **Move** to relocate it or **Demolish** to tap a single piece or drag a box around an area. **Undo** reverses the last edit.
 
 Use **Flood fill** to fill an enclosed floor or repaint adjoining wall sections with the same finish. The structure type filters Furniture and Appliances. The live checklist shows which building, equipment and staffing requirements are complete, missing, or unreachable. Drafts and edits save locally and reload on launch.
 
@@ -66,15 +66,21 @@ Build a move-in-ready home with a free bed before adding a capybara. Choose the 
 
 ## Move into a house
 
-Enclose a room with walls and cover the interior with flooring to create a house anywhere on the island. Connect a door to a road or sidewalk with path tiles, then add a reachable bed and fridge so residents can move in. Rooms joined by an interior door share a household.
+Enclose a room with walls and cover the interior with flooring to create a house anywhere on the island. Connect a door to a road or sidewalk with path tiles, then add a reachable bed, fridge and bathtub so residents can move in. The Home template includes all three. Rooms joined by an interior door share a household. Residents in older homes keep their beds, and adding a tub makes the home ready for new move-ins.
 
-In **Play as**, walk up to a usable object and press **E** or tap the on-screen action. Residents carry fridge meals to an available table or, if none is reachable, sit on an available bed. A free bed can be used without assigning it. Beds reserved for other residents stay private. Press **E** again to wake up, cancel a meal, or stand up from a seat. You can also sit at tables or by a pond, check your outfit in a mirror, water a plant, and work out at an exercise mat.
+There are five styles each of bathtubs, floor lamps, decorative lights, couches, kitchen counters and fridges. Find couches and the television under **Furniture**, and counters, fridges and cooking appliances under **Appliances**. Every fridge style works with meals and refills.
 
-Leave the workshop, select a resident and choose **Move in** on their card. They walk into the house and start a meal and sleep routine. **Eat** and **Sleep** on the card queue those actions. Each resident who moves in gets the next free reachable bed. To choose a specific bed, click or tap it in Town view or the workshop and select a resident. On an occupied bed, **Swap with** exchanges two reachable beds, and **Give to** transfers the bed to a resident without a reachable bed and clears the previous owner’s assignment. The resident card shows the assigned bed’s grid position. Moving a bed keeps its assignment. If you demolish it, Undo restores the same reservation, or you can place a replacement and select **Assign bed**. Assignments save in the town’s `home.cfg`.
+Face a television toward a two-seat couch in an enclosed home and leave the two tiles in front of the couch clear. In **Play as**, approach the couch and choose **Invite a friend for movie night**. An available friend travels over, then the pair share popcorn while the film plays.
+
+Place the stand mixer, toaster, home oven or air fryer on a kitchen bench. Each bench holds one appliance, and neighboring benches join into a continuous worktop, even around corners. Approach the front of an appliance in **Play as** to cook and taste a snack. All four snacks restore half of the missing fullness, up to 85%. For a solo fridge meal in an equipped home, capybaras take turns using the available appliances to cook, then eat the finished dish. Cooking restores roughly half of the missing fullness and eating tops it up. The completed meal uses one fridge portion.
+
+In **Play as**, walk up to a usable object and press **E** or tap the on-screen action. Residents carry fridge meals to an available table or, if none is reachable, sit on an available bed. A free bed can be used without assigning it. Beds reserved for other residents stay private. Press **E** again to wake up, cancel a meal, or stand up from a seat. Residents restore hygiene by bathing in a reachable tub in their own home, either on their own or with **Take a bath** in **Play as**. You can also sit at tables or by a pond, check your outfit in a mirror, water a plant, and work out at an exercise mat.
+
+Leave the workshop, select a resident and choose **Assign bed** on their card. Pick a free, reachable bed from the list to assign it and center the camera on their home. They start a meal and sleep routine. **Eat** and **Sleep** on the card queue those actions. You can also click or tap a bed in Town view or the workshop to assign it to a resident. The bed panel lists residents who need a bed first and explains when a bed is unavailable. On an occupied bed, **Swap with** exchanges two reachable beds, and **Give to** transfers the bed to a resident without a reachable bed and clears the previous owner’s assignment. The resident card shows the assigned bed’s grid position. Moving a bed keeps its assignment. If you demolish it, Undo restores the same reservation, or you can place a replacement and select **Assign bed**. Assignments save in the town’s `home.cfg`.
 
 ## Needs and food stock
 
-Open **Residents** with the two-capybara icon in the top right to see everyone’s happiness and any alerts. Select a row to see their needs graph and details about any blocked activity. Use the capybara-plus icon beside it to create a resident. Low needs lead to meals, sleep, play, chats or a wash. Capybaras finish their current activity before starting the next queued task. Needs can reach zero without harm.
+Open **Residents** with the two-capybara icon in the top right to see everyone’s happiness and any alerts. The warning icon beside **Residents** shows how many capybaras need attention. Select it to open the first affected resident’s card. Select any flagged roster row to see the issue and available actions. Use the capybara-plus icon beside it to create a resident. Low needs lead to meals, sleep, play, chats or a wash. Capybaras finish their current activity before starting the next queued task. Needs can reach zero without harm.
 
 Click or tap a fridge to see its portions and choose **Refill fridge**. At home, this gives the task to a random member of the household. Click the assigned capybara’s portrait to follow them and see their current activity and ordered **To-do list**. Fridges start with four portions and hold up to six. At one portion or fewer, an eligible capybara automatically visits the nearest reachable grocer with stock. At a grocery shop they collect a trolley, pick up an available item, check out, and return the trolley before carrying the groceries back. One checkout replenishes the destination fridge to six portions. A sold-out shop can supply refills again as soon as it is restocked. Each meal uses one portion. Hungry capybaras visit an open food cart when they have no food available at home. An open grocery stand can also supply fridge refills.
 
@@ -88,7 +94,9 @@ During free time, capybaras walk over to chat on their own. Their remarks and re
 
 Select a resident and choose **Say something…**, then pick a capybara who is free and choose **Nice**, **Funny**, **Mean**, or **Flirty**. In **Play as**, walk near an available capybara and use the same action. Replies appear after the chat. Friendly remarks add a heart, and a mean remark can take one away. Flirty is a shy compliment that uses the same friendship hearts.
 
-Both resident cards show the shared hearts, which save in the town’s `home.cfg`. Place a two-seat **Bench** from **Build → Outdoors** with clear space in front. Friends can walk there and sit together on their own when both are free and both seats are open.
+Both resident cards show the shared hearts, which save in the town’s `home.cfg`. A pair qualifies for friend outings at 2½ out of 5. Chats award whole hearts, so the pair can start going out together when their cards show three hearts.
+
+Friends look for places to eat together and reserve seats at the same table when they can. They also watch movies, eat at sushi trains, fish along the same shore, and share two-seat benches when both residents are free.
 
 ## Staff a roadside stand
 
@@ -98,23 +106,56 @@ The Town clock starts at 08:00. One game hour is one real minute while the game 
 
 ## Run town facilities
 
-Click a home in Town to see who lives there. For a business, click it in Town or choose **Manage** in Build. The panel shows staff portraits and whether the business is ready for visitors or serving customers. Use **Manage staff** to replace or remove a worker, or **Add worker** to assign another capybara who can answer calls. Each capybara needs their own assigned, reachable bed before they can take a job, operate a stand, or enroll in school.
+Click a home in Town to see who lives there. For a business, click it in Town or choose **Manage** in Build. The panel shows staff portraits and whether the business is ready for visitors or serving customers. Open **Manage staff** and select a worker by name to replace or remove them. Choose **Add worker** to fill a free staff slot. Each capybara needs their own assigned, reachable bed before they can take a job, operate a stand, or enroll in school.
 
 Workers head over when a customer reaches the service spot. At grocery stores, shoppers call the cashier when they reach the register. After serving the waiting customers, workers return to their usual activities. Venues that need staffing or repairs are marked unavailable.
+
+New restaurant templates include a **Service counter** and a **Potted fern** by the entrance. Add a reachable service counter from **Restaurant → Appliances** to reopen an older restaurant. The **Bus cart** is in **Restaurant → Furniture**. Find potted ferns and the hovering **Delivery drone** under **Outdoors**.
 
 | Facility | Required equipment | Resident activity |
 | --- | --- | --- |
 | Grocery store | Grocery shelf, fridge, register, trolley return | Shop for food or refill a fridge. Select **Shop as** in the facility panel or interact with the register in **Play as**. |
-| Clothes shop | Clothes rack, fitting mirror | Try on clothes to restore fun and hygiene. |
+| Clothes shop | Clothes rack, fitting mirror | Try on clothes to restore fun. |
 | Makeup shop | Salon chair and nearby mirror | Get rosy cheeks and restore beauty and skin care. |
 | Café | Coffee counter, café table | Have a meal to restore fullness and friendship. |
-| Restaurant | Range, dining table | Dine to restore fullness and friendship. |
+| Restaurant | Range, service counter, drinks fridge, dining table and chairs that face it | Dine to restore fullness and friendship. Assign a chef. Use **Add waiter** to have a second worker bring drinks to the table. |
+| Cinema | Ticket counter, movie screen and cinema seats facing the screen | Assign an attendant to run the show. Friends look for nearby seats facing the same screen. |
+| Sushi train | Range, a closed sushi belt, and chairs that face the belt | Assign a chef. Visitors sit beside the moving plates, and friends look for neighboring seats. |
+| Bakery | Bakery oven, pastry display, takeaway counter | Assign a baker. Visitors pick up two pastries, then look for a bench or picnic table to share with a friend. |
+| Library | Return desk, bookshelves, reading chairs, story rug | Assign a librarian. Friends can read side by side, and children choose story time. Interact with a bookshelf in **Play as** to borrow or return a book. |
+| Community garden | Raised beds, seed shed, watering station | Friends plant, water, and harvest on successive visits. Residents carry home vegetables they can eat or grill later. |
+| Farm | Vegetable bed | Assign a farmer to deliver carrots, tomatoes, lettuce, broccoli, pumpkins, and beetroot to a reachable grocery store. The bed regrows after each delivery. The farmer also shooes away visiting bunnies. |
+| Arcade | Two-player cabinet, claw machine, prize counter | Friends share a cabinet and set a team high score. Try the claw machine in **Play as**, then redeem the token at the prize counter. |
+| Picnic park | Barbecue, picnic table | Residents grill and then sit down together. Garden vegetables take the place of the park’s picnic supplies when a visitor brings them. |
+| Pottery studio | Wheels, kiln, pottery worktable | Assign a pottery teacher. Friends can work on neighboring wheels, then display their pots on a **Pottery shelf** in their assigned home. |
+| Hot springs | Warm pool, changing booth, towel rack | Residents recover energy by soaking. Leave a clear bank and neighboring water tiles so friends can enter and soak together. |
+| Playground | Slide, enclosed slide, swings, flying fox, seesaw | Choose **Build → Playground → Use template** or place the equipment from **Outdoors**. Send a resident to play and relieve boredom, or choose a specific ride in **Play as**. |
 | School | Teacher desk, student desk | Children attend class to restore fun and friendship. Enroll a child to give them a school uniform and assign their school. |
 | Police station | Dispatch desk, evidence locker | Use **Report a case** or wait for the daily report after 08:30. The officer investigates a random lost item. When they return a parcel to its owner, the two gain a shared friendship heart. |
 | Gym | Weights rack, exercise mat | Work out to restore fitness. |
 | Doctor | Waiting chair, exam table | Wait for a check-up to restore health. Assign the doctor a reachable bed at home. |
 
 Residents choose services autonomously when relevant needs are low. You can send a chosen resident from the facility panel, or use a nearby service in **Play as**. In **Play as**, use **E** at a trolley return to take or return a trolley. Use the shelf or register to open the shopping panel. After you select a product, the shopper picks it up, checks out, and returns the trolley. Each register tracks its stock, and purchases are saved per resident. **Restock shelves and fridge** replenishes products.
+
+## Open your first mall and claim the 2026 Christmas Pack
+
+Choose **Build → Mall → Use template**, or enclose and floor your own hall. Add a reachable clothes rack and fitting mirror, then connect the entrance to a road or sidewalk with path tiles. The mall opens automatically and needs no staff.
+
+Choose **Find the Christmas parcel**, then tap the parcel by the entrance to claim the free pack. **Build → Christmas** offers the Capybara Christmas tree, wrapped presents, wreath, and fairy lights. Use **Rotate** to switch which face of a wall gets the wreath or lights. Find the Christmas jumper in **Dress → Clothes** and the Santa hat in **Dress → Extras**. The pack stays unlocked for that town. You can place unlimited decorations in November and December, based on the device’s local calendar. From January through October the decorations are stored away. They return in November wherever the space is still clear. The jumper and hat are available year-round.
+
+In **Play as**, walk up to a tree and choose **Pose by the tree**. Friends may also visit a tree together when they have free time.
+
+## Build outdoor venues
+
+Community gardens, picnic parks, and hot springs are staff-free outdoor sites. Use a template or place the first piece at the back-left tile of a clear **6 × 5** area, then build within the outline. In **Hot springs → Outdoors**, tap or drag **Warm pool** to shape the bath.
+
+## Paint a fishing pond
+
+Choose **Build → Outdoor space → Outdoors → Water**. Tap to place one tile or drag to paint a rectangle. Leave an accessible bank beside the water. In **Play as**, walk to the shore and choose **Fish from the shore**. Fishing is free and needs no staff. Friends can choose to fish on their own where there are two nearby fishing spots.
+
+## Lay out a sushi train
+
+Choose **Build → Sushi train**. **Use template** gives you a working belt layout you can rearrange. To lay your own, pick **Sushi belt straight** and **Sushi belt corner** under **Appliances**. Rotate the pieces until their ends meet in a closed loop. Place chairs facing the belt from adjacent tiles and leave walking space beside or behind each chair. Connect the room to the town and assign a chef in **Manage**.
 
 ## Open a makeup shop
 

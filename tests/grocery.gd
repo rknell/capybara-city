@@ -38,7 +38,9 @@ func run() -> void:
 	check(town.home.bed_plot(town.home.households[owner].bed_id) == home,"resident can be housed on either side of town")
 	town.select_index(0)
 	check(town._open_grocery(shop.slots["Register"].key),"register opens grocery menu")
-	check(town.hud.grocery_choices.size() == 8 and town.home.CHILLED.size() == 3,"five shelf products and three chilled products")
+	check(town.hud.grocery_choices.size() == 13 and town.home.CHILLED.size() == 3
+		and town.home.Facilities.CROPS.all(func(crop): return town.hud.grocery_choices.has(crop)),
+		"grocery menu includes all six crops alongside shelf and chilled staples")
 
 	var routine = town.home.routines[buyer]
 	for product in ["Milk","Apples"]:

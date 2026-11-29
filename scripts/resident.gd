@@ -15,8 +15,10 @@ const COATS := {
 	"Charcoal": "5c555d",
 }
 const WALK_SPEED := 3.3
-const CLOTHES := ["None", "Bakery apron", "Blue overalls", "Doctor’s coat", "Police uniform", "Pumpkin costume", "Grocer’s apron", "Shop vest", "Chef’s jacket", "Teacher’s cardigan", "Trainer’s top", "School uniform", "Barista apron"]
+const CLOTHES := ["None", "Bakery apron", "Blue overalls", "Doctor’s coat", "Police uniform", "Pumpkin costume", "Grocer’s apron", "Shop vest", "Chef’s jacket", "Teacher’s cardigan", "Trainer’s top", "School uniform", "Barista apron", "Christmas jumper"]
 const EXPRESSIONS := ["Calm", "Happy", "Surprised", "Angry", "Annoyed", "Sleepy", "Sad"]
+const CHRISTMAS_JUMPER := 13
+const SANTA_HAT := 7
 const EXTRAS := ["None", "Garden scarf", "Doctor’s mirror", "Police cap", "Pumpkin stem", "Folded towel"]
 
 static var head_skin: TriangleMesh
@@ -164,7 +166,7 @@ static func _doll_section(height: float) -> Vector2:
 	return doll_sections[h]
 
 static func extra_choices() -> Array:
-	return EXTRAS + ["Orange"] if PrintHead.scene() != null else EXTRAS
+	return EXTRAS + (["Orange"] if PrintHead.scene() != null else [""]) + ["Santa hat"]
 
 func set_expression(index: int) -> void:
 	if index < 0 or index >= faces.size():
@@ -199,7 +201,7 @@ func _update_eyes() -> void:
 
 func wear(accessory: bool, index: int) -> void:
 	var options := extra_choices() if accessory else CLOTHES
-	if index < 0 or index >= options.size():
+	if index < 0 or index >= options.size() or options[index] == "":
 		return
 	if accessory:
 		extra = index
@@ -235,12 +237,12 @@ func _update_outfit() -> void:
 	mount.add_child(accessory_mesh)
 	if uses_stl:
 		head_space.get_node("Fruit").visible = accessory == EXTRAS.size()
-	if accessory < EXTRAS.size():
+	if accessory != EXTRAS.size():
 		Wardrobe.build_extra(self,accessory_mesh,accessory)
 	var worn: Array[String] = []
 	if shirt != 0:
 		worn.append(CLOTHES[shirt])
-	if accessory != 0:
+	if accessory != 0 and extra_choices()[accessory] != "":
 		worn.append(extra_choices()[accessory])
 	outfit_name = "  ·  ".join(worn) if not worn.is_empty() else "No clothes or extras"
 

@@ -49,7 +49,8 @@ func run() -> void:
 	check(map_entry.sign.visible and mesh.material_override != map_entry.meshes[mesh],"closed stand is dark and has a closed icon")
 	check(not town.hud.stand_staff.menu.visible,"cart staff editor starts collapsed")
 	town.hud.stand_staff.toggle.pressed.emit()
-	check(town.hud.stand_picker.rows[1].text == worker.resident_name+"\nNo work or school assignment","the picker shows each operator's availability")
+	check(town.hud.stand_picker.rows[1].text == worker.resident_name+"\nNo work or school assignment · No bed assigned."
+		and not town.hud.stand_picker.rows[2].visible,"the picker shows adult operators and excludes children")
 	town.hud.stand_picker.rows[1].pressed.emit()
 	check(town.hud.stand_assign.disabled and town.hud.stand_assign.text.contains("reachable bed")
 		and not town.home.assign_stand(id,worker),"a capybara without an assigned bed cannot operate a stand")
@@ -128,16 +129,123 @@ func run() -> void:
 	check("Visitors today · 0" in town.hud.stand_status.text,"the count resets at the next in-game midnight")
 	var picker := town.hud.stand_picker
 	town.hud.stand_staff.toggle.pressed.emit()
-	picker.next.pressed.emit()
-	check(picker.rows[0].text.begins_with("Sandy\n") and picker.rows[0].button_pressed
-		and not picker.rows[1].visible and picker.next.disabled,"paging selects a visible capybara on the last page")
+	check(picker.rows[2].visible and picker.rows[2].text.begins_with("Sandy\n") and not picker.next.visible,
+		"the third adult fits on the first page")
+	picker.rows[2].pressed.emit()
 	town.hud.stand_assign.pressed.emit()
 	check(town.home.stand_worker(id) == town.residents[3],"the assign button replaces the selected worker")
 	town.hud.stand_staff.staff_add.pressed.emit()
-	town.hud.stand_picker.previous.pressed.emit()
+	picker.rows[0].pressed.emit()
 	town.hud.stand_assign.pressed.emit()
 	check(town.home.workplace_staff(id) == [town.residents[3],town.residents[0]],"adding a backup operator keeps the earlier operator")
 	check(town.home.called_worker(id) == null,"two assigned workers are free when the cart has no customers")
+	var child := town.residents[2]
+	var clover_bed: String = town.home.routines[town.residents[1]].bed_id
+	check(town.home.assign_bed(child,clover_bed) and town.home.has_reachable_bed(child)
+		and not town.home.assign_stand(id,child),"a child with a reachable bed cannot operate a stand")
+
+	var cart := Vector4i(0,15,11,1)
+	var bench_key := Vector4i(0,13,12,1)
+	for placement: Array in [["Fast food cart",cart],["Bench",bench_key]]:
+		town.editor.tool = placement[0]
+		var at: Vector4i = placement[1]
+		town.editor.aim(town.editor.center(Vector2i(at.y,at.z)))
+		town.editor.commit()
+	var cart_id: String = town.editor.pieces[cart][2]
+	visitor = town.residents[0]
+	guest_routine = town.home.routines[visitor]
+	for action: String in guest_routine.queue.duplicate():
+		guest_routine.cancel(action)
+	guest_routine.needs.Hunger = 45.0
+	check(town.home.assign_stand(cart_id,town.residents[3]),"assign a worker to the fast food cart")
+	town.select_index(0)
+	town._open_stand(cart)
+	town.hud.stand_visit.pressed.emit()
+	for frame in 1400:
+		await physics_frame
+		if is_instance_valid(guest_routine.food):
+			break
+	var bench: Node3D = town.editor.nodes[bench_key]
+	check(is_instance_valid(guest_routine.food) and guest_routine.food.name == "TakeawayBag"
+		and not visitor.sitting and guest_routine.slot.get("key") == bench_key,"the cart hands over a bag for the walk to the bench")
+	check(town.home.called_worker(cart_id) == null and town.home.visitors_today(cart_id) == 1
+		and guest_routine.needs.Hunger < 45.0,"pickup releases the worker and leaves hunger for the meal")
+	check(not town.home.bench_seat_free(bench,guest_routine.slot.get("bench_index",-1)),"the customer reserves their bench seat on the way")
+	check(town.home.save_state(),"save while the customer is carrying takeaway")
+	town.free()
+	town = Town.new()
+	town.editor.path = path+".world"
+	town.home.path = path+".home"
+	town.wardrobe_save_path = path+".wardrobe"
+	root.add_child(town)
+	visitor = town.residents[0]
+	guest_routine = town.home.routines[visitor]
+	for frame in 600:
+		await physics_frame
+		if visitor.sitting:
+			break
+	check(visitor.sitting and guest_routine.slot.get("key") == bench_key and is_instance_valid(guest_routine.takeaway_bite),
+		"after reload the customer sits on the bench and eats")
+	for frame in 300:
+		await physics_frame
+		if guest_routine.needs.Hunger >= 99.0:
+			break
+	check(guest_routine.needs.Hunger >= 99.0 and not visitor.sitting and not is_instance_valid(guest_routine.food)
+		and town.home.visitors_today(cart_id) == 1,"finishing the meal clears the bag and frees the seat without another order")
+
+	var boba_cart := Vector4i(0,19,12,1)
+	town.editor.tool = town.Facilities.BOBA_CART
+	town.editor.aim(town.editor.center(Vector2i(boba_cart.y,boba_cart.z)))
+	town.editor.commit()
+	var boba_id: String = town.editor.pieces[boba_cart][2]
+	check(town.home.assign_stand(boba_id,town.residents[3]),"assign a worker to the boba cart")
+	town.select_index(0)
+	town._open_stand(boba_cart)
+	check(town.hud.stand_visit.text == "Buy boba as "+visitor.resident_name and not town.hud.stand_visit.disabled,
+		"the staffed cart panel offers a boba order")
+	town.set_view(Town.View.PLAY)
+	visitor.position = town.home.stands[boba_id].front
+	check(town.interaction_label() == "Buy boba","the cart offers a boba order")
+	town.interact()
+	for frame in 1400:
+		await physics_frame
+		if guest_routine.queue.has(town.home.Routine.BOBA_WALK):
+			break
+	var cup: Node3D = guest_routine.food
+	var pickup := visitor.position
+	check(is_instance_valid(cup) and cup.name == "BobaCup" and cup.get_parent() == visitor.arms[1]
+		and town.home.called_worker(boba_id) == null,"boba pickup attaches a cup to the customer's paw and releases staff")
+	var walked := false
+	for frame in 120:
+		await physics_frame
+		walked = walked or visitor.position.distance_to(pickup) > 1.0
+	check(walked and is_instance_valid(cup) and guest_routine.food == cup and not visitor.sitting,
+		"the customer walks away with the same cup")
+	town.stick = Vector2(.7,0)
+	await physics_frame
+	await physics_frame
+	check(is_instance_valid(cup) and guest_routine.food == cup,"manual movement keeps the cup in hand")
+	town.stick = Vector2.ZERO
+	var remaining: float = guest_routine.boba_remaining
+	check(remaining > 0.0 and remaining < town.home.Routine.BOBA_SECONDS and town.home.save_state(),"save during the boba walk")
+	town.free()
+	town = Town.new()
+	town.editor.path = path+".world"
+	town.home.path = path+".home"
+	town.wardrobe_save_path = path+".wardrobe"
+	root.add_child(town)
+	visitor = town.residents[0]
+	guest_routine = town.home.routines[visitor]
+	check(town.home.stand_worker(boba_id) == town.residents[3] and is_equal_approx(guest_routine.boba_remaining,remaining)
+		and is_instance_valid(guest_routine.food) and guest_routine.food.get_parent() == visitor.arms[1],
+		"reloading restores the staffed cart and the remaining walk with the cup")
+	for frame in 660:
+		await physics_frame
+		if not guest_routine.queue.has(town.home.Routine.BOBA_WALK):
+			break
+	check(guest_routine.boba_remaining == 0.0 and not is_instance_valid(guest_routine.food)
+		and town.home.visitors_today(boba_id) == 1,"the walk finishes and removes the cup without ordering again")
+
 	DirAccess.remove_absolute(town.editor.path)
 	DirAccess.remove_absolute(town.home.path)
 	DirAccess.remove_absolute(town.wardrobe_save_path)

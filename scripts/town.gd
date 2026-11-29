@@ -4,6 +4,7 @@ const Art = preload("res://scripts/toy_art.gd")
 const Neighborhood = preload("res://scripts/neighborhood.gd")
 const Resident = preload("res://scripts/resident.gd")
 const Facilities = preload("res://scripts/facilities.gd")
+const Christmas = preload("res://scripts/christmas_art.gd")
 const HUD = preload("res://scripts/town_hud.gd")
 const RESIDENTS := [
 	["Pip", Resident.COATS["Honey"], "b18458", Vector2i(3, 2), false, Vector3(-5.48, 0.0, 0.15)],
@@ -11,7 +12,7 @@ const RESIDENTS := [
 	["Bean", Resident.COATS["Cream"], "ac8453", Vector2i(5, 4), true, Vector3(4.39, 0.0, 0.30)],
 ]
 const STARTER_COTTAGE := Vector2i(-5,1)
-const STARTER_SPAWNS := [Vector2i(-3,5),Vector2i(-1,5),Vector2i(3,4)]
+const STARTER_SPAWNS := [Vector2i(-3,5),Vector2i(-1,5),Vector2i(5,4)]
 const CUSTOM_PREFIX := "custom-"
 const CREATION_NEEDS_BED := "Build a move-in-ready home with a free bed first."
 const ASSIGNMENT_NEEDS_BED := "Needs an assigned, reachable bed"
@@ -27,9 +28,13 @@ var editor := preload("res://scripts/plot_editor.gd").new()
 var build_finger := -1
 var category := "Floor"
 var bed_picker_id := ""
+var bed_resident: Resident
+var bed_page := 0
+var bed_targets: Array = []
+var bed_labels: Array[String] = []
 var grocery_plot := -1
 var stand_id := ""
-var stand_candidate := 0
+var workplace_candidate: Resident
 var workplace_page := 0
 var chat_page := 0
 var chat_target: Resident
@@ -49,10 +54,12 @@ var template := ""
 var structure_type := ""
 var structure_id := ""
 var inspected_facility := ""
-var facility_candidate := 0
+var facility_guest: Resident
 var workplace_signs := {}
+var cooking_ranges: Array[Node3D] = []
 var closed_materials := {}
 var site_marker := Label3D.new()
+var outdoor_outline := Node3D.new()
 var case_marker := Label3D.new()
 var case_props := {}
 var residents: Array[Resident] = []
@@ -63,6 +70,9 @@ var located_site := {}
 var view := View.TOWN
 var wardrobe := ConfigFile.new()
 var wardrobe_readable := true
+var christmas_parcel := Node3D.new()
+var christmas_marker: Button
+var christmas_notice := 0.0
 var starting_new := false
 var starter_ready := false
 var wardrobe_save_path := "user://wardrobe.cfg"
@@ -109,6 +119,7 @@ func _ready() -> void:
 		wardrobe.clear()
 	if starting_new:
 		wardrobe.set_value("Bean","child",false)
+	editor.christmas_unlocked = wardrobe.get_value("christmas_2026","claimed",false) == true
 	for index in RESIDENTS.size():
 		var data: Array = RESIDENTS[index]
 		var child: bool = wardrobe.get_value(data[0],"child",data[4]) == true
@@ -132,7 +143,13 @@ func _ready() -> void:
 	hud = HUD.new()
 	add_child(hud)
 	hud.assemble(residents,editor)
+	if editor.christmas_unlocked:
+		hud.unlock_christmas()
+	add_child(christmas_parcel)
+	Christmas.parcel(christmas_parcel,Vector3.UP*.29,Vector3(.59,.56,.53),"b6334d","f4c96e")
+	christmas_marker = hud.add_workplace_marker("Open Christmas parcel",_claim_christmas)
 	hud.residents_opened.connect(_open_residents)
+	hud.issues_opened.connect(_open_resident_issues)
 	hud.resident_created.connect(_create_resident)
 	hud.creator_opened.connect(_open_creator)
 	hud.camera_turned.connect(_rotate_view)
@@ -143,7 +160,10 @@ func _ready() -> void:
 		chat_page = clampi(chat_page+step,0,(chat_guest_list.size()-1)/HUD.PAGE_SIZE)
 		_update_chat())
 	hud.chat_tone_picked.connect(_say_something)
-	hud.bed_owner_picked.connect(_assign_clicked_bed)
+	hud.bed_option_picked.connect(_assign_clicked_bed)
+	hud.bed_page_picked.connect(func(step: int):
+		bed_page += step
+		hud.show_bed_choices(bed_labels,bed_page))
 	hud.bed_picker_closed.connect(_close_bed_picker)
 	hud.grocery_action.connect(_grocery_action)
 	hud.fridge_closed.connect(_close_fridge)
@@ -171,8 +191,18 @@ func _ready() -> void:
 	if starting_new:
 		starter_ready = _finish_starter_town(cottage)
 	editor.layout_changed.connect(_refresh_workplace_signs)
+	editor.layout_changed.connect(_close_bed_picker)
+	editor.layout_changed.connect(_refresh_christmas_parcel)
+	editor.christmas_season_changed.connect(_refresh_christmas_catalog)
 	_refresh_workplace_signs()
+	_refresh_christmas_parcel()
 	marker.hide()
+	add_child(outdoor_outline)
+	var outdoor_size := Vector2(editor.STEP*6,editor.STEP*5)
+	for side in [-1,1]:
+		Art.box(outdoor_outline,Vector3(side*outdoor_size.x*.5,.10,0),Vector3(.025,.028,outdoor_size.y),"9dbd85")
+		Art.box(outdoor_outline,Vector3(0,.10,side*outdoor_size.y*.5),Vector3(outdoor_size.x,.028,.025),"9dbd85")
+	outdoor_outline.hide()
 	for sign in [site_marker,case_marker]:
 		add_child(sign)
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -214,15 +244,42 @@ func _build_starter_cottage() -> String:
 	if cottage.is_empty():
 		return ""
 	for piece in [
-		["Bed",Vector2i(-4,1)],["Chair",Vector2i(-3,1)],["Table",Vector2i(-2,3)],
+		["Bed",Vector2i(-4,1),1],["Chair",Vector2i(-4,4)],["Table",Vector2i(-2,3)],
 		["Plant",Vector2i(-6,3)],["Bench",Vector2i(1,4)],["Crosswalk",Vector2i(1,7)],
 	]:
 		editor.tool = piece[0]
+		editor.turns = piece[2] if piece.size() == 3 else 0
 		editor.aim(editor.center(piece[1]))
 		editor.commit()
 		var layer := 0 if piece[0] == "Crosswalk" else 1
 		if editor.pieces.get(Vector4i(0,piece[1].x,piece[1].y,layer),[""])[0] != piece[0]:
 			return ""
+	var garden := {
+		"Path":[Vector2i(0,4),Vector2i(0,3),Vector2i(1,3),Vector2i(2,3),Vector2i(2,2),
+			Vector2i(3,3),Vector2i(4,3),Vector2i(5,3),Vector2i(5,4)],
+		"Cherry blossom":[Vector2i(-6,1),Vector2i(4,1)],
+		"Lily fountain":[Vector2i(2,1)],
+		"Daisy border":[Vector2i(-5,4),Vector2i(0,2)],
+		"Lavender bed":[Vector2i(-2,4),Vector2i(1,2)],
+		"Tulip planter":[Vector2i(3,2)],
+		"Wildflower patch":[Vector2i(4,0)],
+		"Clipped hedge":[Vector2i(2,0),Vector2i(3,0)],
+		"Birdhouse":[Vector2i(4,2)],
+		"Garden lantern":[Vector2i(-6,4),Vector2i(5,2)],
+		"Capybara statue":[Vector2i(4,4)],
+	}
+	var landscaped := editor.pieces.duplicate()
+	for item_name: String in garden:
+		var layer := 0 if item_name == "Path" else 1
+		var item := [item_name,0]
+		for cell: Vector2i in garden[item_name]:
+			var key := Vector4i(0,cell.x,cell.y,layer)
+			if landscaped.has(key) or not editor.fits(key,item):
+				return ""
+			landscaped[key] = item
+	editor.apply(landscaped)
+	if editor.pieces != landscaped:
+		return ""
 	editor.history.clear()
 	return cottage
 
@@ -244,7 +301,10 @@ func _spawn_resident(id: String, label: String, coat: String, outfit: Vector2i, 
 	resident.resident_id = id
 	add_child(resident)
 	var clothes := _wardrobe_choice(wardrobe,id,"clothes",outfit.x,Resident.CLOTHES.size())
-	var extra := _wardrobe_choice(wardrobe,id,"extra",outfit.y,Resident.extra_choices().size())
+	var extra_choices := Resident.extra_choices()
+	var extra := _wardrobe_choice(wardrobe,id,"extra",outfit.y,extra_choices.size())
+	if extra_choices[extra].is_empty():
+		extra = outfit.y
 	resident.assemble(label,coat,"",Vector2i(clothes,extra),child)
 	resident.set_expression(_wardrobe_choice(wardrobe,id,"expression",0,Resident.EXPRESSIONS.size()))
 	resident.position = at
@@ -306,13 +366,20 @@ func _open_creator() -> void:
 	if hud.confirm_creation.disabled:
 		hud.creator_error.text = CREATION_NEEDS_BED
 
-func _open_residents() -> void:
-	if hud.residents_window.visible:
+func _open_resident_issues() -> void:
+	for index in residents.size():
+		if not home.routines[residents[index]].issue().is_empty():
+			_open_residents(index)
+			hud.profile_scroll.scroll_vertical = 0
+			return
+
+func _open_residents(index := -1) -> void:
+	if hud.residents_window.visible and index < 0:
 		hud.show_residents(false)
 		return
 	set_view(View.TOWN)
-	if selected == null:
-		select_index(0)
+	if index >= 0 or selected == null:
+		select_index(maxi(index,0))
 	hud.show_residents(true)
 	hud.reveal_resident(residents.find(selected))
 	_update_resident_summaries()
@@ -321,13 +388,23 @@ func _open_residents() -> void:
 
 func build_options(which: String) -> Array:
 	var options: Array = editor.CATALOG.get(which,[])
+	if which == "Outdoors":
+		return options.filter(func(item):
+			return (item != Facilities.WARM_POOL or structure_type == Facilities.SPRINGS) and (
+				item not in Facilities.PLAY_EQUIPMENT or structure_type == Facilities.PLAYGROUND))
+	if which == "Christmas" and (not editor.christmas_unlocked or not editor.christmas_season):
+		return []
+	if which == "Walls" and structure_type != Facilities.MAKEUP:
+		return options.filter(func(item): return item not in editor.MAKEUP_POSTERS)
 	if which not in ["Furniture","Appliances"]:
 		return options
 	if structure_type not in Facilities.TYPES:
 		return []
 	var data: Dictionary = Facilities.TYPES[structure_type]
-	var allowed: Array = data.fixtures + data.get("furniture",[]) + ["Plant"]
-	return options.filter(func(item): return item in allowed)
+	var allowed: Array = data.fixtures + data.get("furniture",[]) + ["Plant",Facilities.FERN]
+	if structure_type == Facilities.SUSHI:
+		allowed.append_array(Facilities.TRACK)
+	return options.filter(func(item): return Facilities.fixture_kind(item) in allowed)
 
 func choose_structure() -> void:
 	template = ""
@@ -352,7 +429,9 @@ func use_structure(type: String, id := "") -> void:
 	hud.template_button.visible = type in Facilities.TYPES and id.is_empty()
 	hud.manage_button.visible = not id.is_empty()
 	hud.build_title.text = type
-	if type == Facilities.OUTDOORS:
+	if type in [Facilities.GARDEN,Facilities.PICNIC]:
+		_build_action("Appliances")
+	elif type in [Facilities.OUTDOORS,Facilities.SPRINGS,Facilities.PLAYGROUND]:
 		_build_action("Outdoors")
 	else:
 		_build_action("Floor")
@@ -367,8 +446,8 @@ func structure_under_pointer(at: Vector2) -> String:
 		var id: String = home.graph.structure_id(cell)
 		if not id.is_empty():
 			return id
-		if key.w >= 2:
-			id = home.graph.structure_id(cell-(Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN))
+		if editor.is_wall_layer(key):
+			id = home.graph.structure_id(cell-(Vector2i.RIGHT if key.w % 2 == 0 else Vector2i.DOWN))
 			if not id.is_empty():
 				return id
 	return home.graph.structure_id(editor.cell_at(_ground(at)))
@@ -378,8 +457,8 @@ func _open_facility(id: String) -> bool:
 		return false
 	_close_furniture()
 	inspected_facility = id
-	facility_candidate = maxi(0,residents.find(selected))
-	workplace_page = facility_candidate/HUD.PAGE_SIZE
+	facility_guest = selected if selected != null else residents[0]
+	_select_workplace_candidate(facility_guest)
 	hud.facility_staff.menu.hide()
 	hud.facility_staff.worker_index = 0
 	hud.facility_remove.text = "Delete venue (Undo available)"
@@ -393,7 +472,6 @@ func _update_facility() -> void:
 		_close_furniture()
 		return
 	var data: Dictionary = Facilities.TYPES[type]
-	var candidate := residents[facility_candidate]
 	var is_home := type == Facilities.HOME
 	var staff := home.workplace_staff(inspected_facility)
 	var ready := home.facility_ready(inspected_facility)
@@ -401,31 +479,55 @@ func _update_facility() -> void:
 	hud.facility_title.text = type
 	hud.facility_residents.visible = is_home
 	hud.facility_resident_portraits.visible = is_home
-	hud.facility_staff.visible = not is_home
+	hud.facility_staff.visible = data.has("role")
 	var status := "Ready" if ready else "Incomplete"
+	if type == Facilities.MALL:
+		status = ("Open" if ready else "Incomplete") + _visitor_stats(inspected_facility)
 	if is_home:
 		var members := home.home_residents(inspected_facility)
 		hud.facility_residents.text = "No residents assigned" if members.is_empty() else "Residents"
 		hud.show_resident_references(hud.facility_resident_portraits,members)
-	else:
+	elif data.has("role"):
 		status = _workplace_status(inspected_facility,staff,ready)
 		status += _visitor_stats(inspected_facility)
-		hud.show_workplace_staff(hud.facility_staff,staff,home.MAX_STAFF)
-		if hud.facility_staff.menu.visible:
-			_show_workplace_residents(hud.facility_picker,facility_candidate,inspected_facility)
-		var worker_index := hud.facility_staff.worker_index
-		var assigned: bool = home.facility_jobs.get(candidate.resident_id) == inspected_facility
-		var adults_only := candidate.is_child and type != Facilities.SCHOOL
-		var needs_bed := not assigned and not home.has_reachable_bed(candidate)
-		if needs_bed and not adults_only:
-			hud.facility_assign.text = ASSIGNMENT_NEEDS_BED
-		elif candidate.is_child:
-			hud.facility_assign.text = "Adults only" if adults_only else ("Remove pupil" if assigned else _assignment_action(candidate,inspected_facility,"Pupil"))
+		hud.show_workplace_staff(hud.facility_staff,staff,home.staff_limit(inspected_facility),hud.facility_action.emit)
+		var waiter := home.restaurant_waiter(inspected_facility)
+		if type == Facilities.RESTAURANT:
+			hud.facility_staff.staff_add.text = "Add waiter" if waiter == null else "Add chef"
 		else:
-			hud.facility_assign.text = "Replace worker" if worker_index >= 0 else _assignment_action(candidate,inspected_facility,data.role)
-		hud.facility_assign.disabled = home.save_error or adults_only or needs_bed or (not candidate.is_child and assigned)
+			hud.facility_staff.staff_add.text = "Add worker"
+		var worker_index := hud.facility_staff.worker_index
+		if hud.facility_staff.menu.visible:
+			_show_staff_target(hud.facility_picker,hud.facility_unassign,staff,worker_index)
+			if type == Facilities.SCHOOL:
+				hud.facility_picker.caption.text = "Choose a teacher or pupil"
+			_show_workplace_residents(hud.facility_picker,inspected_facility)
+		var candidate := workplace_candidate
+		var assigned: bool = candidate != null and home.facility_jobs.get(candidate.resident_id) == inspected_facility
+		var needs_bed: bool = candidate != null and not assigned and not home.has_reachable_bed(candidate)
+		hud.facility_assign.visible = candidate != null
+		if needs_bed:
+			hud.facility_assign.text = ASSIGNMENT_NEEDS_BED
+		elif candidate != null and candidate.is_child:
+			hud.facility_assign.text = "Remove pupil" if assigned else _assignment_action(candidate,inspected_facility,"Pupil")
+		elif candidate != null:
+			var role: String = data.role
+			if type == Facilities.RESTAURANT and ((worker_index >= 0 and staff[worker_index] == waiter)
+				or (worker_index < 0 and waiter == null and not staff.is_empty())):
+				role = "Waiter"
+			hud.facility_assign.text = "Replace " + role.to_lower() if worker_index >= 0 else _assignment_action(candidate,inspected_facility,role)
+		hud.facility_assign.disabled = candidate == null or home.save_error or needs_bed or (assigned and not candidate.is_child)
 		hud.facility_unassign.visible = worker_index >= 0
 		hud.facility_unassign.disabled = home.save_error
+	else:
+		status += _visitor_stats(inspected_facility)
+	if type == Facilities.RESTAURANT and not staff.is_empty():
+		var chef := home.facility_worker(inspected_facility)
+		var waiter := home.restaurant_waiter(inspected_facility)
+		status += "\nChef · " + (chef.resident_name if chef != null else "Unassigned")
+		status += "\nWaiter · " + (waiter.resident_name if waiter != null else "Optional")
+	if type == Facilities.FARM:
+		status = _farm_status(inspected_facility,staff,ready)
 	if not ready:
 		for line: String in home.building_checklist(inspected_facility,type):
 			if not line.begins_with("✓"):
@@ -434,22 +536,41 @@ func _update_facility() -> void:
 		status += "\n" + home.crime_status
 	if makeup:
 		status += "\n%d interested in blush" % home.makeup_demand()
+	if type == Facilities.ARCADE and home.leisure.top_score(inspected_facility) > 0:
+		status += "\nHigh score · %d" % home.leisure.top_score(inspected_facility)
 	hud.facility_status.text = status
 	hud.facility_status.add_theme_color_override("font_color",HUD.INK if is_home else _workplace_color(ready))
 	hud.facility_visit.visible = type == Facilities.GROCERY or data.has("activity")
 	if hud.facility_visit.visible:
 		var activity: String = "Shop" if type == Facilities.GROCERY else data.activity
-		hud.facility_visit.text = "%s as %s" % [activity,candidate.resident_name]
-		hud.facility_visit.disabled = not ready or candidate in staff or (type != Facilities.GROCERY and not home.can_visit(inspected_facility,candidate))
+		hud.facility_visit.text = "%s as %s" % [activity,facility_guest.resident_name]
+		hud.facility_visit.disabled = not ready or facility_guest in staff or (type != Facilities.GROCERY and not home.can_visit(inspected_facility,facility_guest))
 	hud.facility_report.visible = type == Facilities.POLICE
 	hud.facility_report.disabled = not ready or not home.crime.is_empty() or home.save_error
 	hud.facility_remove.disabled = not editor.save_ok
 	hud.facility_edit.visible = not building or structure_id != inspected_facility
 
+func _farm_status(id: String, staff: Array, ready: bool) -> String:
+	var status := ", ".join(Facilities.CROPS)
+	if home.bunny_farm == id:
+		status += "\nA bunny is nibbling the vegetables!"
+	if not ready:
+		return status
+	var farmer = home.routines[staff[0]]
+	if not farmer.farm_task.is_empty():
+		return status + "\n" + farmer.message
+	var soonest := INF
+	for bed: Dictionary in home.graph.structure_rooms[id].service_slots.get(Facilities.CROP_BED,[]):
+		soonest = minf(soonest,home.crop_ready_at[bed.id]-home.game_time)
+	if soonest > 0.0:
+		return status + "\nGrowing · %d s until ripe" % ceili(soonest)
+	if not home.graph.stores.keys().any(func(register): return not home.farm_delivery_slot(register).is_empty()):
+		return status + "\nRipe · Build a reachable grocery store"
+	return status + "\nRipe · Waiting for the farmer"
+
 func _facility_action(action: String) -> void:
 	var id := inspected_facility
 	var type: String = home.facility_type(id)
-	var candidate := residents[facility_candidate]
 	match action:
 		"Close":
 			_close_furniture()
@@ -475,6 +596,7 @@ func _facility_action(action: String) -> void:
 			return
 		"Assign":
 			if not hud.facility_assign.disabled:
+				var candidate := workplace_candidate
 				home.assign_facility(id,candidate,home.facility_jobs.get(candidate.resident_id) != id,hud.facility_staff.worker_index)
 		"Unassign":
 			var staff := home.workplace_staff(id)
@@ -488,10 +610,10 @@ func _facility_action(action: String) -> void:
 				var room = home.graph.structure_rooms.get(id)
 				_close_furniture()
 				if room != null and room.slots.has("Register") and _open_grocery(room.slots["Register"].key):
-					grocery_buyer = facility_candidate
+					grocery_buyer = residents.find(facility_guest)
 					_update_grocery()
 					return
-			elif home.routines[candidate].visit_facility(id):
+			elif home.routines[facility_guest].visit_facility(id):
 				_close_furniture()
 				return
 		"Report":
@@ -508,19 +630,31 @@ func _venue_pieces(id: String) -> Array[Vector4i]:
 	for key: Vector4i in editor.pieces:
 		var item: Array = editor.pieces[key]
 		var tile := Vector2i(key.y,key.z)
+		if room != null and room.outdoors:
+			var type := home.facility_type(id)
+			var fixtures: Array = Facilities.TYPES[type].fixtures
+			if tile in tiles and item[0] in fixtures + Facilities.TYPES[type].get("furniture",[]):
+				keys.append(key)
+			continue
 		if key.w == 0 and tile in tiles and item[0] not in editor.STREETS:
 			keys.append(key)
-		elif key.w == 1 and (editor.cells(key,item).all(func(cell): return cell in tiles)
+		elif key.w in [1,editor.COUNTERTOP_LAYER,editor.RUG_LAYER] and (editor.cells(key,item).all(func(cell): return cell in tiles)
 				or (room != null and home.graph.fixture_rooms.get(key) == room)):
 			keys.append(key)
-		elif key.w >= 2 and home.graph.enclosed.has(anchor):
-			var other := tile-(Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN)
+		elif editor.is_wall_layer(key) and home.graph.enclosed.has(anchor):
+			var other := tile-(Vector2i.RIGHT if key.w % 2 == 0 else Vector2i.DOWN)
 			if (tile in tiles or other in tiles) and [tile,other].all(func(cell):
 				return not home.graph.enclosed.has(cell) or home.graph.structure_id(cell) in ["",id]):
 				keys.append(key)
 	return keys
 
 func _build_action(action: String) -> void:
+	if action == "Find Christmas parcel":
+		_close_furniture()
+		town_focus = christmas_parcel.position
+		zoom = 7.0
+		_update_camera()
+		return
 	_close_furniture()
 	template = ""
 	if action.begins_with("Type:"):
@@ -543,6 +677,8 @@ func _build_action(action: String) -> void:
 		finish_key = editor.NONE
 		if not options.is_empty():
 			editor.tool = {"Walls":"Wall","Floor":"Oak floor"}.get(category,options[0])
+			if category == "Outdoors" and structure_type == Facilities.SPRINGS:
+				editor.tool = Facilities.WARM_POOL
 			editor.turns = 0
 		hud.show_tools(category,options,editor.tool)
 		hud.build_status.text = {
@@ -551,7 +687,7 @@ func _build_action(action: String) -> void:
 			"Demolish":"Tap a piece or drag a box to demolish an area",
 			"Floor":"Tap a tile or drag to paint an area",
 			"Walls":"Drag straight for a run or diagonally to enclose a room",
-			"Outdoors":"Drag for a straight road, or choose an outdoor piece"
+			"Outdoors":"Browse with the arrows. Tap to place a piece or drag to draw roads and water."
 		}.get(category,"Choose a piece")
 		return
 	match action:
@@ -580,7 +716,7 @@ func _build_action(action: String) -> void:
 		"Rotate":
 			if category == "Move" and editor.moving and not editor.has_point and mouse_button != MOUSE_BUTTON_LEFT:
 				editor.rotate_in_place()
-			elif (category in ["Furniture","Appliances","Outdoors"] and editor.tool != "Crosswalk") or editor.moving:
+			elif (category in ["Furniture","Appliances","Outdoors","Christmas"] and editor.tool != "Crosswalk") or editor.tool in editor.MAKEUP_POSTERS or editor.moving:
 				editor.rotate_piece()
 		"Fill":
 			if category not in ["Floor","Walls"]:
@@ -620,12 +756,15 @@ func _build_action(action: String) -> void:
 				if next != editor.pieces:
 					editor.apply(next)
 			finish_key = editor.NONE
-			if action in editor.PAVING + editor.OPENINGS:
+			if action in editor.PAVING + editor.OPENINGS + editor.MAKEUP_POSTERS:
 				editor.filling = false
 			if editor.tool != action:
 				editor.turns = 0
 			editor.tool = action
 			hud.show_tools(category,build_options(category),action)
+			if action in editor.MAKEUP_POSTERS:
+				hud.build_status.text = "Tap a solid wall. Use Rotate to switch sides."
+				return
 	hud.build_status.text = {
 		"Road":"Drag for a straight road. Use Rotate to set its direction",
 		"Crosswalk":"Tap a straight road to place a crosswalk"
@@ -646,6 +785,7 @@ func pick_resident(resident: Resident) -> void:
 	located_site.clear()
 	if selected != resident:
 		hud.chat_panel.hide()
+		hud.profile_scroll.scroll_vertical = 0
 		hud.friendship_scroll.scroll_vertical = 0
 	if view == View.DRESS and selected != null and selected != resident:
 		selected.preview_casual(false)
@@ -668,6 +808,8 @@ func _set_selected_expression(index: int) -> void:
 
 func _wear_selected(accessory: bool, index: int) -> void:
 	if view == View.DRESS and selected != null:
+		if not editor.christmas_unlocked and index == (Resident.SANTA_HAT if accessory else Resident.CHRISTMAS_JUMPER):
+			return
 		selected.wear(accessory, index)
 		_save_wardrobe()
 		hud.show_resident(selected, view)
@@ -782,9 +924,12 @@ func _physics_process(delta: float) -> void:
 		if not direction.is_zero_approx():
 			resident.position = constrain_street_step(previous,resident.position)
 		resident.position = _keep_on_island(resident.position,.36)
+		if direction.length_squared() > .01:
+			home.record_walk(previous,resident.position)
 	for member in preview:
 		home.routines[member].chat_preview = false
 	home.tick_save(delta)
+	_update_restaurant_ranges()
 	_update_workplace_signs()
 	marker.visible = selected != null and view != View.PLAY
 	if marker.visible:
@@ -793,8 +938,12 @@ func _physics_process(delta: float) -> void:
 	hud.show_interaction(interaction_label())
 	hud.talk_button.visible = (view == View.PLAY and hud.action.visible and hud.action.text != "Talk"
 		and _nearby_chat_guest() != null)
+	_update_christmas_prompt(delta)
 	_update_makeup_prompt()
 	var building_site := building and editor.structures.has(structure_id)
+	outdoor_outline.visible = building_site and structure_type in Facilities.OUTDOOR_VENUES
+	if outdoor_outline.visible:
+		outdoor_outline.position = editor.center(editor.structures[structure_id].cell)+Vector3(2.5,0,2)*editor.STEP
 	site_marker.visible = building_site or not located_site.is_empty()
 	if building_site:
 		site_marker.position = editor.center(editor.structures[structure_id].cell) + Vector3.UP * 1.2
@@ -814,7 +963,7 @@ func _physics_process(delta: float) -> void:
 		_update_home_card()
 	if hud.chat_panel.visible:
 		_update_chat()
-	if hud.residents_window.visible:
+	if hud.roster.visible:
 		_update_resident_summaries()
 	if hud.fridge_panel.visible:
 		_update_fridge()
@@ -829,7 +978,7 @@ func _update_makeup_prompt() -> void:
 	var has_shop: bool = Facilities.MAKEUP in home.graph.structure_types.values()
 	var demand: int = home.makeup_demand()
 	hud.makeup_prompt.visible = (view == View.TOWN and not building and not hud.residents_window.visible and not hud.creator.visible
-		and demand > 0 and (has_shop or home.households.keys().any(func(member): return member.resident_id.begins_with(CUSTOM_PREFIX))))
+		and not hud.christmas_panel.visible and demand > 0 and (has_shop or home.households.keys().any(func(member): return member.resident_id.begins_with(CUSTOM_PREFIX))))
 	if hud.makeup_prompt.visible:
 		var interest := "%d capybara%s would like to try blush" % [demand,"" if demand == 1 else "s"]
 		hud.makeup_prompt_text.text = interest if has_shop else interest+"\nBuild a makeup shop"
@@ -838,6 +987,7 @@ func _process(_delta: float) -> void:
 	_update_camera()
 	_update_cutaways()
 	_position_workplace_markers()
+	_position_christmas_marker()
 	_update_speech_bubbles()
 
 func _update_speech_bubbles() -> void:
@@ -855,7 +1005,7 @@ func _update_speech_bubbles() -> void:
 		var replying: bool = remaining <= routine.ACTIVITY_SECONDS["Chat"]*.5
 		var speaker: Resident = routine.chat_partner if replying else resident
 		var label: Label = bubble.get_child(0)
-		var line: String = home.CHAT_LINES[routine.chat_tone][int(replying)]
+		var line: String = routine.chat_exchange()[int(replying)]
 		if label.text != line:
 			label.text = line
 		var head_height := 1.62 * speaker.visual.scale.y
@@ -916,10 +1066,20 @@ func interaction_target() -> Dictionary:
 		return {}
 	if routine.chat_bench != null and selected.sitting:
 		return {"label":"Stand up","action":"Stand"}
+	if not routine.queue.is_empty() and routine.queue[0] == home.Routine.TAKEAWAY:
+		return {"label":"Stop eating" if routine.timer > 0 else "Cancel meal","action":"Cancel"}
+	if not routine.queue.is_empty() and routine.queue[0] == home.Routine.BOBA_WALK:
+		return {"label":"Finish boba","action":"Cancel"}
+	if not routine.queue.is_empty() and routine.queue[0] == home.Routine.LAUNDRY:
+		return {"label":"Cancel laundry","action":"Cancel"}
 	if routine.timer > 0:
 		if not routine.visit_id.is_empty():
 			return {"label":"Leave activity","action":"Cancel"}
 		var label: String = {"Sleep":"Wake up","Eat":"Stop eating","Exercise":"Stop workout","Water plant":"Stop watering"}.get(routine.queue[0],"")
+		if routine.kitchen != null:
+			label = "Stop cooking"
+		if routine.queue[0] == "Wash" and not routine.slot.is_empty():
+			label = "Stop bathing"
 		if not label.is_empty():
 			return {"label":label,"action":"Cancel"}
 		return {"label":"Talk","action":"Chat"} if _nearby_chat_guest() != null else {}
@@ -928,6 +1088,8 @@ func interaction_target() -> Dictionary:
 	if selected.sitting:
 		return {"label":"Stand up","action":"Stand"}
 
+	if christmas_parcel.visible and selected.position.distance_to(christmas_parcel.position) <= 1.05:
+		return {"label":"Open Christmas parcel","action":"Christmas parcel"}
 	var stand := nearby_stand()
 	var access := editor.cell_at(selected.position)
 	var venue: String = home.graph.structure_id(access)
@@ -940,6 +1102,9 @@ func interaction_target() -> Dictionary:
 		var key: Vector4i = editor.occupied_cells.get(face,editor.NONE)
 		if key == editor.NONE or not home.graph.edge(access,face).is_empty():
 			continue
+		var attachment := key+editor.COUNTERTOP_OFFSET
+		if editor.pieces.get(attachment,[""])[0] in Facilities.KITCHEN_APPLIANCES:
+			key = attachment
 		var option := fixture_interaction(key,access,face,venue,stand)
 		if option.is_empty():
 			continue
@@ -955,23 +1120,76 @@ func interaction_target() -> Dictionary:
 
 func fixture_interaction(key: Vector4i, access: Vector2i, face: Vector2i, venue: String, stand: String) -> Dictionary:
 	var item: Array = editor.pieces[key]
-	var kind: String = item[0]
-	var node: Node3D = editor.nodes[key]
+	var kind := Facilities.fixture_kind(item[0])
 	var routine = home.routines[selected]
+	if kind == Christmas.TREE and routine.can_chat_in_place() and routine.can_start_direct_action():
+		var spot := {"key":key,"at":access,"face":face}
+		if spot in home.visit_options(Facilities.TREE_POSE,selected):
+			return {"label":Facilities.TREE_POSE,"action":"Christmas pose","slot":spot}
+	var node: Node3D = editor.nodes[key]
+	if routine.available_to_chat():
+		if kind in ["Bench","Picnic table"] and home.leisure.count(selected,"pastries") > 0:
+			for spot: Dictionary in home.visit_options(Facilities.PASTRIES,selected):
+				if spot.key == key and spot.at == access and spot.face == face:
+					return {"label":"Eat pastries here","action":"Leisure","id":Facilities.PASTRIES,"slot":spot}
+		if home.facility_type(venue) in Facilities.LEISURE_VENUES:
+			var type: String = home.facility_type(venue)
+			var fixtures: Array = [Facilities.TYPES[type].fixtures[1]]
+			if type == Facilities.LIBRARY:
+				fixtures.append_array(["Bookshelf","Story rug"])
+			elif type == Facilities.ARCADE:
+				fixtures.append_array(["Claw machine","Prize counter"])
+			elif type == Facilities.PLAYGROUND:
+				fixtures = Facilities.PLAY_EQUIPMENT
+			if kind in fixtures:
+				for spot: Dictionary in home.visit_options(venue,selected,false,kind):
+					if spot.key == key and spot.at == access and spot.face == face:
+						return {"label":home.leisure.action(type,spot,selected),"action":"Leisure","id":venue,"slot":spot}
 	if not venue.is_empty():
 		var type: String = home.facility_type(venue)
+		if type in Facilities.LEISURE_VENUES or type == Facilities.FARM:
+			return {}
 		var room = home.graph.structure_rooms[venue]
 		var fixture: String = Facilities.TYPES[type].fixtures[0 if type == "Doctor" else 1]
-		if (kind == fixture or kind in ["Clothes rack","Coffee counter","Weights rack"]) and room.service_slots.get(kind,[]).any(
-			func(slot): return slot.key == key and slot.at == access):
+		var venue_seat: bool = room.guest_seats.any(func(slot): return slot.key == key and slot.at == access)
+		if venue_seat or ((kind == fixture or kind in ["Clothes rack","Coffee counter","Weights rack"]) and room.service_slots.get(kind,[]).any(
+			func(slot): return slot.key == key and slot.at == access)):
 			return {"label":Facilities.TYPES[type].activity,"action":"Facility","id":venue}
 	if not stand.is_empty() and home.stands[stand].key == key:
-		return {"label":"Order food" if kind == "Fast food cart" else "Buy groceries","action":"Stand visit","id":stand}
+		var label: String = {"Fast food cart":"Order food",Facilities.BOBA_CART:"Buy boba"}.get(kind,"Buy groceries")
+		return {"label":label,"action":"Stand visit","id":stand}
 	var slot := {"key":key,"at":access,"face":face,"id":item[2] if item.size() > 2 else ""}
 	match kind:
+		Facilities.WASHER:
+			var residence = routine.residence_room()
+			if routine.can_start_direct_action() and routine.can_do_laundry() and slot in residence.service_slots.get(Facilities.WASHER,[]):
+				return {"label":"Do laundry","action":home.Routine.LAUNDRY}
+		var appliance when appliance in Facilities.KITCHEN_APPLIANCES:
+			if (routine.can_start_direct_action() and node.to_local(selected.position).z > .29 and routine.appliance_free(key)):
+				return {"label":Facilities.KITCHEN_USE[appliance],"action":home.Routine.COOK,"slot":slot}
+		Facilities.COUCH:
+			if node.to_local(selected.position).z <= .29:
+				return {}
+			var movie := Facilities.MOVIE_NIGHT
+			var friend_available: bool = routine.available_to_chat() and home.routines.values().any(
+				func(other): return other.can_chat_with(routine) and home.are_friends(selected,other.resident) and home.game_time >= other.next_outing.get(movie,0.0))
+			for option: Dictionary in home.graph.movie_seats:
+				if option.key == key and option.at == access and friend_available and not home.service_slot_taken(selected,option,movie):
+					return {"label":"Invite a friend for movie night","action":movie,"slot":option}
+			var index := int(face != Vector2i(key.y,key.z))
+			slot["seat"] = face
+			if home.bench_seat_free(node,index) and not home.service_slot_taken(selected,slot,movie):
+				return {"label":"Sit on couch","action":"Sit","node":node,"seat":home.bench_seat(node,index)+Vector3.UP*.075,"angle":node.rotation.y}
+		"Water","Pond":
+			for spot: Dictionary in home.graph.fishing_spots:
+				if routine.available_to_chat() and spot.key == key and spot.at == access and spot.face == face and not home.service_slot_taken(selected,spot,Facilities.FISHING):
+					return {"label":"Fish from the shore","action":"Fish","slot":spot}
 		"Bed":
 			if routine.can_start_direct_action() and routine.can_sleep_in(slot):
 				return {"label":"Sleep in bed","action":"Sleep","slot":slot}
+		Facilities.BATHTUB:
+			if routine.can_start_direct_action() and slot in routine.home_bathtub_slots() and routine.bathtub_free(key):
+				return {"label":"Take a bath","action":"Wash","slot":slot}
 		"Fridge":
 			if routine.can_start_direct_action() and routine.can_eat_from(slot,true) and not home.fridge_users.has(slot.id):
 				return {"label":"Eat from fridge","action":"Eat","slot":slot}
@@ -1006,13 +1224,16 @@ func fixture_interaction(key: Vector4i, access: Vector2i, face: Vector2i, venue:
 				for index: int in indices:
 					var seat := home.bench_seat(node,index) if kind == "Bench" else node.to_global(Vector3(0,.30,.04))
 					var free := home.bench_seat_free(node,index) if kind == "Bench" else not residents.any(func(member): return member.sitting and member.position.distance_to(seat) < .3)
+					if kind == "Chair":
+						slot["seat"] = face
+						free = free and not home.service_slot_taken(selected,slot,Facilities.HOME_MEAL)
 					if free:
 						return {"label":"Sit on bench" if kind == "Bench" else CHAIR_LABELS[kind],"action":"Sit","node":node,"seat":seat,"angle":node.rotation.y}
-			elif kind in TABLES or kind == "Pond":
+			elif kind in TABLES:
 				var facing := editor.center(face)-selected.position
 				var seat := selected.position + Vector3.UP * .12
 				if not residents.any(func(member): return member.sitting and member.position.distance_to(seat) < .3):
-					return {"label":"Sit by pond" if kind == "Pond" else "Sit at "+kind.to_lower(),"action":"Sit",
+					return {"label":"Sit at "+kind.to_lower(),"action":"Sit",
 						"node":node,"seat":seat,"angle":atan2(facing.x,facing.z)}
 	return {}
 
@@ -1022,8 +1243,18 @@ func interact() -> void:
 		return
 	var routine = home.routines[selected]
 	match target.action:
-		"Eat","Sleep","Exercise","Water plant":
+		"Christmas parcel":
+			_claim_christmas()
+		"Christmas pose":
+			if not home.start_friendly_visit(routine,Facilities.TREE_POSE,target.slot):
+				routine.start_outing(Facilities.TREE_POSE,target.slot)
+		"Eat","Sleep","Wash","Exercise","Water plant",home.Routine.COOK:
 			routine.use_nearby(target.action,target.slot)
+		home.Routine.LAUNDRY:
+			routine.request(target.action)
+		Facilities.MOVIE_NIGHT:
+			if not home.start_friendly_visit(routine,Facilities.MOVIE_NIGHT,target.slot):
+				routine.message = "No friends are free to join movie night."
 		"Cancel":
 			routine.cancel(routine.queue[0])
 		"Stand":
@@ -1047,10 +1278,15 @@ func interact() -> void:
 			set_view(View.DRESS)
 		"Chat":
 			_open_chat()
+		"Fish":
+			if routine.available_to_chat():
+				routine.start_outing(Facilities.FISHING,target.slot)
 		"Stand visit":
 			routine.request(home.Routine.VISIT+target.id)
 		"Facility":
 			routine.visit_facility(target.id)
+		"Leisure":
+			routine.use_leisure_fixture(target.id,target.slot)
 
 func _nearby_chat_guest() -> Resident:
 	var nearest := INF
@@ -1095,7 +1331,7 @@ func _open_chat() -> void:
 		routine.chat_response = ""
 		hud.chat_line.text = ""
 	else:
-		hud.chat_line.text = "%s “%s”" % [selected.resident_name,home.CHAT_LINES[routine.chat_tone][0]]
+		hud.chat_line.text = "%s “%s”" % [selected.resident_name,routine.chat_exchange()[0]]
 	hud.chat_panel.show()
 	_update_chat()
 
@@ -1118,7 +1354,7 @@ func _say_something(tone: String) -> void:
 		var started: bool = (home.start_nearby_chat(routine,other,tone) if home.chat_adjacent(selected,chat_target)
 			else home.start_chat(routine,other,tone))
 		if started:
-			hud.chat_line.text = "%s “%s”" % [selected.resident_name,home.CHAT_LINES[tone][0]]
+			hud.chat_line.text = "%s “%s”" % [selected.resident_name,routine.chat_exchange()[0]]
 		else:
 			routine.chat_response = "Can’t reach a place to meet %s." % chat_target.resident_name
 	_update_chat()
@@ -1179,7 +1415,12 @@ func _home_action(action: String) -> void:
 	elif action == "Cancel pickup":
 		_end_pickup()
 	elif action == "Move in":
-		home.move_in(selected)
+		_open_resident_beds()
+	elif action == "Invite a friend to eat":
+		var routine = home.routines[selected]
+		var id := home.home_meal_id(selected)
+		if not home.start_friendly_visit(routine,id):
+			routine.message = "You need an available friend, two portions, and two free chairs or a two-seat couch at home."
 	elif action == "Work":
 		home.toggle_work(selected)
 	else:
@@ -1232,6 +1473,9 @@ func _begin_pickup() -> void:
 	carried = selected
 	if home.routines[carried].nearby_chat:
 		home.routines[carried].resolve_chat(false)
+	var routine = home.routines[carried]
+	if routine.outing_partner != null:
+		routine.finish(false)
 	home.routines[carried].being_carried = true
 	carry_visual_height = carried.visual.position.y
 	carried.visual.position.y += .65
@@ -1264,13 +1508,21 @@ func _drop_at(at: Vector2) -> void:
 	home.save_in = 0.0
 
 func _update_resident_summaries() -> void:
+	var issue_count := 0
 	for index in residents.size():
 		var routine = home.routines[residents[index]]
-		hud.show_summary(index,routine.happiness(),routine.need_rates()["Happiness"],routine.issue())
+		var issue: String = routine.issue()
+		if not issue.is_empty():
+			issue_count += 1
+		if hud.residents_window.visible:
+			hud.show_summary(index,routine.happiness(),routine.need_rates()["Happiness"],issue)
+	hud.show_issue_count(issue_count)
 
 func _update_home_card() -> void:
 	var routine = home.routines[selected]
 	hud.outfit.text = selected.outfit_name + (" · Rosy blush" if selected.has_blush else "")
+	hud.leisure_items.text = home.leisure.details(selected)
+	hud.leisure_items.visible = not hud.leisure_items.text.is_empty()
 	hud.chat_button.disabled = routine.chat_tone.is_empty() and _available_chat_guests().is_empty()
 	hud.chat_button.tooltip_text = "Move next to a capybara to talk." if hud.chat_button.disabled else ""
 	var friend_hearts := {}
@@ -1288,7 +1540,6 @@ func _update_home_card() -> void:
 	for friend: Resident in friends:
 		friend_captions.append(friend.resident_name + " " + _heart_text(friend_hearts[friend]))
 	hud.show_friends(friends,friend_captions)
-	var housed := home.households.has(selected)
 	var residence = home.bed_plot(routine.bed_id)
 	var has_bed: bool = residence != null
 	var find_home := hud.location_buttons["Find home"]
@@ -1298,14 +1549,19 @@ func _update_home_card() -> void:
 	find_business.disabled = _business_location().is_empty()
 	find_business.tooltip_text = "Center the camera on the assigned workplace" if not find_business.disabled else "No assigned workplace"
 	var move := hud.home_buttons["Move in"] as Button
-	move.visible = not has_bed
-	move.text = "Assign bed" if housed else "Move in"
-	move.disabled = home.save_error or home.free_beds().is_empty()
+	move.visible = not home.has_reachable_bed(selected)
+	move.disabled = home.save_error or (move.visible and home.free_beds().is_empty())
 	for action in ["Eat","Sleep"]:
 		hud.home_buttons[action].disabled = action in routine.queue
+	var laundry: Button = hud.home_buttons[home.Routine.LAUNDRY]
+	laundry.visible = routine.can_do_laundry() or home.Routine.LAUNDRY in routine.queue
+	laundry.disabled = home.Routine.LAUNDRY in routine.queue
+	var invite: Button = hud.home_buttons["Invite a friend to eat"]
+	invite.visible = has_bed
+	invite.disabled = not routine.available_to_chat()
 	var works := selected in home.workers
 	var needs_bed := not works and not home.has_reachable_bed(selected)
-	hud.work_button.visible = works or home.has_workplace()
+	hud.work_button.visible = works or (not selected.is_child and home.has_workplace())
 	hud.work_button.disabled = home.save_error or needs_bed
 	hud.work_button.text = "Remove shop assignment" if works else "Assign to shop"
 	hud.work_status.visible = hud.work_button.visible
@@ -1315,8 +1571,8 @@ func _update_home_card() -> void:
 	if home.save_error:
 		issue += ("\n" if not issue.is_empty() else "") + "Could not save town progress."
 	hud.show_needs(routine.needs,routine.happiness(),routine.need_rates(),issue)
-	hud.home_status.visible = has_bed or not hud.residents_window.visible
-	hud.home_status.text = "You can build a home with a free bed." if move.disabled else "A free bed is ready. Choose Move in."
+	hud.home_status.visible = has_bed or (move.visible and move.disabled and not home.save_error)
+	hud.home_status.text = "Build a reachable home with a free bed."
 	if has_bed:
 		var bed: Vector4i = residence.bed_locations[routine.bed_id]
 		hud.home_status.text = "Home · Bed at %d, %d" % [bed.y,bed.z]
@@ -1325,7 +1581,8 @@ func _update_home_card() -> void:
 		if action.begins_with(home.Routine.LEAVE_MAKEUP):
 			tasks.append("Show off rosy cheeks")
 		elif action.begins_with(home.Routine.FACILITY):
-			tasks.append("Visit " + home.facility_type(action.trim_prefix(home.Routine.FACILITY)).to_lower())
+			var type := home.facility_type(action.trim_prefix(home.Routine.FACILITY))
+			tasks.append("Share a home meal" if type == Facilities.HOME_MEAL else "Visit " + type.to_lower())
 		elif action.begins_with(home.Routine.REFILL):
 			tasks.append("Refill fridge")
 		elif action.begins_with(home.Routine.VISIT):
@@ -1334,14 +1591,17 @@ func _update_home_card() -> void:
 			tasks.append("Buy " + action.trim_prefix(home.Routine.SHOPPING).to_lower())
 		else:
 			tasks.append(action)
-	hud.queue_status.text = "%s\nTo-do list · %s" % [routine.message,"Empty" if tasks.is_empty() else " → ".join(tasks)]
+	var activity: String = routine.message
+	if not tasks.is_empty():
+		activity += "\nTo-do list · " + " → ".join(tasks)
+	hud.queue_status.text = activity
 	var activity_resident: Resident = routine.chat_partner
 	if activity_resident == null and not routine.service_call.is_empty() and routine.message.begins_with("Waiting for "):
 		activity_resident = home.called_worker(routine.service_call)
 	hud.show_resident_reference(hud.activity_resident_reference,activity_resident)
 
 func _open_grocery(key: Vector4i) -> bool:
-	var item: String = editor.pieces.get(key,[""])[0]
+	var item := Facilities.fixture_kind(editor.pieces.get(key,[""])[0])
 	var location = home.graph.fixture_rooms.get(key)
 	if item not in ["Grocery shelf","Register","Trolley return","Fridge"] or location == null or location.register_id < 0:
 		return false
@@ -1413,8 +1673,7 @@ func _open_stand(key: Vector4i) -> bool:
 	_close_furniture()
 	stand_id = item[2]
 	stand_guest = selected if selected != null else residents[0]
-	stand_candidate = maxi(0,residents.find(home.stand_worker(stand_id)))
-	workplace_page = stand_candidate/HUD.PAGE_SIZE
+	_select_workplace_candidate(home.stand_worker(stand_id))
 	editor.cancel()
 	editor.highlight(key)
 	hud.stand_staff.menu.hide()
@@ -1438,21 +1697,23 @@ func _update_stand() -> void:
 	if not ready:
 		hud.stand_status.text += "\nLeave clear squares in front and behind"
 	hud.stand_status.add_theme_color_override("font_color",_workplace_color(ready and not staff.is_empty()))
-	hud.show_workplace_staff(hud.stand_staff,staff,home.MAX_STAFF)
-	var candidate := residents[stand_candidate]
+	hud.show_workplace_staff(hud.stand_staff,staff,home.MAX_STAFF,hud.stand_action.emit)
+	var candidate := workplace_candidate
 	var worker_index := hud.stand_staff.worker_index
-	var needs_bed := candidate not in staff and not home.has_reachable_bed(candidate)
+	var needs_bed := candidate != null and candidate not in staff and not home.has_reachable_bed(candidate)
 	if hud.stand_staff.menu.visible:
-		_show_workplace_residents(hud.stand_picker,stand_candidate,stand_id)
+		_show_staff_target(hud.stand_picker,hud.stand_remove,staff,worker_index)
+		_show_workplace_residents(hud.stand_picker,stand_id)
+	hud.stand_assign.visible = candidate != null
 	if needs_bed:
 		hud.stand_assign.text = ASSIGNMENT_NEEDS_BED
-	else:
+	elif candidate != null:
 		hud.stand_assign.text = "Replace worker" if worker_index >= 0 else _assignment_action(candidate,stand_id,"Operator")
-	hud.stand_assign.disabled = candidate in staff or home.save_error or needs_bed
+	hud.stand_assign.disabled = candidate == null or candidate in staff or home.save_error or needs_bed
 	hud.stand_remove.visible = worker_index >= 0
 	hud.stand_remove.disabled = home.save_error
 	var guest := customer_for(staff)
-	hud.stand_visit.text = "Visit as " + guest.resident_name
+	hud.stand_visit.text = ("Buy boba as " if stand.name == Facilities.BOBA_CART else "Visit as ") + guest.resident_name
 	hud.stand_visit.disabled = not ready or staff.is_empty() or guest in staff or (home.Routine.VISIT+stand_id) in home.routines[guest].queue
 
 func _refresh_workplace_signs() -> void:
@@ -1464,8 +1725,6 @@ func _refresh_workplace_signs() -> void:
 		entry.sign.queue_free()
 	workplace_signs.clear()
 	for id: String in editor.structures:
-		if home.facility_type(id) == Facilities.HOME:
-			continue
 		var anchor: Vector2i = editor.structures[id].cell
 		var cells: Array = home.graph.structure_cells(id,anchor)
 		if cells.is_empty():
@@ -1474,10 +1733,11 @@ func _refresh_workplace_signs() -> void:
 		for cell: Vector2i in cells:
 			center += editor.center(cell)
 		var pieces: Array[Node3D] = []
-		for key: Vector4i in editor.nodes:
-			var cell := Vector2i(key.y,key.z)
-			if cell in cells or (key.w >= 2 and cell-(Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN) in cells):
-				pieces.append(editor.nodes[key])
+		if home.facility_type(id) != Facilities.HOME:
+			for key: Vector4i in editor.nodes:
+				var cell := Vector2i(key.y,key.z)
+				if cell in cells or (editor.is_wall_layer(key) and cell-(Vector2i.RIGHT if key.w % 2 == 0 else Vector2i.DOWN) in cells):
+					pieces.append(editor.nodes[key])
 		_add_workplace_sign(id,center/cells.size()+Vector3.UP*1.12,pieces)
 	for id: String in home.stands:
 		var key: Vector4i = home.stands[id].key
@@ -1487,11 +1747,17 @@ func _refresh_workplace_signs() -> void:
 
 func _add_workplace_sign(id: String, center: Vector3, pieces: Array[Node3D]) -> void:
 	var caption: String = home.stands[id].name if home.stands.has(id) else home.facility_type(id)
-	var sign := hud.add_workplace_marker(caption,func():
+	var sign := hud.add_workplace_marker("!",func():
 		if home.stands.has(id):
 			_open_stand(home.stands[id].key)
 		else:
 			_open_facility(id))
+	sign.tooltip_text = caption + " · Needs attention"
+	sign.accessibility_name = sign.tooltip_text
+	sign.custom_minimum_size.x = 44
+	sign.add_theme_font_size_override("font_size",28)
+	sign.add_theme_color_override("font_color",Color("8d3336"))
+	sign.reset_size()
 	var meshes := {}
 	for piece in pieces:
 		for mesh: MeshInstance3D in piece.find_children("*","MeshInstance3D",true,false):
@@ -1526,6 +1792,23 @@ func _position_workplace_markers() -> void:
 		if sign.visible:
 			sign.position = bounds.position
 			placed.append(bounds)
+
+func _update_restaurant_ranges() -> void:
+	var active: Array[Node3D] = []
+	for id: String in home.graph.structure_types:
+		if home.facility_type(id) != Facilities.RESTAURANT:
+			continue
+		var chef := home.serving_worker(id)
+		if chef == null or chef == carried:
+			continue
+		var range_model: Node3D = editor.nodes[home.duty_slot(id).key]
+		active.append(range_model)
+		if range_model not in cooking_ranges:
+			editor.FacilityArt.set_range_cooking(range_model,true)
+	for range_model: Node3D in cooking_ranges:
+		if is_instance_valid(range_model) and range_model not in active:
+			editor.FacilityArt.set_range_cooking(range_model,false)
+	cooking_ranges = active
 
 func _update_workplace_signs() -> void:
 	var changed := false
@@ -1591,7 +1874,7 @@ func _stand_action(action: String) -> void:
 	match action:
 		"Assign":
 			if not hud.stand_assign.disabled:
-				home.assign_stand(stand_id,residents[stand_candidate],hud.stand_staff.worker_index)
+				home.assign_stand(stand_id,workplace_candidate,hud.stand_staff.worker_index)
 		"Unassign":
 			var worker_index := hud.stand_staff.worker_index
 			if worker_index >= 0:
@@ -1610,38 +1893,63 @@ func _stand_action(action: String) -> void:
 				home.routines[guest].request(home.Routine.VISIT+stand_id)
 	_update_stand()
 
+func _workplace_candidates() -> Array[Resident]:
+	if home.facility_type(inspected_facility) == Facilities.SCHOOL:
+		return residents
+	return residents.filter(func(resident: Resident) -> bool: return not resident.is_child)
+
+func _select_workplace_candidate(preferred: Resident) -> void:
+	var candidates := _workplace_candidates()
+	var index := maxi(0,candidates.find(preferred))
+	workplace_candidate = candidates[index] if not candidates.is_empty() else null
+	workplace_page = index/HUD.PAGE_SIZE
+
 func _pick_workplace_resident(slot: int) -> void:
+	var candidates := _workplace_candidates()
 	var index := workplace_page*HUD.PAGE_SIZE+slot
-	if index >= residents.size():
+	if index >= candidates.size():
 		return
+	workplace_candidate = candidates[index]
 	if not inspected_facility.is_empty():
-		facility_candidate = index
+		facility_guest = workplace_candidate
 		_update_facility()
 	elif not stand_id.is_empty():
-		stand_candidate = index
 		_update_stand()
 
 func _page_workplace_residents(step: int) -> void:
-	workplace_page = clampi(workplace_page+step,0,(residents.size()-1)/HUD.PAGE_SIZE)
+	var last_page := maxi(0,_workplace_candidates().size()-1)/HUD.PAGE_SIZE
+	workplace_page = clampi(workplace_page+step,0,last_page)
 	_pick_workplace_resident(0)
 
-func _show_workplace_residents(picker: HUD.WorkplacePicker, candidate: int, id: String) -> void:
-	var multiple_pages := residents.size() > HUD.PAGE_SIZE
+func _show_staff_target(picker: HUD.WorkplacePicker, remove: Button, staff: Array, index: int) -> void:
+	picker.caption.text = "Choose a capybara" if index < 0 else "Replace " + staff[index].resident_name
+	if index >= 0:
+		remove.text = "Remove " + staff[index].resident_name
+		remove.tooltip_text = remove.text
+
+func _show_workplace_residents(picker: HUD.WorkplacePicker, id: String) -> void:
+	var candidates := _workplace_candidates()
+	if candidates.is_empty():
+		picker.caption.text = "No adult capybaras available"
+	var multiple_pages := candidates.size() > HUD.PAGE_SIZE
 	picker.previous.visible = multiple_pages
 	picker.next.visible = multiple_pages
 	picker.previous.disabled = workplace_page == 0
-	picker.next.disabled = (workplace_page+1)*HUD.PAGE_SIZE >= residents.size()
+	picker.next.disabled = (workplace_page+1)*HUD.PAGE_SIZE >= candidates.size()
 	for slot in picker.rows.size():
 		var index := workplace_page*HUD.PAGE_SIZE+slot
 		var row := picker.rows[slot]
-		row.visible = index < residents.size()
+		row.visible = index < candidates.size()
 		if not row.visible:
 			continue
-		var resident := residents[index]
+		var resident := candidates[index]
 		var name_line := resident.resident_name + (" · Child" if resident.is_child else "")
+		var bed_issue: String = home.routines[resident].bed_issue()
 		row.text = name_line + "\n" + _workplace_summary(resident,id)
+		if not bed_issue.is_empty():
+			row.text += " · " + bed_issue
 		row.tooltip_text = row.text
-		row.set_pressed_no_signal(index == candidate)
+		row.set_pressed_no_signal(resident == workplace_candidate)
 
 func _workplace_summary(resident: Resident, id: String) -> String:
 	var assignments: Array[String] = []
@@ -1649,6 +1957,8 @@ func _workplace_summary(resident: Resident, id: String) -> String:
 	var type: String = home.facility_type(workplace)
 	if not type.is_empty():
 		var role: String = "Pupil" if resident.is_child else Facilities.TYPES[type].get("role","")
+		if home.restaurant_waiter(workplace) == resident:
+			role = "Waiter"
 		var cell: Vector2i = editor.structures[workplace].cell
 		assignments.append("Assigned here · " + role if workplace == id else "%s (%d, %d) · %s" % [type,cell.x,cell.y,role])
 	for stand: String in home.stand_workers:
@@ -1669,7 +1979,7 @@ func _assignment_action(resident: Resident, id: String, role: String) -> String:
 	return "Assign as " + role.to_lower()
 
 func _open_fridge(key: Vector4i) -> bool:
-	if editor.pieces.get(key,[""])[0] != "Fridge":
+	if editor.pieces.get(key,[""])[0] not in Facilities.FRIDGES:
 		return false
 	editor.cancel()
 	editor.highlight(key)
@@ -1680,7 +1990,7 @@ func _open_fridge(key: Vector4i) -> bool:
 
 func _update_fridge() -> void:
 	var piece: Array = editor.pieces.get(fridge_key,[])
-	if piece.is_empty() or piece[0] != "Fridge":
+	if piece.is_empty() or piece[0] not in Facilities.FRIDGES:
 		_close_fridge()
 		return
 	var id: String = piece[2]
@@ -1704,7 +2014,7 @@ func _update_fridge() -> void:
 	hud.refill_button.disabled = unavailable or portions == home.CAPACITY
 
 func _refill_clicked_fridge() -> void:
-	if editor.pieces.get(fridge_key,[""])[0] == "Fridge":
+	if editor.pieces.get(fridge_key,[""])[0] in Facilities.FRIDGES:
 		home.request_refill(editor.pieces[fridge_key][2])
 		_update_fridge()
 
@@ -1817,50 +2127,100 @@ func _update_camera() -> void:
 func _open_bed_picker(key: Vector4i) -> bool:
 	if editor.pieces.get(key,[""])[0] != "Bed":
 		return false
+	_close_furniture()
 	editor.cancel()
 	editor.highlight(key)
 	bed_picker_id = editor.pieces[key][2]
-	if not hud.bed_panel.visible and selected != null:
-		hud.show_bed_page(residents.find(selected))
-	var owner := home.bed_owner(bed_picker_id)
-	var caption := "Assign this bed"
-	if owner != null:
-		caption = "Bed assignment"
-	var location = home.bed_plot(bed_picker_id)
-	if location == null or not location.problem.is_empty() or not location.beds.has(bed_picker_id):
-		caption += " · Unavailable"
-	hud.bed_owner_label.text = caption
-	hud.show_resident_reference(hud.bed_owner_reference,owner,"Bed belongs to %s" % owner.resident_name if owner != null else "")
-	var assignable := home.can_assign_bed(bed_picker_id)
-	for index in residents.size():
-		var candidate := residents[index]
-		var choice := hud.bed_choices[index]
-		choice.disabled = candidate == owner or not assignable
-		choice.text = candidate.resident_name
-		choice.tooltip_text = candidate.resident_name
-		if owner != null and not choice.disabled:
-			if home.has_reachable_bed(candidate):
-				choice.text = "Swap with " + candidate.resident_name
-				choice.tooltip_text = choice.text
-			else:
-				choice.text = "Give to " + candidate.resident_name
-				choice.tooltip_text = choice.text + " · " + owner.resident_name + " will need a bed"
+	bed_page = 0
+	_update_bed_picker()
+	hud.bed_panel.move_to_front()
 	hud.bed_panel.show()
 	return true
 
+func _open_resident_beds() -> void:
+	if home.save_error or home.free_beds().is_empty():
+		return
+	set_view(View.TOWN)
+	bed_resident = selected
+	bed_page = 0
+	_update_bed_picker()
+	hud.bed_panel.move_to_front()
+	hud.bed_panel.show()
+
+func _update_bed_picker() -> void:
+	bed_targets.clear()
+	bed_labels.clear()
+	var owner: Resident
+	var status := ""
+	if bed_resident != null:
+		hud.bed_owner_label.text = "Choose a bed for " + bed_resident.resident_name
+		for bed: String in home.free_beds():
+			var key: Vector4i = home.bed_plot(bed).bed_locations[bed]
+			bed_targets.append(bed)
+			bed_labels.append("Home · Bed at %d, %d" % [key.y,key.z])
+		if bed_targets.is_empty():
+			status = "Build a reachable home with a free bed."
+	else:
+		hud.bed_owner_label.text = "Bed"
+		owner = home.bed_owner(bed_picker_id)
+		var location = home.bed_plot(bed_picker_id)
+		if location == null:
+			status = "Place the bed inside an enclosed home."
+		elif not location.problem.is_empty():
+			status = location.problem
+		elif not location.beds.has(bed_picker_id):
+			status = "Clear the tiles beside the bed so residents can reach it."
+		else:
+			status = "Choose a resident for this free bed." if owner == null else "Choose a resident to transfer or swap the bed."
+			var housed: Array[Resident] = []
+			for candidate in residents:
+				if candidate == owner:
+					continue
+				if home.has_reachable_bed(candidate):
+					housed.append(candidate)
+				else:
+					bed_targets.append(candidate)
+					bed_labels.append(candidate.resident_name + " · Needs a bed" if owner == null
+						else "Give to %s · %s will need a bed" % [candidate.resident_name,owner.resident_name])
+			for candidate in housed:
+				bed_targets.append(candidate)
+				bed_labels.append("Move %s here · Frees their old bed" % candidate.resident_name if owner == null
+					else "Swap with " + candidate.resident_name)
+	if home.save_error:
+		status = "Could not save the bed assignment."
+		bed_targets.clear()
+		bed_labels.clear()
+	hud.bed_status.text = status
+	hud.bed_status.visible = not status.is_empty()
+	hud.show_resident_reference(hud.bed_owner_reference,owner,"Bed belongs to %s" % owner.resident_name if owner != null else "")
+	bed_page = mini(bed_page,maxi(0,(bed_labels.size()-1)/HUD.PAGE_SIZE))
+	hud.show_bed_choices(bed_labels,bed_page)
+
 func _close_bed_picker() -> void:
-	if bed_picker_id.is_empty():
+	if not hud.bed_panel.visible:
 		return
 	bed_picker_id = ""
+	bed_resident = null
 	hud.bed_panel.hide()
 	editor.highlight(editor.NONE)
 
-func _assign_clicked_bed(index: int) -> void:
-	if not bed_picker_id.is_empty() and home.assign_bed(residents[index],bed_picker_id):
-		var key: Vector4i = home.bed_plot(bed_picker_id).bed_locations[bed_picker_id]
-		_open_bed_picker(key)
-	elif home.save_error:
-		hud.bed_owner_label.text = "Could not save bed assignment"
+func _assign_clicked_bed(slot: int) -> void:
+	var index := bed_page*HUD.PAGE_SIZE+slot
+	if not hud.bed_panel.visible or index >= bed_targets.size():
+		return
+	if bed_resident != null:
+		var bed: String = bed_targets[index]
+		if home.bed_owner(bed) == null and home.assign_bed(bed_resident,bed):
+			_locate_assignment("Find home")
+		else:
+			_update_bed_picker()
+	else:
+		if home.assign_bed(bed_targets[index],bed_picker_id):
+			bed_page = 0
+		_update_bed_picker()
+	_update_resident_summaries()
+	if selected != null:
+		_update_home_card()
 
 func _select_at(at: Vector2) -> void:
 	if carried != null:
@@ -1872,6 +2232,12 @@ func _select_at(at: Vector2) -> void:
 	var end := start + camera.project_ray_normal(at) * 150.0
 	var hit := get_world_3d().direct_space_state.intersect_ray(
 		PhysicsRayQueryParameters3D.create(start, end, 3))
+	if view == View.TOWN and christmas_parcel.visible:
+		var gift := AABB(christmas_parcel.position-Vector3(.30,0,.27),Vector3(.60,.63,.54))
+		var gift_hit = gift.intersects_segment(start,end)
+		if gift_hit != null and (hit.is_empty() or start.distance_to(gift_hit) < start.distance_to(hit.position)):
+			_claim_christmas()
+			return
 	if not hit.is_empty() and hit.collider is Resident:
 		pick_resident(hit.collider)
 	elif view == View.TOWN:
@@ -1961,9 +2327,13 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and scroll_pointer == -1:
 			if hud.residents_scroll.is_visible_in_tree() and hud.residents_scroll.get_global_rect().has_point(event.position):
 				touch_scroll = hud.residents_scroll
-			elif (hud.friendship_scroll.is_visible_in_tree() and hud.friendship_scroll.get_global_rect().has_point(event.position)
+			elif (hud.profile_scroll.is_visible_in_tree() and hud.profile_scroll.get_global_rect().has_point(event.position)
 					and not (hud.chat_panel.visible and hud.chat_panel.get_global_rect().has_point(event.position))):
-				touch_scroll = hud.friendship_scroll
+				if (hud.friendship_scroll.is_visible_in_tree() and hud.friendship_scroll.get_v_scroll_bar().visible
+						and hud.friendship_scroll.get_global_rect().has_point(event.position)):
+					touch_scroll = hud.friendship_scroll
+				elif hud.profile_scroll.get_v_scroll_bar().visible:
+					touch_scroll = hud.profile_scroll
 			if touch_scroll != null:
 				scroll_pointer = event.index
 				scroll_touch_start = event.position
@@ -2017,10 +2387,16 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and building and template.is_empty():
 		if category in ["Move","Demolish"]:
 			var key := editor.NONE if hud.over_panel(event.position) else editor.pick(camera,event.position)
-			if category == "Move" and key.w != 1:
+			if category == "Move" and key.w not in [1,4,5,editor.COUNTERTOP_LAYER,editor.RUG_LAYER]:
 				key = editor.source_key
 			editor.highlight(key)
-		elif finish_key == editor.NONE and not hud.over_panel(event.position) and (editor.filling or category in ["Furniture","Appliances","Outdoors"]):
+		elif category == "Walls" and editor.tool in editor.OPENINGS:
+			if hud.over_panel(event.position):
+				editor.reset_preview()
+				hud.build_status.text = "Choose a wall for the %s" % editor.tool.to_lower()
+			else:
+				_aim_build(event.position)
+		elif finish_key == editor.NONE and not hud.over_panel(event.position) and (editor.filling or category in ["Furniture","Appliances","Outdoors","Christmas"]):
 			_aim_build(event.position)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -2061,7 +2437,10 @@ func _begin_build(at: Vector2) -> void:
 	if category == "Move":
 		editor.grab(pressed_piece)
 		if editor.moving:
-			grab_offset = editor.nodes[pressed_piece].position - _ground(at)
+			var anchor: Vector3 = editor.nodes[pressed_piece].position
+			if pressed_piece.w == editor.RUG_LAYER:
+				anchor = editor.center(Vector2i(pressed_piece.y,pressed_piece.z))
+			grab_offset = anchor - _ground(at)
 	elif category == "Demolish":
 		editor.mark_for_deletion(pressed_piece)
 	elif category == "Outdoors" and editor.tool == "Road":
@@ -2071,9 +2450,18 @@ func _begin_build(at: Vector2) -> void:
 	hud.build_status.text = editor.status
 
 func _aim_build(at: Vector2) -> void:
-	if category == "Walls" and (editor.filling or editor.tool in editor.OPENINGS):
+	if editor.tool in Facilities.KITCHEN_APPLIANCES or editor.tool == Facilities.FERN:
+		_aim_countertop(at)
+	elif editor.tool in editor.WALL_DECOR:
 		var key := editor.pick(camera,at)
-		if editor.filling and key.w >= 2:
+		if editor.is_wall_layer(key):
+			editor.reset_preview()
+			editor.aim_wall_decor(key)
+		else:
+			editor.aim(_ground(at))
+	elif category == "Walls" and (editor.filling or editor.tool in editor.OPENINGS):
+		var key := editor.pick(camera,at)
+		if editor.filling and editor.is_wall_layer(key):
 			editor.reset_preview()
 			editor.preview_fill(key)
 		elif editor.tool in editor.OPENINGS and editor.is_wall(key):
@@ -2087,9 +2475,25 @@ func _aim_build(at: Vector2) -> void:
 		editor.aim(_ground(at))
 	hud.build_status.text = editor.status
 
+func _aim_countertop(at: Vector2) -> void:
+	var key := editor.pick(camera,at)
+	if key.w == editor.COUNTERTOP_LAYER:
+		key -= editor.COUNTERTOP_OFFSET
+	if key.w == 1 and editor.supports_surface_item(editor.pieces.get(key,[""])[0],editor.tool):
+		editor.aim(editor.center(Vector2i(key.y,key.z)))
+	else:
+		editor.aim(_ground(at))
+
 func _move_to(at: Vector2) -> void:
 	editor.nodes[editor.source_key].hide()
-	editor.aim(_ground(at)+grab_offset)
+	if editor.source_key.w == 1 and editor.nodes.has(editor.source_key+editor.COUNTERTOP_OFFSET):
+		editor.nodes[editor.source_key+editor.COUNTERTOP_OFFSET].hide()
+	if editor.source_key.w == editor.COUNTERTOP_LAYER or editor.tool == Facilities.FERN:
+		_aim_countertop(at)
+	elif editor.tool in editor.MAKEUP_POSTERS:
+		_aim_build(at)
+	else:
+		editor.aim(_ground(at)+grab_offset)
 
 func _commit_build(at: Vector2) -> void:
 	if not structure_id.is_empty() or structure_type not in Facilities.TYPES:
@@ -2117,7 +2521,7 @@ func _finish_placement(at: Vector2, dragged: bool) -> void:
 			return
 		var key := editor.pick(camera,at)
 		var item: Array = editor.pieces.get(key,[""])
-		if item[0] == "Bed" and home.can_assign_bed(item[2]) and _open_bed_picker(key):
+		if item[0] == "Bed" and _open_bed_picker(key):
 			return
 		var id := structure_under_pointer(at)
 		if not id.is_empty():
@@ -2127,8 +2531,11 @@ func _finish_placement(at: Vector2, dragged: bool) -> void:
 		return
 	elif category == "Pan":
 		return
-	elif category == "Outdoors" and editor.tool == "Road":
-		editor.extend_road(_ground(at))
+	elif category == "Outdoors" and editor.tool in ["Road","Water",Facilities.WARM_POOL]:
+		if editor.tool == "Road":
+			editor.extend_road(_ground(at))
+		else:
+			editor.paint_area(_ground(start),_ground(at))
 		_commit_build(start)
 	elif category == "Move":
 		if editor.moving and dragged:
@@ -2155,8 +2562,8 @@ func _finish_placement(at: Vector2, dragged: bool) -> void:
 		editor.highlight(finish_key)
 		hud.show_tools(category,editor.FLOOR_FINISHES,editor.pieces[finish_key][0])
 		editor.status = "Choose flooring for this square"
-	elif not dragged or category in ["Furniture","Appliances","Outdoors"] or not editor.stroke.is_empty():
-		if category in ["Furniture","Appliances","Outdoors"]:
+	elif not dragged or category in ["Furniture","Appliances","Outdoors","Christmas"] or not editor.stroke.is_empty():
+		if category in ["Furniture","Appliances","Outdoors","Christmas"]:
 			_aim_build(at)
 			_commit_build(at)
 		else:
@@ -2177,7 +2584,9 @@ func _build_drag(start: Vector2, end: Vector2) -> void:
 		_move_to(end)
 	elif category == "Outdoors" and editor.tool == "Road":
 		editor.extend_road(_ground(end))
-	elif editor.filling or category in ["Furniture","Appliances","Outdoors"]:
+	elif category == "Outdoors" and editor.tool in ["Water",Facilities.WARM_POOL]:
+		editor.paint_area(_ground(start),_ground(end))
+	elif editor.filling or category in ["Furniture","Appliances","Outdoors","Christmas"]:
 		_aim_build(end)
 	elif category == "Walls" and editor.tool in editor.WALL_FINISHES:
 		editor.draw_wall_run(_ground(start),_ground(end))
@@ -2196,7 +2605,7 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 		return
 	if hud.over_panel(event.position) or view == View.DRESS:
 		return
-	if building and event.button_index == MOUSE_BUTTON_RIGHT and category in ["Furniture","Appliances","Outdoors","Move"] and (category == "Move" or editor.tool != "Crosswalk"):
+	if building and event.button_index == MOUSE_BUTTON_RIGHT and (category in ["Furniture","Appliances","Outdoors","Christmas","Move"] or (category == "Walls" and editor.tool in editor.MAKEUP_POSTERS)) and (category == "Move" or editor.tool != "Crosswalk"):
 		if category != "Move" and (editor.tool != "Road" or mouse_button != MOUSE_BUTTON_LEFT):
 			_aim_build(event.position)
 		elif category == "Move" and mouse_button != MOUSE_BUTTON_LEFT:
@@ -2296,3 +2705,84 @@ func _drag(event: InputEventScreenDrag) -> void:
 				_pan(event.relative)
 			elif event.index == build_finger:
 				_build_drag(tap_start,event.position)
+
+func _refresh_christmas_catalog() -> void:
+	if not building:
+		return
+	hud.enabled_categories = editor.CATALOG.keys().filter(func(label): return not build_options(label).is_empty())
+	if category == "Christmas" and not editor.christmas_season:
+		_build_action("Floor")
+	else:
+		hud.show_tools(category,build_options(category),editor.tool)
+
+func _refresh_christmas_parcel() -> void:
+	christmas_parcel.hide()
+	christmas_marker.hide()
+	if editor.christmas_unlocked:
+		return
+	var first: String = wardrobe.get_value("christmas_2026","mall","")
+	if home.facility_type(first) != Facilities.MALL or not home.facility_ready(first):
+		first = ""
+		for id: String in editor.structures:
+			if home.facility_type(id) == Facilities.MALL and home.facility_ready(id):
+				first = id
+				break
+	if first.is_empty():
+		return
+	if wardrobe.get_value("christmas_2026","mall","") != first:
+		wardrobe.set_value("christmas_2026","mall",first)
+		_write_wardrobe()
+	var room = home.graph.structure_rooms[first]
+	var entrance: Vector2i = room.entrances[0]
+	christmas_parcel.position = editor.center(entrance)
+	for step: Vector2i in editor.STEPS:
+		var neighbor := entrance+step
+		if room.cells.has(neighbor) and home.graph.connected(entrance,neighbor):
+			christmas_parcel.position = editor.center(neighbor)
+			break
+	christmas_parcel.show()
+
+func _claim_christmas() -> void:
+	if editor.christmas_unlocked or not christmas_parcel.visible:
+		return
+	wardrobe.set_value("christmas_2026","claimed",true)
+	if not _write_wardrobe():
+		wardrobe.erase_section_key("christmas_2026","claimed")
+		hud.christmas_title.text = "Could not save the pack. Try opening it again."
+		return
+	editor.christmas_unlocked = true
+	hud.unlock_christmas()
+	christmas_notice = 6.0
+	var ribbons := Node3D.new()
+	add_child(ribbons)
+	ribbons.position = christmas_parcel.position + Vector3.UP*.54
+	var opening := ribbons.create_tween().set_parallel()
+	for i in range(10):
+		var angle := TAU*i/10.0
+		var color: String = ["f4c96e","bf4355","fce7b4"][i%3]
+		var ribbon := Art.box(ribbons,Vector3.ZERO,Vector3(.10,.024,.054),color)
+		var end := Vector3(cos(angle)*.62,.31 + .30*sin(i*1.7),sin(angle)*.62)
+		opening.tween_property(ribbon,"position",end,.52).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		opening.tween_property(ribbon,"rotation",end*6,.52)
+		opening.tween_property(ribbon,"scale",Vector3.ZERO,.27).set_delay(.35)
+	opening.chain().tween_callback(ribbons.queue_free)
+	_refresh_christmas_parcel()
+
+func _update_christmas_prompt(delta: float) -> void:
+	christmas_notice = maxf(0,christmas_notice-delta)
+	var overview := view == View.TOWN and not building and not hud.creator.visible and not hud.residents_window.visible
+	hud.christmas_panel.visible = (overview and christmas_parcel.visible) or (view in [View.TOWN,View.PLAY] and not building and christmas_notice > 0)
+	hud.christmas_find.visible = not editor.christmas_unlocked
+	if christmas_notice > 0:
+		hud.christmas_title.text = "Christmas Pack 2026 unlocked"
+		if not editor.christmas_season:
+			hud.christmas_title.text += "\nDecorations return in November"
+
+func _position_christmas_marker() -> void:
+	var overview := view == View.TOWN and not building and not hud.creator.visible and not hud.residents_window.visible
+	var position := christmas_parcel.position + Vector3.UP*.74
+	var point := camera.unproject_position(position)
+	var bounds := Rect2(point-christmas_marker.size*.5,christmas_marker.size)
+	christmas_marker.visible = overview and christmas_parcel.visible and not camera.is_position_behind(position) and get_viewport().get_visible_rect().encloses(bounds)
+	if christmas_marker.visible:
+		christmas_marker.position = bounds.position

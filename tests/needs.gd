@@ -19,6 +19,9 @@ func run() -> void:
 	town.editor.path = "user://needs-layout-"+suffix+".cfg"
 	town.home.path = "user://needs-home-"+suffix+".cfg"
 	town.wardrobe_save_path = "user://needs-wardrobe-"+suffix+".cfg"
+	var wardrobe := ConfigFile.new()
+	wardrobe.set_value("Bean","child",false)
+	check(wardrobe.save(town.wardrobe_save_path) == OK,"set up Bean as an adult shop worker")
 	root.add_child(town)
 	await physics_frame
 	var home_cell := Vector2i(1,1)
@@ -35,7 +38,8 @@ func run() -> void:
 	var west_pickup := grocery_pickup(town,west_shop)
 	var east_pickup := grocery_pickup(town,east_shop)
 	town.select_index(0)
-	town._home_action("Move in")
+	town.hud.home_buttons["Move in"].pressed.emit()
+	town.hud.bed_options.rows[0].pressed.emit()
 	var member := town.residents[0]
 	var routine: Routine = town.home.routines[member]
 	var id: String = town.home.graph.room_at[home_cell].fridges.keys()[0]
@@ -198,8 +202,18 @@ func run() -> void:
 	check(town.home.food_stock(work_id) == 5,"workplace stock survives reload")
 	check(town.residents[2] in town.home.workers,"work assignment survives reload")
 	town = reopen_legacy_save(town,id)
+	wardrobe.set_value("Bean","child",true)
+	check(wardrobe.save(town.wardrobe_save_path) == OK,"restore Bean as a child")
+	town = reopen(town,false)
+	var child := town.residents[2]
+	check(town.home.assign_bed(child,worker_bed) and town.home.has_reachable_bed(child)
+		and town.home.has_workplace(),"give the child a reachable bed and an available shop")
+	town.select_index(2)
+	town._home_action("Work")
+	check(not town.hud.work_button.visible and child not in town.home.workers,"children are never offered shop duty")
 	DirAccess.remove_absolute(town.home.path)
 	DirAccess.remove_absolute(town.editor.path)
+	DirAccess.remove_absolute(town.wardrobe_save_path)
 	print("Needs failures: ",errors)
 	quit(int(errors > 0))
 

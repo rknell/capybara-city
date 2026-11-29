@@ -22,9 +22,14 @@ func run() -> void:
 	var owner := town.residents[index]
 	var recipient_index := (index+2)%3
 	var recipient := town.residents[recipient_index]
+	town.hud.issues_button.pressed.emit()
+	check(town.hud.issues_button.text == "3" and town.hud.residents_window.visible and town.selected == town.residents[0],
+		"HUD alert opens the roster on the first resident with an issue")
+	check(town.hud.alert_label.text == "No bed assigned." and town.hud.resident_warnings[0].self_modulate.a == 1.0,
+		"roster and detail both show the missing bed")
 	town.select_index(index)
 	town._home_action("Move in")
-	check(town.home.households.is_empty(),"empty world rejects assignment")
+	check(town.home.households.is_empty() and town.hud.home_buttons["Move in"].disabled,"empty world explains why no bed can be assigned")
 	town.editor.tool = "Window"
 	town.editor.aim(town.editor.ORIGIN+Vector3(1.2,0,.03))
 	town.editor.commit()
@@ -42,14 +47,25 @@ func run() -> void:
 	town.editor.aim(town.editor.ORIGIN+Vector3(1.2,0,.81))
 	town.editor.commit()
 	check(town.editor.pieces[Vector4i(0,1,1,3)][0] == "Window","window replaces an existing wall")
-	town._home_action("Move in")
-	check(town.home.households.has(owner),"resident card assigns home")
+	town.hud.home_buttons["Move in"].pressed.emit()
+	check(town.hud.bed_panel.visible and town.hud.bed_options.rows[0].text.begins_with("Home · Bed at"),
+		"resident card opens a list of free beds")
+	await process_frame
+	await process_frame
+	tap(town.hud.bed_options.rows[0].get_global_rect().get_center())
+	check(town.home.households.has(owner) and not town.hud.bed_panel.visible and town.hud.issues_button.text == "2",
+		"choosing a free bed assigns the resident and updates the alert count")
 	var routine = town.home.households[owner]
+	var tub: Dictionary = town.home.graph.rooms[0].slots[Town.Facilities.BATHTUB]
+	town.editor.demolish(tub.key)
+	check(town.home.graph.rooms[0].problem == "Add a reachable bathtub" and town.home.has_reachable_bed(owner),
+		"removing a tub leaves the assigned bed usable and the home incomplete")
+	town.editor.undo()
 	var broken := Vector4i(0,3,5,0)
 	town.editor.demolish(broken)
 	check(not town.home.graph.rooms[0].problem.is_empty(),"broken path prevents home access")
 	town._open_residents()
-	check(town.hud.alert_box.visible and town.hud.alert_label.text == "Can’t reach their bed.","resident detail explains the blocked bed in an alert")
+	check(town.hud.alert_box.visible and town.hud.alert_label.text.begins_with("Can’t reach their bed."),"resident detail explains the blocked bed in an alert")
 	check(town.hud.resident_warnings[index].self_modulate.a == 1.0,"resident list flags the blocked bed")
 	town.editor.undo()
 	routine.cancel("Sleep")
@@ -101,6 +117,34 @@ func run() -> void:
 	check(not owner.sitting and routine.food == null and town.home.food_stock(fridge.id) == portions-1,
 		"finishing at the table clears the seat and consumes one portion")
 	town.editor.demolish(table)
+	var standing := owner.position
+	routine.request("Wash")
+	check(routine.message == "Walking home · take a bath" and routine.slot.key == tub.key,
+		"the Wash action routes to the home bathtub")
+	routine.cancel("Wash")
+	owner.position = town.editor.center(tub.at)
+	routine.needs.Hygiene = 40
+	check(town.interaction_label() == "Take a bath","third-person action recognizes the bathtub")
+	town.interact()
+	check(routine.message == "Soaking in the bathtub" and town.interaction_label() == "Stop bathing","resident can enter and leave the bath")
+	for frame in 167:
+		await physics_frame
+	check(routine.needs.Hygiene > 99 and owner.visual.position.is_zero_approx(),"bathing restores hygiene and resets the resident pose")
+	routine.needs.Hygiene = 35.0
+	town.interact()
+	town.editor.demolish(tub.key)
+	check("Wash" not in routine.queue and is_zero_approx(routine.timer) and owner.visual.position.is_zero_approx(),
+		"removing an occupied bathtub interrupts bathing")
+	routine.request("Wash")
+	check("Wash" not in routine.queue and routine.issue() == "Needs a reachable bathtub at home." and routine.needs.Hygiene == 35.0,
+		"without a tub, Wash reports the missing fixture and grants no hygiene")
+	town.editor.undo()
+	town.select_index(recipient_index)
+	town.set_view(Town.View.PLAY)
+	recipient.position = town.editor.center(tub.at)
+	check(town.interaction_label() != "Take a bath","visitors cannot use another household's bathtub")
+	town.select_index(index)
+	owner.position = standing
 	var roommate := town.residents[(index+1)%3]
 	town.select_index((index+1)%3)
 	town._home_action("Move in")
@@ -110,6 +154,7 @@ func run() -> void:
 	town.editor.aim(town.editor.center(Vector2i(second_bed.y,second_bed.z)))
 	town.editor.commit()
 	town._home_action("Move in")
+	town.hud.bed_options.rows[0].pressed.emit()
 	check(town.home.households.size() == 2,"second reachable bed allows a roommate")
 	if town.home.households.has(roommate):
 		var second = town.home.households[roommate]
@@ -125,6 +170,9 @@ func run() -> void:
 		check(second.bed_id == second_id and not town.home.graph.rooms[0].bed_locations.has(second_id),"demolishing frees the space and preserves the resident's assignment")
 		town.editor.undo()
 		check(town.home.graph.rooms[0].bed_locations.get(second_id) == moved,"undo restores the same bed reservation")
+		town.editor.grab(tub.key)
+		town.editor.aim(town.editor.center(Vector2i(4,3)))
+		town.editor.commit()
 		routine.request("Sleep")
 		var slept_in_own_bed := {}
 		for frame in 1750:
@@ -141,13 +189,18 @@ func run() -> void:
 		await process_frame
 		await process_frame
 		var target: Node3D = town.editor.nodes[moved]
+		town.town_focus = target.position
+		town._update_camera()
 		tap(town.camera.unproject_position(target.position+Vector3(0,.4,.4)))
 		check(town.hud.bed_panel.visible and town.bed_picker_id == second_id,"tap a bed in Build to choose its owner")
 		await process_frame
 		await process_frame
-		check(town.hud.bed_choices[index].text.begins_with("Swap with"),"occupied bed explains swap")
-		check(not town.hud.bed_choices[recipient_index].disabled and town.hud.bed_choices[recipient_index].text.begins_with("Give to"),"occupied bed offers a transfer to a resident without a bed")
-		tap(town.hud.bed_choices[index].get_global_rect().get_center())
+		var transfer := town.hud.bed_options.rows[0]
+		var swap := town.hud.bed_options.rows[1]
+		check(swap.text.begins_with("Swap with " + owner.resident_name),"occupied bed explains swap")
+		check(transfer.text.begins_with("Give to " + recipient.resident_name) and "will need a bed" in transfer.text,
+			"occupied bed prioritizes a resident without a bed and explains the transfer")
+		tap(swap.get_global_rect().get_center())
 		check(routine.bed_id == second_id and second.bed_id == first_id,"bed picker saves both sides of swap")
 		check(town.hud.bed_owner_reference.text.begins_with("Bed belongs to "+owner.resident_name),"picker shows new owner's portrait")
 		check(routine.message != "Sleeping in bed" and second.message != "Sleeping in bed","swap interrupts the old sleeping poses")
@@ -160,7 +213,7 @@ func run() -> void:
 			if slept_in_own_bed.size() == 2:
 				break
 		check(slept_in_own_bed.get(owner,false) and slept_in_own_bed.get(roommate,false),"both roommates sleep in newly chosen beds")
-		tap(town.hud.bed_choices[recipient_index].get_global_rect().get_center())
+		tap(transfer.get_global_rect().get_center())
 		check(town.home.bed_owner(second_id) == recipient and town.home.bed_owner(first_id) == roommate,"transfer changes only the chosen bed's owner")
 		check(not town.home.households.has(owner) and routine.bed_id.is_empty() and routine.message != "Sleeping in bed","previous owner clears their assignment and stops using the bed")
 		check(town.hud.bed_owner_reference.text.begins_with("Bed belongs to "+recipient.resident_name),"picker shows the transfer recipient's portrait")

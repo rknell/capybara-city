@@ -38,6 +38,7 @@ func run() -> void:
 	var grocery_tools: Array = town.hud.palette_options.duplicate()
 	grocery_tools.sort()
 	var grocery_fixtures: Array = Facilities.TYPES[Facilities.GROCERY].fixtures.duplicate()
+	grocery_fixtures.append_array(Facilities.FRIDGES.slice(1))
 	grocery_fixtures.sort()
 	check(grocery_tools == grocery_fixtures,"grocery shows its own appliances")
 	town._build_action("Bed")
@@ -52,12 +53,17 @@ func run() -> void:
 	editor.extend_road(editor.center(Vector2i(31,7)))
 	editor.commit()
 	var house := editor.structure_template(Vector2i(-19,1),Facilities.HOME)
+	town.town_focus = editor.center(editor.structures[house].cell)
+	await process_frame
+	await process_frame
+	check(not town.workplace_signs[house].sign.visible,"a ready home has no warning")
 	var ids := {}
-	for index in range(1,Facilities.TYPES.size()):
-		var type: String = Facilities.TYPES.keys()[index]
-		if type == Facilities.MAKEUP:
-			continue
-		var anchor := Vector2i(-18+6*index,1)
+	# This fixture has room for the original staffing venues. Larger venues have their own layout tests.
+	var staffed_types := [Facilities.GROCERY,"Clothes shop","Café",Facilities.RESTAURANT,
+		Facilities.SCHOOL,Facilities.POLICE,"Gym","Doctor"]
+	for index in staffed_types.size():
+		var type: String = staffed_types[index]
+		var anchor := Vector2i(-12+6*index,1)
 		ids[type] = editor.structure_template(anchor,type)
 		check(not ids[type].is_empty(),"place template · "+type)
 		check(home.building_checklist(ids[type],type).filter(func(line): return String(line).begins_with("✓")).size() == 4+Facilities.TYPES[type].fixtures.size(),"template has a door, pathway and reachable fixtures · "+type)
@@ -79,11 +85,17 @@ func run() -> void:
 	town.hud.facility_staff.toggle.pressed.emit()
 	editor.demolish(Vector4i(0,-17,4,0))
 	town._update_facility()
+	var home_warning: Dictionary = town.workplace_signs[house]
+	var home_sign: Button = home_warning.sign
+	check(home_sign.visible and home_sign.text == "!"
+		and home_sign.get_global_rect().get_center().is_equal_approx(town.camera.unproject_position(home_warning.center)),
+		"breaking the home path puts an exclamation mark over the home")
 	check(home.bed_owner(bed) == worker and not home.assign_facility(ids["Café"],worker,true)
 		and town.hud.facility_assign.disabled and town.hud.facility_assign.text.contains("reachable bed"),
 		"an assigned but unreachable bed blocks staffing and explains why")
 	editor.undo()
 	town._update_facility()
+	check(not town.workplace_signs[house].sign.visible,"repairing the home path clears the warning")
 	check(not town.hud.facility_assign.disabled,"repairing the path restores eligibility")
 	town._close_furniture()
 	var pupil_home := editor.structure_template(Vector2i(-25,1),Facilities.HOME)
@@ -107,18 +119,21 @@ func run() -> void:
 	town.select_index(1)
 	check(town.hud.location_buttons["Find home"].disabled and town.hud.location_buttons["Find business"].disabled,
 		"an unassigned resident has no location jumps")
-	town.select_index(0)
+	town.select_index(2)
 	check(town._open_facility(ids[Facilities.GROCERY]),"open grocery assignment panel")
 	check(not town.hud.facility_staff.menu.visible,"staff editor starts collapsed")
+	check(town.hud.facility_visit.text == "Shop as " + child.resident_name,"children can still visit workplaces")
 	town.hud.facility_staff.toggle.pressed.emit()
 	check("Café" in town.hud.facility_picker.rows[0].text and "Barista" in town.hud.facility_picker.rows[0].text
-		and "School" in town.hud.facility_picker.rows[2].text and "Pupil" in town.hud.facility_picker.rows[2].text,"show another job and school enrollment before assigning")
+		and town.hud.facility_picker.rows[0].button_pressed and not town.hud.facility_picker.rows[2].visible,
+		"the job picker defaults to an adult and excludes the child")
 	check(town.hud.facility_assign.text == "Reassign as grocer","call out an existing job change")
-	town.hud.facility_picker.rows[2].pressed.emit()
-	check(town.hud.facility_assign.disabled,"display school enrollment and respect adult-only roles")
-	town.hud.facility_picker.rows[0].pressed.emit()
 	town.hud.facility_assign.pressed.emit()
 	check(home.facility_worker(ids[Facilities.GROCERY]) == worker and home.facility_worker(ids["Café"]) == null,"selecting and reassigning moves the worker")
+	check(town._open_facility(ids[Facilities.SCHOOL]),"open school enrollment")
+	town.hud.facility_staff.toggle.pressed.emit()
+	check(town.hud.facility_picker.rows[2].visible and town.hud.facility_picker.rows[2].button_pressed
+		and town.hud.facility_assign.text == "Remove pupil","children still appear for school enrollment")
 	town._close_furniture()
 
 	for type: String in ids:
@@ -208,6 +223,7 @@ func run() -> void:
 			guest.choose_activity()
 			check(not guest.visit_id.is_empty(),"autonomous visit starts · "+type)
 			if type == "Clothes shop":
+				guest.needs.Hygiene = 20.0
 				var path_tile := Vector4i(0,anchor.x+2,anchor.y+3,0)
 				editor.demolish(path_tile)
 				check(not home.facility_ready(id) and guest.visit_id.is_empty(),"disconnecting a path cancels the visit")
@@ -232,6 +248,8 @@ func run() -> void:
 					break
 			for need: String in effects:
 				check(guest.needs[need] > 95.0,"completed visit restores "+need+" · "+type+" · "+guest.message)
+			if type == "Clothes shop":
+				check(guest.needs.Hygiene <= 20.0,"trying on clothes grants no hygiene")
 			if type == "Gym":
 				check(routine.needs.Fitness > 95.0,"hosting a completed gym workout restores the trainer's fitness")
 			if type == "Doctor":
@@ -285,6 +303,9 @@ func run() -> void:
 	var gym_staff := town.hud.facility_staff
 	check(gym_staff.portraits.get_child_count() == 2 and not gym_staff.menu.visible,"staff portraits appear outside the submenu")
 	gym_staff.toggle.pressed.emit()
+	var gym_picker := town.hud.facility_picker
+	check(gym_picker.previous.visible and not gym_picker.previous.disabled and gym_picker.next.disabled
+		and gym_picker.rows[0].button_pressed and not gym_picker.rows[2].visible,"the last page shows the remaining adults")
 	await process_frame
 	var tap := InputEventScreenTouch.new()
 	tap.position = gym_staff.staff_add.get_global_rect().get_center()
@@ -295,9 +316,10 @@ func run() -> void:
 	check(gym_staff.worker_index == -1,"touching Add worker selects an extra staff slot")
 	town.hud.facility_assign.pressed.emit()
 	check(home.workplace_staff(gym) == [adult,later,evening] and gym_staff.portraits.get_child_count() == 3,"adding a worker keeps the earlier workers and displays the new portrait")
-	for index in 3:
-		gym_staff.worker_choice.pressed.emit()
-	town.hud.facility_picker.rows[2].pressed.emit()
+	check(gym_staff.worker_choices[2].text == evening.resident_name,"manage staff shows each worker by name")
+	gym_staff.worker_choices[2].pressed.emit()
+	check(town.hud.facility_unassign.text == "Remove " + evening.resident_name,"staff actions name the selected worker")
+	town.hud.facility_picker.rows[1].pressed.emit()
 	check(town.hud.facility_visit.text == "Work out as Wren","gym visit label follows the capybara picker")
 	town.hud.facility_assign.pressed.emit()
 	check(home.workplace_staff(gym) == [adult,later,replacement],"reassigning replaces just the selected worker")
@@ -335,8 +357,9 @@ func run() -> void:
 	await process_frame
 	var grocery_marker: Button = restored.workplace_signs[grocery].sign
 	var empty_marker: Button = restored.workplace_signs[empty_id].sign
-	check(grocery_marker.text.begins_with(Facilities.GROCERY) and empty_marker.text.begins_with(Facilities.MAKEUP),
-		"closed map buttons name their venues")
+	check(grocery_marker.text == "!" and empty_marker.text == "!"
+		and grocery_marker.tooltip_text.begins_with(Facilities.GROCERY) and empty_marker.tooltip_text.begins_with(Facilities.MAKEUP),
+		"closed map buttons show an exclamation mark and identify their venue")
 	check(grocery_marker.visible and empty_marker.visible and not grocery_marker.get_global_rect().intersects(empty_marker.get_global_rect()),
 		"nearby venue buttons each have a clickable area")
 	for pressed in [true,false]:

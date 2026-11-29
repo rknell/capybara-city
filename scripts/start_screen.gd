@@ -61,7 +61,7 @@ func _ready() -> void:
 	confirmation.add_theme_constant_override("separation",8)
 	content.add_child(confirmation)
 	_label(confirmation,"Replace your current town?",22)
-	_label(confirmation,"New Town starts Willow Lane over with a furnished cottage and three capybaras.",16)
+	_label(confirmation,"New Town starts Willow Lane over with a furnished cottage, a little garden, and three capybaras.",16)
 	keep_button = _button(confirmation,"Keep current town",_cancel)
 	replace_button = _button(confirmation,"Replace with New Town",_confirm_new)
 	status = _label(content,"",16)

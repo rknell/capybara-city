@@ -62,6 +62,33 @@ func run() -> void:
 	town.use_structure(Facilities.MAKEUP,id)
 	town._build_action("Furniture")
 	check("Mirror" in town.hud.palette_options and Facilities.MAKEUP_CHAIR in town.hud.palette_options,"shop has the required furnishings in its catalogue")
+	town._build_action("Appliances")
+	var counter := Vector4i(0,anchor.x+3,anchor.y+2,1)
+	check(Facilities.MAKEUP_COUNTER in town.hud.palette_options and editor.pieces.get(counter,[""])[0] == Facilities.MAKEUP_COUNTER,
+		"the template and shop catalogue include a makeup counter")
+	town._build_action("Walls")
+	var posters: Array = editor.MAKEUP_POSTERS
+	check(posters.all(func(poster): return poster in town.hud.palette_options),"the shop offers all eight posters")
+	var fitted_posters := editor.pieces.values().filter(func(item): return item[0] in posters)
+	check(fitted_posters.size() == posters.size() and posters.all(func(poster): return fitted_posters.any(func(item): return item[0] == poster)),
+		"the template hangs one of each poster")
+	var wall := Vector4i(0,anchor.x+4,anchor.y+2,2)
+	var poster_key := wall + Vector4i(0,0,0,2)
+	town._build_action(posters[0])
+	editor.aim_wall_decor(Vector4i(0,anchor.x+1,anchor.y,3))
+	check(editor.target == editor.NONE,"posters require a solid wall")
+	editor.aim_wall_decor(wall)
+	town._build_action("Rotate")
+	editor.commit()
+	check(editor.pieces.get(poster_key) == [posters[0],1],"place a poster on the rotated wall face")
+	editor.set_wall_cutaways({wall:true})
+	check(not editor.nodes[poster_key].visible,"a poster hides with its lowered wall")
+	editor.set_wall_cutaways({})
+	editor.demolish(wall)
+	check(not editor.pieces.has(poster_key),"a poster is removed with its supporting wall")
+	editor.undo()
+	check(editor.pieces.has(poster_key),"undo restores the wall and poster")
+	editor.undo()
 	town._build_action("Done")
 
 	var mirror := Vector4i(0,anchor.x,anchor.y,1)
@@ -146,6 +173,9 @@ func run() -> void:
 	check(home.save_state(),"save the staffed shop and completed visits")
 	town.free()
 	open_town()
+	check(town.editor.pieces.get(counter,[""])[0] == Facilities.MAKEUP_COUNTER
+		and town.editor.pieces.values().filter(func(item): return item[0] in posters).size() == 8,
+		"the counter and eight posters survive reload")
 	home = town.home
 	check(home.facility_ready(id) and home.facility_worker(id) == town.residents[0],"shop is ready with its artist after reload")
 	check(not town.residents[0].has_blush and town.residents[3].resident_name == "Peaches","loaded blush stays on the right residents")

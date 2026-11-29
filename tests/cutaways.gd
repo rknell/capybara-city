@@ -40,6 +40,8 @@ func run() -> void:
 	var mesh := wall.get_child(0) as MeshInstance3D
 	var obstacle := wall.get_child(1) as StaticBody3D
 	var original := mesh.transform
+	var lintel: MeshInstance3D = editor.nodes[door].get_node("DoorLintel")
+	var original_lintel := lintel.transform
 	var before := FileAccess.get_sha256(editor.path)
 
 	town.town_focus = editor.center(Vector2i(2,2))
@@ -52,6 +54,9 @@ func run() -> void:
 	check(not editor.lowered_walls.has(rear) and not editor.lowered_walls.has(west) and not editor.lowered_walls.has(other_home),
 		"Build leaves back walls and the neighboring home upright")
 	check(mesh.scale.y < original.basis.get_scale().y*.25,"cutaway meshes are visibly lower")
+	var threshold_screen := town.camera.unproject_position(lintel.global_position)
+	check(lintel.position.y < .04 and lintel.scale.z > original_lintel.basis.get_scale().z
+		and editor.pick(town.camera,threshold_screen) == door,"the cutaway doorway has a selectable floor-level threshold")
 	check(FileAccess.get_sha256(editor.path) == before,"camera cutaway does not write the layout")
 	await physics_frame
 	var ray := PhysicsRayQueryParameters3D.create(wall.position+Vector3(0,.65,.32),wall.position+Vector3(0,.65,-.32),1)
@@ -65,7 +70,17 @@ func run() -> void:
 	var wall_screen := town.camera.unproject_position(wall.position+Vector3.UP*.13)
 	check(editor.pick(town.camera,wall_screen) == front,"the visible wall trim remains selectable")
 	town._build_action("Walls")
-	town._build_action("Window")
+	var hover := InputEventMouseMotion.new()
+	hover.position = wall_screen
+	for tool in ["Door","Window"]:
+		town._build_action(tool)
+		town._input(hover)
+		check(editor.target == front and editor.pieces[front][0] == "Wall"
+			and editor.preview.get_child_count() == 1,"%s previews on the hovered trim before a click" % tool)
+		if editor.preview.get_child_count() == 1:
+			var jamb: MeshInstance3D = editor.preview.get_child(0).get_child(0)
+			check(jamb.transparency == 0.0 and jamb.material_override.albedo_color == Color("41e2ff"),
+				"%s preview frame is opaque and highlighted" % tool)
 	town._begin_build(wall_screen)
 	town._finish_placement(wall_screen,false)
 	check(editor.pieces[front][0] == "Window","a lowered wall can be edited using its visible trim")
@@ -83,6 +98,7 @@ func run() -> void:
 	await process_frame
 	mesh = editor.nodes[front].get_child(0)
 	check(not editor.lowered_walls.has(front) and mesh.transform.is_equal_approx(original),"orbit restores the old foreground wall to full height")
+	check(lintel.transform.is_equal_approx(original_lintel),"orbit restores the full-height door frame")
 	check(editor.lowered_walls.has(rear) and editor.lowered_walls.has(west) and editor.lowered_walls.has(window),
 		"orbit lowers the new foreground while keeping the window editable")
 	town._build_action("Done")

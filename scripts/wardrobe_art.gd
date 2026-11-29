@@ -19,6 +19,14 @@ static func build_clothes(host: Node3D, parent: Node3D, index: int) -> void:
 		10: _trade_top(host, parent, "7d72a5", "e1d0ef")
 		11: _trade_top(host, parent, "647e9d", "efd28c")
 		12: _apron(host, parent, "94666b", "a87778", "f5ceba")
+		13:
+			_wrap(host,parent,Vector2(.33,.77),"367553",.037)
+			for side: float in [-1.0,1.0]:
+				_sleeve(host,parent,side,"367553",true)
+			for y: float in [.36,.73]:
+				_wrap(host,parent,Vector2(y,y+.025),"efdbc0",.044)
+			_button(host,parent,0,.55,.057,.116,"f3a65a")
+			Art.oval(parent,_fabric_point(host,.10,.61,.071),Vector3(.056,.025,.019),"a6bd75").rotation.z = .48
 
 static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 	match index:
@@ -75,6 +83,17 @@ static func build_extra(host: Node3D, parent: Node3D, index: int) -> void:
 			var top := _fold(towel, Vector3(0.358, 0.052, 0.213), "f1d5cb")
 			top.position = Vector3(0.008, 0.038, -0.003)
 			top.rotation.y = 0.065
+
+		7:
+			var at := Vector3(.025,1.52,.094)
+			if host.uses_stl:
+				at.y += .04
+			Art.oval(parent,at,Vector3(.30,.10,.33),"fff0da")
+			var crown := Art.oval(parent,at+Vector3(.023,.09,-.031),Vector3(.257,.23,.26),"a82f48")
+			crown.rotation.z = -.29
+			var tip := Art.oval(parent,at+Vector3(.115,.135,-.065),Vector3(.19,.128,.146),"a82f48")
+			tip.rotation.z = -.42
+			Art.oval(parent,at+Vector3(.194,.11,-.064),Vector3.ONE*.102,"fff0da")
 
 static func _fold(parent: Node3D, size: Vector3, paint: String) -> MeshInstance3D:
 	var box := BoxMesh.new()

@@ -90,7 +90,16 @@ func run() -> void:
 	place("Path",Vector2i(-2,5))
 	place("Path",Vector2i(-2,6))
 	place("Bed",Vector2i(-5,1))
-	place("Fridge",Vector2i(0,1))
+	place("Retro fridge",Vector2i(0,1))
+	check(not home.facility_ready(house) and home.free_beds().is_empty()
+		and "○ Missing Bathtub" in home.building_checklist(house,Facilities.HOME),"a furnished home without a bathtub cannot accept move-ins")
+	place("Terrazzo tub",Vector2i(-5,3))
+	place("Plant",Vector2i(-4,3))
+	place("Plant",Vector2i(-5,4))
+	check(not home.facility_ready(house) and "! Unreachable Bathtub" in home.building_checklist(house,Facilities.HOME),
+		"an installed bathtub needs a clear approach")
+	editor.undo()
+	editor.undo()
 	place("Table",Vector2i(-3,1))
 	place("Chair",Vector2i(-2,1))
 	var count := editor.pieces.size()
@@ -109,7 +118,7 @@ func run() -> void:
 	check(town.hud.palette_options.has("Plant") and editor.pieces.values().filter(func(piece): return piece[0] == "Plant").size() == 2,
 		"two plants can be placed and the catalogue still offers Plant")
 	check(home.facility_ready(house) and editor.pieces[Vector4i(0,-4,1,3)][0] == "Window",
-		"hand-built furnished home has a door, window, finishes and a reachable bed and fridge")
+		"hand-built furnished home has a door, window, finishes and a reachable bed, fridge and bathtub")
 	town._build_action("Done")
 
 	await tap(town.hud.create_button)
@@ -178,6 +187,7 @@ func run() -> void:
 	check(town.hud.friendship_portraits.get_child(0).text.contains("Clover"),"Maple's card shows Clover")
 	town.select_index(1)
 	check(town.hud.friendship_portraits.get_child(0).text.contains("Maple"),"Clover's card shows Maple")
+	home.change_friendship(maple,clover,2)
 	var bench_start: float = home.game_time
 	check(await wait_for(func(): return (maple.sitting and clover.sitting
 		and routine.chat_bench != null and routine.chat_bench == home.routines[clover].chat_bench),5400),
@@ -213,7 +223,7 @@ func run() -> void:
 	check(town.editor.pieces == saved_layout and town.editor.structures == saved_sites,"the home, shop and furnishings reload together")
 	check([maple.resident_id,maple.coat_color,maple.clothes,maple.extra] == appearance and maple.resident_name == "Maple"
 		and town.home.bed_owner(bed_id) == maple,"Maple's identity, look and bed survive restart")
-	check(town.home.friendship_hearts(maple,clover) == 1 and maple.head_space.has_node("Blush") and clover.head_space.has_node("Blush"),
+	check(town.home.friendship_hearts(maple,clover) == 3 and maple.head_space.has_node("Blush") and clover.head_space.has_node("Blush"),
 		"friendship and visible blush survive together in the same save")
 	check(town.home.facility_ready(shop) and town.home.facility_worker(shop) == town.residents[0],"shop and worker survive in that save")
 	cleanup()

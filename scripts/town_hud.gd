@@ -4,6 +4,7 @@ signal resident_picked(index: int)
 signal resident_reference_opened(resident: Resident)
 signal stats_toggled(open: bool)
 signal residents_opened
+signal issues_opened
 signal creator_opened
 signal resident_created(label: String, coat: String, clothes: int, extra: int, child: bool)
 signal mode_picked(mode: int)
@@ -12,7 +13,8 @@ signal chat_opened
 signal chat_target_picked(slot: int)
 signal chat_page_picked(step: int)
 signal chat_tone_picked(tone: String)
-signal bed_owner_picked(index: int)
+signal bed_option_picked(slot: int)
+signal bed_page_picked(step: int)
 signal bed_picker_closed
 signal grocery_action(action: String)
 signal fridge_refill
@@ -45,6 +47,7 @@ const NEED_SYMBOLS := {"Fitness":"◆","Health":"♥","Beauty":"✦","Skin care"
 const CREATOR_NAMES := ["Maple","Mochi","Pebble","Fern","Biscuit","Juniper","Toffee","Wattle","Poppy","Fig","Hazel","Pudding","Pickle","Cloverleaf","Noodle","Honey","Pecan","Sunny","Olive","Miso","Bramble","Taro","Peaches","Wren"]
 
 class WorkplacePicker extends VBoxContainer:
+	var caption: Label
 	var rows: Array[Button] = []
 	var previous: Button
 	var next: Button
@@ -53,10 +56,10 @@ class WorkplaceStaff extends VBoxContainer:
 	var portraits: HFlowContainer
 	var menu: VBoxContainer
 	var toggle: Button
-	var worker_choice: Button
+	var worker_choices: Array[Button] = []
+	var staff_choices: HFlowContainer
 	var staff_add: Button
 	var worker_index := -1
-	var shown: Array = []
 
 var creator: PanelContainer
 var creator_shade: ColorRect
@@ -68,13 +71,11 @@ var creator_taken_names: Array[String] = []
 var random_name_button: Button
 var residents_scroll: ScrollContainer
 var roster_row: VBoxContainer
-var bed_row: HBoxContainer
-var bed_arrows: Array[Button] = []
-var bed_page := 0
 var creation_options := [0,0,0,0]
 var creation_buttons: Array[Button] = []
 var create_button: Button
 var residents_button: Button
+var issues_button: Button
 var residents_window: PanelContainer
 var resident_detail: HBoxContainer
 var surface: Control
@@ -104,6 +105,10 @@ var facility_picker: WorkplacePicker
 var facility_assign: Button
 var facility_unassign: Button
 var facility_visit: Button
+var christmas_panel: PanelContainer
+var christmas_title: Label
+var christmas_find: Button
+var christmas_unlocked := false
 var makeup_prompt: PanelContainer
 var makeup_prompt_text: Label
 var facility_report: Button
@@ -120,7 +125,8 @@ var home_buttons := {}
 var bed_panel: PanelContainer
 var bed_owner_label: Label
 var bed_owner_reference: Button
-var bed_choices: Array[Button] = []
+var bed_status: Label
+var bed_options: WorkplacePicker
 var home_status: Label
 var need_bars := {}
 var need_trends := {}
@@ -170,7 +176,9 @@ var buttons: Array[Button] = []
 var names: Array[Button] = []
 var focus_name: Label
 var outfit: Label
+var leisure_items: Label
 var card: PanelContainer
+var profile_scroll: ScrollContainer
 var location_buttons: Dictionary[String, Button] = {}
 var carry_panel: PanelContainer
 var carry_status: Label
@@ -189,6 +197,7 @@ var wardrobe_error: Label
 var resident_coat_icons: Array[TextureRect] = []
 var wardrobe_categories: Dictionary[String, Button] = {}
 var wardrobe_cards: Dictionary[String, Array] = {}
+var wardrobe_items: HBoxContainer
 var wardrobe_arrows: Array[Button] = []
 var wardrobe_category := "Clothes"
 var wardrobe_page := 0
@@ -232,10 +241,25 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	makeup_prompt_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	makeup_prompt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	makeup_prompt.hide()
+	christmas_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-200,22,400,0))
+	var christmas_stack := VBoxContainer.new()
+	christmas_panel.add_child(christmas_stack)
+	christmas_title = _label(christmas_stack,"Your first mall is open!",19)
+	christmas_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	christmas_find = _button(christmas_stack,"Find the Christmas parcel",func(): build_action.emit("Find Christmas parcel"))
+	christmas_panel.hide()
 
 	roster = _panel(surface,Control.PRESET_TOP_RIGHT,Rect2(-147,22,121,0))
+	roster.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var shortcuts := HBoxContainer.new()
 	roster.add_child(shortcuts)
+	issues_button = _icon_button(shortcuts,8,"Resident issues",func(): issues_opened.emit())
+	issues_button.add_theme_color_override("font_color",Color("8d3336"))
+	issues_button.custom_minimum_size.x = 60
+	issues_button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	issues_button.add_theme_constant_override("icon_max_width",24)
+	issues_button.hide()
+	shortcuts.minimum_size_changed.connect(func(): roster.reset_size(),CONNECT_DEFERRED)
 	residents_button = _icon_button(shortcuts,0,"Residents",func(): residents_opened.emit())
 	residents_button.toggle_mode = true
 	create_button = _icon_button(shortcuts,1,"Create capybara",func(): creator_opened.emit())
@@ -289,7 +313,7 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	var tools := GridContainer.new()
 	tools.columns = 2
 	row_tools.add_child(tools)
-	var symbols := ["▦","▤","▣","▰","♧"]
+	var symbols := ["▦","▤","▣","▰","♧","★"]
 	var category_index := 0
 	for category: String in editor.CATALOG:
 		var button := _button(tools,symbols[category_index]+"  "+category,func(): build_action.emit(category))
@@ -297,16 +321,17 @@ func assemble(residents: Array, editor: Node3D) -> void:
 		category_buttons[category] = button
 		category_index += 1
 	var previous := _button(row_tools,"‹",func(): _show_palette_page(palette_page-1))
-	previous.tooltip_text = "Previous finishes"
+	previous.tooltip_text = "Previous items"
 	palette_arrows.append(previous)
 	palette.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row_tools.add_child(palette)
 	for entry: String in editor.TOOLS:
 		var button := _preview_card(palette,entry,func(): build_action.emit(entry))
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.hide()
 		choices[entry] = button
 	var next := _button(row_tools,"›",func(): _show_palette_page(palette_page+1))
-	next.tooltip_text = "More finishes"
+	next.tooltip_text = "More items"
 	palette_arrows.append(next)
 	var feedback := HBoxContainer.new()
 	catalog.add_child(feedback)
@@ -314,13 +339,13 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	build_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	catalog.add_child(bar)
 	build_panel.hide()
-	type_panel = _panel(surface,Control.PRESET_TOP_RIGHT,Rect2(-420,22,394,0))
+	type_panel = _panel(surface,Control.PRESET_TOP_RIGHT,Rect2(-560,22,534,0))
 	var picker := VBoxContainer.new()
 	type_panel.add_child(picker)
 	_label(picker,"Choose a structure type",21)
 	_label(picker,"Tap an existing structure to edit it.",15)
 	var types := GridContainer.new()
-	types.columns = 2
+	types.columns = 3
 	picker.add_child(types)
 	for type: String in editor.Facilities.TYPES.keys() + [editor.Facilities.OUTDOORS]:
 		var type_button := _button(types,type,func(): build_action.emit("Type:"+type))
@@ -361,6 +386,8 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	facility_assign = _button(assignment,"",func(): facility_action.emit("Assign"))
 	facility_assign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	facility_unassign = _button(assignment,"Remove worker",func(): facility_action.emit("Unassign"))
+	facility_unassign.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	facility_unassign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	facility_visit = _button(facility,"",func(): facility_action.emit("Visit"))
 	facility_report = _button(facility,"Report a case",func(): facility_action.emit("Report"))
 	facility_edit = _button(facility,"Edit structure",func(): facility_action.emit("Edit"))
@@ -372,16 +399,38 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	controls = _label(hint, "", 15)
 	card = _panel(surface,Control.PRESET_BOTTOM_RIGHT,Rect2(-390,-20,365,0))
 	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var profile := VBoxContainer.new()
-	profile.add_theme_constant_override("separation", 5)
-	card.add_child(profile)
+	var card_stack := VBoxContainer.new()
+	card.add_child(card_stack)
 	var profile_header := HBoxContainer.new()
-	profile.add_child(profile_header)
+	card_stack.add_child(profile_header)
 	focus_name = _label(profile_header, "", 23)
 	focus_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	focus_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	close_stats = _icon_button(profile_header,9,"Close stats",func(): stats_toggled.emit(false))
+	profile_scroll = ScrollContainer.new()
+	profile_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	profile_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	profile_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	profile_scroll.follow_focus = true
+	card_stack.add_child(profile_scroll)
+	var profile := VBoxContainer.new()
+	profile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_scroll.add_child(profile)
+	var fit_profile := func():
+		# Allow for the card header and, when docked, the Residents window header.
+		var reserved_height := 176 if card.get_parent() == resident_detail else 108
+		profile_scroll.custom_minimum_size.y = minf(profile.get_combined_minimum_size().y,maxf(0,surface.size.y-reserved_height))
+	profile.minimum_size_changed.connect(fit_profile,CONNECT_DEFERRED)
+	surface.resized.connect(fit_profile,CONNECT_DEFERRED)
+	card.minimum_size_changed.connect(func():
+		if card.get_parent() == surface:
+			card.offset_top = card.offset_bottom - card.get_combined_minimum_size().y
+	,CONNECT_DEFERRED)
 	outfit = _label(profile, "", 15)
+	outfit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	leisure_items = _label(profile,"",14)
+	leisure_items.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	leisure_items.hide()
 	outfit.add_theme_color_override("font_color", Color("8b6659"))
 	var modes := HBoxContainer.new()
 	profile.add_child(modes)
@@ -393,30 +442,14 @@ func assemble(residents: Array, editor: Node3D) -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var locations := HBoxContainer.new()
+	locations.add_theme_constant_override("separation",5)
 	profile.add_child(locations)
 	for entry in ["Find home","Find business","Pick up"]:
 		var button := _button(locations,entry,func(): home_action.emit(entry))
+		button.add_theme_font_size_override("font_size",16)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		location_buttons[entry] = button
 
-	var graph := GridContainer.new()
-	graph.columns = 4
-	graph.add_theme_constant_override("h_separation",8)
-	graph.add_theme_constant_override("v_separation",2)
-	profile.add_child(graph)
-	var need_index := 0
-	for need: String in NEED_LABELS:
-		if need_index < 6:
-			_icon(graph,need_index+2,24)
-		else:
-			var symbol := _label(graph,NEED_SYMBOLS[need],17)
-			symbol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			symbol.add_theme_color_override("font_color",Color(NEED_COLORS[need_index]))
-		_label(graph,NEED_LABELS[need],14)
-		need_bars[need] = _meter(graph,NEED_COLORS[need_index])
-		need_bars[need].accessibility_name = NEED_LABELS[need]
-		need_trends[need] = _trend_indicator(graph)
-		need_index += 1
 	alert_box = PanelContainer.new()
 	alert_box.add_theme_stylebox_override("panel",_style(Color("ffe3de"),Color("c46761"),10,8,6))
 	profile.add_child(alert_box)
@@ -430,10 +463,34 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	alert_box.hide()
 	home_status = _label(profile,"",14)
 	home_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	home_buttons["Move in"] = _button(profile,"Assign bed",func(): home_action.emit("Move in"))
+	var graph := GridContainer.new()
+	graph.columns = 8
+	graph.add_theme_constant_override("h_separation",4)
+	graph.add_theme_constant_override("v_separation",2)
+	profile.add_child(graph)
+	var need_index := 0
+	for need: String in NEED_LABELS:
+		if need_index < 6:
+			_icon(graph,need_index+2,18)
+		else:
+			var symbol := _label(graph,NEED_SYMBOLS[need],17)
+			symbol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			symbol.add_theme_color_override("font_color",Color(NEED_COLORS[need_index]))
+		_label(graph,NEED_LABELS[need],13)
+		var meter := _meter(graph,NEED_COLORS[need_index])
+		meter.custom_minimum_size.x = 30
+		meter.accessibility_name = NEED_LABELS[need]
+		need_bars[need] = meter
+		var trend := _trend_indicator(graph)
+		trend.custom_minimum_size.x = 25
+		trend.add_theme_font_size_override("font_size",13)
+		need_trends[need] = trend
+		need_index += 1
 	queue_status = _label(profile,"",14)
 	queue_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	activity_resident_reference = _resident_reference(profile)
-	friendship_status = _label(profile,"Friends",14)
+	friendship_status = _label(profile,"Relationships",14)
 	friendship_status.add_theme_color_override("font_color",Color("a14c58"))
 	friendship_scroll = ScrollContainer.new()
 	friendship_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -444,13 +501,15 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	friendship_portraits = VBoxContainer.new()
 	friendship_portraits.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	friendship_scroll.add_child(friendship_portraits)
-	chat_button = _button(profile,"Chat",func(): chat_opened.emit())
 	var care := HBoxContainer.new()
 	profile.add_child(care)
-	for entry: String in ["Move in","Eat","Sleep"]:
+	chat_button = _button(care,"Chat",func(): chat_opened.emit())
+	chat_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for entry: String in ["Eat","Sleep","Laundry"]:
 		var button := _button(care,entry,func(): home_action.emit(entry))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		home_buttons[entry] = button
+	home_buttons["Invite a friend to eat"] = _button(profile,"Invite a friend to eat",func(): home_action.emit("Invite a friend to eat"))
 	work_status = _label(profile,"",14)
 	work_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	work_button = _button(profile,"Assign to shop",func(): home_action.emit("Work"))
@@ -458,7 +517,14 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	restore_stats.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_button(restore_stats,"Show stats",func(): stats_toggled.emit(true))
 
-	residents_window = _panel(surface,Control.PRESET_CENTER,Rect2(-382,-254,764,0))
+	residents_window = _panel(surface,Control.PRESET_CENTER,Rect2(-382,0,764,0))
+	residents_window.grow_vertical = Control.GROW_DIRECTION_BOTH
+	residents_window.visibility_changed.connect(fit_profile,CONNECT_DEFERRED)
+	residents_window.minimum_size_changed.connect(func():
+		var half_height := residents_window.get_combined_minimum_size().y * .5
+		residents_window.offset_top = -half_height
+		residents_window.offset_bottom = half_height
+	,CONNECT_DEFERRED)
 	var window_stack := VBoxContainer.new()
 	window_stack.add_theme_constant_override("separation",12)
 	residents_window.add_child(window_stack)
@@ -498,7 +564,7 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	residents_scroll.add_child(roster_row)
 	residents_window.hide()
 
-	bed_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-245,142,490,0))
+	bed_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-215,116,430,0))
 	var bed_assignment := VBoxContainer.new()
 	bed_panel.add_child(bed_assignment)
 	var heading := HBoxContainer.new()
@@ -507,10 +573,12 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	bed_owner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(heading,"Close",func(): bed_picker_closed.emit())
 	bed_owner_reference = _resident_reference(bed_assignment)
-	bed_row = HBoxContainer.new()
-	bed_assignment.add_child(bed_row)
-	for step in [-1,1]:
-		bed_arrows.append(_button(bed_row,"‹" if step < 0 else "›",func(): _show_bed_page(bed_page+step)))
+	bed_status = _label(bed_assignment,"",16)
+	bed_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bed_options = _resident_picker(bed_assignment,"",bed_page_picked.emit,bed_option_picked.emit)
+	for row in bed_options.rows:
+		row.toggle_mode = false
+		row.button_group = null
 	for index in residents.size():
 		add_resident(residents[index],index)
 	bed_panel.hide()
@@ -526,12 +594,15 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	stand_status = _label(stand,"",15)
 	stand_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stand_staff = _workplace_staff(stand,stand_action.emit)
+	stand_staff.staff_add.text = "Add operator"
 	stand_picker = _workplace_picker(stand_staff.menu,"Choose an operator")
 	var assignment_buttons := HBoxContainer.new()
 	stand_staff.menu.add_child(assignment_buttons)
 	stand_assign = _button(assignment_buttons,"Assign operator",func(): stand_action.emit("Assign"))
 	stand_assign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stand_remove = _button(assignment_buttons,"Remove worker",func(): stand_action.emit("Unassign"))
+	stand_remove = _button(assignment_buttons,"Remove operator",func(): stand_action.emit("Unassign"))
+	stand_remove.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	stand_remove.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stand_visit = _button(stand,"Visit",func(): stand_action.emit("Visit"))
 	stand_delete = _button(stand,"Delete venue (Undo available)",func(): stand_action.emit("Remove"))
 	stand_panel.hide()
@@ -558,12 +629,14 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	grocery_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(grocery_header,"Close",func(): grocery_action.emit("Close"))
 	grocery_buyer = _button(grocery,"",func(): grocery_action.emit("Buyer"))
-	for type in ["Shelf","Chilled"]:
+	for type in ["Shelf","Chilled","Farm produce"]:
 		_label(grocery,type,15)
 		var items := HBoxContainer.new()
 		grocery.add_child(items)
 		for product: String in preload("res://scripts/home_life.gd").PRODUCTS:
-			if (product in preload("res://scripts/home_life.gd").CHILLED) != (type == "Chilled"):
+			var section := "Farm produce" if product in workshop_editor.Facilities.CROPS else (
+				"Chilled" if product in preload("res://scripts/home_life.gd").CHILLED else "Shelf")
+			if section != type:
 				continue
 			var button := _button(items,product,func(): grocery_action.emit(product))
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -587,26 +660,17 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	var items := HBoxContainer.new()
 	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	wardrobe_row.add_child(items)
-	var wardrobe_options := {"Clothes":Resident.CLOTHES.slice(0,6),"Extras":Resident.extra_choices(),"Expression":Resident.EXPRESSIONS,"Coat":Resident.COATS.keys()}
+	wardrobe_items = items
+	var wardrobe_options := {"Clothes":Resident.CLOTHES.slice(0,6),"Extras":Resident.extra_choices().slice(0,Resident.SANTA_HAT),"Expression":Resident.EXPRESSIONS,"Coat":Resident.COATS.keys()}
 	for category: String in wardrobe_options:
 		var category_button := _button(categories,category,func(): _choose_wardrobe_category(category))
 		category_button.toggle_mode = true
 		wardrobe_categories[category] = category_button
-		var cards: Array[Button] = []
+		wardrobe_cards[category] = []
 		for index in wardrobe_options[category].size():
-			var choice := _preview_card(items,wardrobe_options[category][index],func():
-				if category == "Coat":
-					coat_picked.emit(Resident.COATS.values()[index])
-				elif category == "Expression":
-					expression_picked.emit(index)
-				else:
-					outfit_picked.emit(category == "Extras",index)
-			)
-			choice.custom_minimum_size.x = 150
-			choice.add_theme_constant_override("icon_max_width",112)
-			choice.hide()
-			cards.append(choice)
-		wardrobe_cards[category] = cards
+			var label: String = wardrobe_options[category][index]
+			if not label.is_empty():
+				_add_wardrobe_card(category,index,label)
 	wardrobe_arrows.append(_button(wardrobe_row,"›",func(): _show_wardrobe_page(wardrobe_page+1)))
 	wardrobe_arrows[1].tooltip_text = "More items"
 	var wardrobe_actions := HBoxContainer.new()
@@ -785,15 +849,39 @@ func _piece_preview(editor: Node3D, entry: String, button: Button) -> Texture2D:
 	var stage := Node3D.new()
 	view.add_child(stage)
 	var layer := 3 if entry in editor.WALLS else 0
+	if entry in editor.WALL_DECOR:
+		layer = 5
 	editor.draw_piece(stage,Vector4i(0,0,0,layer),[entry,0],false,true)
 	stage.get_child(0).position = Vector3.ZERO
+	if entry in editor.Facilities.RUGS:
+		var rug_size: Vector2i = editor.Facilities.rug_size(entry)
+		return _preview_texture(view,Vector3.ZERO,Vector3(1,5,1),rug_size.y*editor.STEP*1.25)
+	if entry in editor.Facilities.PLAY_EQUIPMENT:
+		var playground = editor.FacilityArt.Playground
+		var size: Vector2i = playground.footprint(entry)
+		var height: float = playground.HEIGHTS[entry]
+		var center := Vector3((size.x-1)*editor.STEP,height,(size.y-1)*editor.STEP)*.5
+		return _preview_texture(view,center,Vector3(2,1.7,3),1.35*maxf(height,maxi(size.x,size.y)*editor.STEP))
 	var bed_sized := entry in ["Bed",workshop_editor.Facilities.EXAM_TABLE]
-	var target := Vector3(0,.45 if layer == 3 or entry in ["Fridge","Mirror","Clothes rack","Fitting mirror","Evidence locker"] else .18, .33 if bed_sized else 0.0)
-	if entry in ["Bench","Fast food cart","Grocery stand","Pond"]:
+	var tall: bool = layer >= 3 or entry in ["Mirror","Clothes rack","Fitting mirror","Evidence locker"] + workshop_editor.Facilities.FRIDGES + workshop_editor.Facilities.LAMPS
+	var target := Vector3(0,.51 if tall else .20, .33 if bed_sized else 0.0)
+	if entry in editor.MAKEUP_POSTERS:
+		return _preview_texture(view,Vector3(0,.595,0),Vector3(.25,.2,3),.63)
+	if entry == editor.Facilities.CROP_BED:
+		return _preview_texture(view,Vector3(.4,.2,.4),Vector3(2,2,3),2.20)
+	if entry in ["Bench","Pond"] + editor.STANDS + workshop_editor.Facilities.COUCHES:
 		target += Vector3(.4,.2,.4 if entry == "Pond" else 0.0)
-	elif entry == "Tree":
+	elif entry in editor.Landscape.TREES + [editor.Christmas.TREE]:
 		target.y = .8
-	var size := 2.05 if bed_sized or entry in ["Bench","Fast food cart","Grocery stand","Pond","Tree"] else (1.70 if entry in workshop_editor.Facilities.FIXTURES else 1.45)
+	elif entry == editor.Christmas.LIGHTS:
+		target.y = .82
+	elif entry == editor.Facilities.DELIVERY_DRONE:
+		target.y = .52
+	elif entry in editor.Landscape.ITEMS:
+		target.y = .42 if entry in editor.Landscape.FOUNTAINS + ["Garden lantern","Birdhouse",editor.Facilities.FERN] else .22
+		return _preview_texture(view,target,Vector3(2.0,2.0,3),1.32)
+	var wide: bool = entry in editor.Landscape.TREES + ["Bench","Pond",editor.Christmas.TREE] + editor.STANDS + workshop_editor.Facilities.COUCHES
+	var size := 2.05 if bed_sized or wide else (1.70 if tall or entry in workshop_editor.Facilities.FIXTURES else 1.45)
 	return _preview_texture(view,target,Vector3(2.0,2.0,3),size)
 
 func _wardrobe_preview(category: String, index: int, button: Button) -> Texture2D:
@@ -810,7 +898,7 @@ func _wardrobe_preview(category: String, index: int, button: Button) -> Texture2
 			model.set_expression(index)
 		return _preview_texture(view,Vector3(0,1.22,.18),Vector3(0,.1,3),.82)
 	if extra >= 2:
-		return _preview_texture(view,Vector3(0,1.43,.12),Vector3(.7,.35,3),.95)
+		return _preview_texture(view,Vector3(0,1.52 if extra == Resident.SANTA_HAT else 1.43,.12),Vector3(.7,.35,3),.95)
 	if extra == 1:
 		return _preview_texture(view,Vector3(0,.84,.12),Vector3(.7,.2,3),.95)
 	if clothes > 0:
@@ -846,13 +934,6 @@ func add_resident(resident: Resident, index: int) -> void:
 	warning.self_modulate.a = 0.0
 	resident_warnings.append(warning)
 	names.append(button)
-	var bed := _button(bed_row,resident.resident_name,func(): bed_owner_picked.emit(index))
-	bed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bed.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	bed.tooltip_text = resident.resident_name
-	bed_row.move_child(bed_arrows[1],-1)
-	bed_choices.append(bed)
-	_show_bed_page(bed_page)
 
 func _workplace_staff(parent: Control, action: Callable) -> WorkplaceStaff:
 	var staff := WorkplaceStaff.new()
@@ -864,33 +945,41 @@ func _workplace_staff(parent: Control, action: Callable) -> WorkplaceStaff:
 		action.call("Staff menu"))
 	staff.menu = VBoxContainer.new()
 	staff.add_child(staff.menu)
-	var choices := HBoxContainer.new()
-	staff.menu.add_child(choices)
-	staff.worker_choice = _button(choices,"",func():
-		staff.worker_index = (staff.worker_index+1)%staff.shown.size()
-		action.call("Staff selection"))
-	staff.worker_choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	staff.worker_choice.tooltip_text = "Choose an assigned worker to change"
-	staff.staff_add = _button(choices,"Add worker",func():
+	staff.staff_choices = HFlowContainer.new()
+	staff.menu.add_child(staff.staff_choices)
+	var group := ButtonGroup.new()
+	staff.staff_add = _button(staff.staff_choices,"Add worker",func():
 		staff.worker_index = -1
 		action.call("Staff selection"))
-	staff.staff_add.tooltip_text = "Assign another worker to answer calls"
+	staff.staff_add.toggle_mode = true
+	staff.staff_add.button_group = group
 	staff.menu.hide()
 	return staff
 
-func show_workplace_staff(panel: WorkplaceStaff, staff: Array, max_staff: int) -> void:
+func show_workplace_staff(panel: WorkplaceStaff, staff: Array, max_staff: int, action: Callable) -> void:
 	panel.toggle.text = "Done" if panel.menu.visible else ("Assign staff" if staff.is_empty() else "Manage staff")
-	panel.worker_choice.visible = not staff.is_empty()
+	panel.portraits.visible = not panel.menu.visible
+	show_resident_references(panel.portraits,staff)
 	panel.staff_add.visible = not staff.is_empty() and staff.size() < max_staff
 	if panel.worker_index >= staff.size() or (panel.worker_index < 0 and staff.size() >= max_staff):
 		panel.worker_index = staff.size()-1
-	panel.staff_add.disabled = panel.worker_index < 0
-	if not staff.is_empty():
-		var worker: Resident = staff[panel.worker_index] if panel.worker_index >= 0 else null
-		panel.worker_choice.text = "Choose a worker  ›" if worker == null else worker.resident_name + "  ›"
-		panel.worker_choice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	panel.shown = staff
-	show_resident_references(panel.portraits,staff)
+	panel.staff_add.set_pressed_no_signal(panel.worker_index < 0)
+	while panel.worker_choices.size() < staff.size():
+		var index := panel.worker_choices.size()
+		var button := _button(panel.staff_choices,"",func():
+			panel.worker_index = index
+			action.call("Staff selection"))
+		button.toggle_mode = true
+		button.button_group = panel.staff_add.button_group
+		panel.staff_choices.move_child(button,index)
+		panel.worker_choices.append(button)
+	for index in panel.worker_choices.size():
+		var button := panel.worker_choices[index]
+		button.visible = index < staff.size()
+		if button.visible:
+			button.text = staff[index].resident_name
+			button.accessibility_name = "Manage " + button.text
+			button.set_pressed_no_signal(panel.worker_index == index)
 
 func _resident_reference(parent: Control) -> Button:
 	var button := _button(parent,"",Callable())
@@ -967,7 +1056,8 @@ func _resident_picker(parent: Control, caption: String, page: Callable, pick: Ca
 	parent.add_child(picker)
 	var heading := HBoxContainer.new()
 	picker.add_child(heading)
-	_label(heading,caption,15).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.caption = _label(heading,caption,15)
+	picker.caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	picker.previous = _button(heading,"‹",page.bind(-1))
 	picker.previous.accessibility_name = "Previous capybaras"
 	picker.next = _button(heading,"›",page.bind(1))
@@ -984,23 +1074,26 @@ func _resident_picker(parent: Control, caption: String, page: Callable, pick: Ca
 		picker.rows.append(row)
 	return picker
 
-func _show_bed_page(page: int) -> void:
-	var last := maxi(0,(bed_choices.size()-1)/PAGE_SIZE)
-	bed_page = clampi(page,0,last)
-	for index in bed_choices.size():
-		bed_choices[index].visible = index/PAGE_SIZE == bed_page
-	for arrow in bed_arrows:
-		arrow.visible = last > 0
-	bed_arrows[0].disabled = bed_page == 0
-	bed_arrows[1].disabled = bed_page == last
+func show_bed_choices(labels: Array[String], page: int) -> void:
+	bed_options.visible = not labels.is_empty()
+	bed_options.caption.text = "%d–%d of %d" % [page*PAGE_SIZE+1,mini((page+1)*PAGE_SIZE,labels.size()),labels.size()]
+	bed_options.caption.visible = labels.size() > PAGE_SIZE
+	bed_options.previous.visible = labels.size() > PAGE_SIZE
+	bed_options.next.visible = bed_options.previous.visible
+	bed_options.previous.disabled = page == 0
+	bed_options.next.disabled = (page+1)*PAGE_SIZE >= labels.size()
+	for slot in bed_options.rows.size():
+		var row := bed_options.rows[slot]
+		var index := page*PAGE_SIZE+slot
+		row.visible = index < labels.size()
+		if row.visible:
+			row.text = labels[index]
+			row.tooltip_text = row.text
 
 func reveal_resident(index: int) -> void:
 	await get_tree().process_frame
 	if residents_window.visible:
 		residents_scroll.ensure_control_visible(names[index])
-
-func show_bed_page(index: int) -> void:
-	_show_bed_page(index/PAGE_SIZE)
 
 func open_creator(taken_names: Array[String]) -> void:
 	creator_taken_names = taken_names
@@ -1033,7 +1126,7 @@ func _random_creator_name() -> void:
 		creator_error.text = ""
 
 func _creation_choices(index: int) -> Array:
-	return [Resident.COATS.keys(),Resident.CLOTHES.slice(0,6),Resident.extra_choices(),["Adult","Child"]][index]
+	return [Resident.COATS.keys(),Resident.CLOTHES.slice(0,6),Resident.extra_choices().slice(0,Resident.SANTA_HAT).filter(func(label): return not label.is_empty()),["Adult","Child"]][index]
 
 func _cycle_creation(index: int) -> void:
 	creation_options[index] = (creation_options[index]+1)%_creation_choices(index).size()
@@ -1078,13 +1171,16 @@ func show_tools(category: String, options: Array, active: String) -> void:
 	var choosing := category == "Choose"
 	for label in category_buttons:
 		category_buttons[label].disabled = choosing or label not in enabled_categories
+		if label == "Christmas":
+			category_buttons[label].visible = christmas_unlocked and workshop_editor.christmas_season
 		category_buttons[label].set_pressed_no_signal(label == category)
 	for action in ["Move","Demolish","Pan"]:
 		edit_buttons[action].disabled = choosing and action != "Demolish"
 		edit_buttons[action].set_pressed_no_signal(action == category)
-	edit_buttons["Fill"].disabled = category not in ["Floor","Walls"]
+	var poster: bool = category == "Walls" and active in workshop_editor.MAKEUP_POSTERS
+	edit_buttons["Fill"].disabled = poster or category not in ["Floor","Walls"]
 	edit_buttons["Fill"].set_pressed_no_signal(workshop_editor.filling)
-	edit_buttons["Rotate"].disabled = category not in ["Furniture","Appliances","Outdoors","Move"] or (category == "Outdoors" and active == "Crosswalk")
+	edit_buttons["Rotate"].disabled = (not poster and category not in ["Furniture","Appliances","Outdoors","Christmas","Move"]) or (category == "Outdoors" and active == "Crosswalk")
 
 func _show_palette_page(page: int) -> void:
 	var last := maxi(0,(palette_options.size()-1)/PALETTE_SIZE)
@@ -1106,7 +1202,29 @@ func _show_palette_page(page: int) -> void:
 func _choose_wardrobe_category(category: String) -> void:
 	wardrobe_category = category
 	var active: int = _equipped_wardrobe_items(wardrobe_resident)[category]
-	_show_wardrobe_page(active/PALETTE_SIZE)
+	var cards: Array = wardrobe_cards[category]
+	var page := cards.find_custom(func(button): return button.get_meta("choice_index") == active)
+	_show_wardrobe_page(maxi(0,page)/PALETTE_SIZE)
+
+func unlock_christmas() -> void:
+	if christmas_unlocked:
+		return
+	christmas_unlocked = true
+	_add_wardrobe_card("Clothes",Resident.CHRISTMAS_JUMPER,Resident.CLOTHES[Resident.CHRISTMAS_JUMPER])
+	_add_wardrobe_card("Extras",Resident.SANTA_HAT,Resident.extra_choices()[Resident.SANTA_HAT])
+
+func _add_wardrobe_card(category: String, index: int, label: String) -> void:
+	var choice := _preview_card(wardrobe_items,label,func():
+		match category:
+			"Coat": coat_picked.emit(Resident.COATS.values()[index])
+			"Expression": expression_picked.emit(index)
+			_: outfit_picked.emit(category == "Extras",index)
+	)
+	choice.set_meta("choice_index",index)
+	choice.custom_minimum_size.x = 150
+	choice.add_theme_constant_override("icon_max_width",112)
+	choice.hide()
+	wardrobe_cards[category].append(choice)
 
 func _equipped_wardrobe_items(resident: Resident) -> Dictionary:
 	return {
@@ -1127,7 +1245,7 @@ func _show_wardrobe_page(page: int) -> void:
 			var button: Button = cards[index]
 			button.visible = chosen and index/PALETTE_SIZE == wardrobe_page
 			if button.visible and button.icon == null:
-				button.icon = _wardrobe_preview(category,index,button)
+				button.icon = _wardrobe_preview(category,button.get_meta("choice_index"),button)
 	for arrow in wardrobe_arrows:
 		arrow.visible = last > 0
 	wardrobe_arrows[0].disabled = wardrobe_page == 0
@@ -1158,7 +1276,7 @@ func show_resident(resident, mode: int) -> void:
 			for category: String in wardrobe_cards:
 				var cards := wardrobe_cards[category]
 				for index in cards.size():
-					cards[index].set_pressed_no_signal(index == equipped[category])
+					cards[index].set_pressed_no_signal(cards[index].get_meta("choice_index") == equipped[category])
 	if mode == 2:
 		controls.text = "Left thumb to walk    ·    Right side to look" if OS.has_feature("mobile") else "WASD to walk    ·    Drag to look    ·    E to interact    ·    T to talk"
 
@@ -1175,9 +1293,16 @@ func show_residents(open: bool) -> void:
 		card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 		card.offset_left = -390
 		card.offset_right = -25
-		card.offset_top = -20
 		card.offset_bottom = -20
+		card.offset_top = card.offset_bottom - card.get_combined_minimum_size().y
 		card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+func show_issue_count(count: int) -> void:
+	issues_button.visible = count > 0
+	issues_button.text = str(count)
+	var caption := "1 resident needs attention" if count == 1 else "%d residents need attention" % count
+	issues_button.tooltip_text = caption
+	issues_button.accessibility_name = caption
 
 func show_summary(index: int, happiness: float, rate: float, issue: String) -> void:
 	happiness_bars[index].value = happiness
@@ -1280,14 +1405,17 @@ func over_panel(at: Vector2) -> bool:
 	return _workplace_marker_at(at) != null
 
 func button_at(at: Vector2) -> Button:
-	var in_chat := chat_panel.visible and chat_panel.get_global_rect().has_point(at)
+	var popup := bed_panel if bed_panel.visible else chat_panel
+	var in_popup := popup.visible and popup.get_global_rect().has_point(at)
 	for button in buttons:
 		if button.is_visible_in_tree() and not button.disabled and button.get_global_rect().has_point(at):
-			if in_chat and not chat_panel.is_ancestor_of(button):
+			if in_popup and not popup.is_ancestor_of(button):
 				continue
 			if button.get_parent() == roster_row and not residents_scroll.get_global_rect().has_point(at):
 				continue
 			if button.get_parent() == friendship_portraits and not friendship_scroll.get_global_rect().has_point(at):
+				continue
+			if profile_scroll.is_ancestor_of(button) and not profile_scroll.get_global_rect().has_point(at):
 				continue
 			return button
 	for panel in panels:
@@ -1303,7 +1431,7 @@ func _workplace_marker_at(at: Vector2) -> Button:
 
 func add_workplace_marker(caption: String, callback: Callable) -> Button:
 	var marker := Button.new()
-	marker.text = caption + " · Unavailable"
+	marker.text = caption
 	marker.custom_minimum_size.y = 44
 	marker.add_theme_font_size_override("font_size",15)
 	marker.pressed.connect(callback)
