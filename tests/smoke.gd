@@ -149,7 +149,7 @@ func _run() -> void:
 	var extras_category: Button = town.hud.wardrobe_categories["Extras"]
 	var expression_category: Button = town.hud.wardrobe_categories["Expression"]
 	_check(clothes_category.button_pressed and clothes_cards[5].button_pressed
-		and clothes_cards.all(func(card): return card.is_visible_in_tree() and card.icon != null)
+		and clothes_cards.slice(0,town.hud.PALETTE_SIZE).all(func(card): return card.is_visible_in_tree() and card.icon != null)
 		and not extra_cards[0].is_visible_in_tree(), "Dress opens with preview cards and highlights the equipped clothes")
 	_check(clothes_category.get_global_rect().end.x < clothes_cards[0].get_global_rect().position.x
 		and town.hud.wardrobe.get_global_rect().get_center().y > root.get_visible_rect().get_center().y,
@@ -172,7 +172,8 @@ func _run() -> void:
 	_tap(expression_cards[1].get_global_rect().get_center())
 	_check(bean.extra == 0 and bean.clothes == 3 and bean.expression == 1 and bean.faces[1].visible and not bean.eyes[0].visible, "Removing an extra and changing expression update independently")
 	var saved_extra := bean.extra
-	var fruit_slot := bean.extra_choices().find("Orange")
+	var extra_choices := Resident.extra_choices()
+	var fruit_slot := extra_choices.find("Orange")
 	if bean.uses_stl:
 		_check(fruit_slot >= 0 and fruit_slot < extra_cards.size(), "The local orange has a wardrobe control")
 		if fruit_slot >= 0 and fruit_slot < extra_cards.size():
@@ -204,8 +205,35 @@ func _run() -> void:
 			_tap(extra_cards[fruit_slot].get_global_rect().get_center())
 			saved_extra = fruit_slot
 	else:
-		_check(fruit_slot == -1 and extra_cards.size() == Resident.EXTRAS.size(),
-			"The fallback wardrobe shows its supported accessories")
+		_check(fruit_slot == -1,"The fallback wardrobe omits the local-only orange")
+	var expected_extras: Array[int] = []
+	for index in range(1,extra_choices.size()):
+		if index != fruit_slot and index != Resident.SANTA_HAT and not extra_choices[index].is_empty():
+			expected_extras.append(index)
+	_tap(extras_category.get_global_rect().get_center())
+	await process_frame
+	for _page in town.hud.wardrobe_page:
+		_tap(town.hud.wardrobe_arrows[0].get_global_rect().get_center())
+		await process_frame
+	var tested_extras: Array[int] = []
+	for _page in ceili(float(extra_cards.size()) / town.hud.PALETTE_SIZE):
+		for card: Button in extra_cards:
+			var index: int = card.get_meta("choice_index")
+			if index not in expected_extras or not card.is_visible_in_tree():
+				continue
+			var label: String = extra_choices[index]
+			var mount := bean.body if label in ["Garden scarf","Duck stethoscope"] else bean.head_space
+			_tap(card.get_global_rect().get_center())
+			_check(card.icon != null and card.button_pressed and bean.extra == index and bean.clothes == 3
+				and bean.accessory_mesh.get_parent() == mount and bean.accessory_mesh.get_child_count() > 0,
+				"%s has a wardrobe preview and equips on the correct mount" % label)
+			tested_extras.append(index)
+		if town.hud.wardrobe_arrows[1].disabled:
+			break
+		_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
+		await process_frame
+	_check(tested_extras == expected_extras,"All standard wearable accessories appear across the Extras pages")
+	town._wear_selected(true, saved_extra)
 	var expression_before_coat := bean.expression
 	_tap(town.hud.wardrobe_categories["Coat"].get_global_rect().get_center())
 	await process_frame
