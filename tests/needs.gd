@@ -24,6 +24,13 @@ func run() -> void:
 	check(wardrobe.save(town.wardrobe_save_path) == OK,"set up Bean as an adult shop worker")
 	root.add_child(town)
 	await physics_frame
+	var hungry: Routine = town.home.routines[town.residents[1]]
+	var starter_fullness: float = hungry.needs.Hunger
+	hungry.needs.Hunger = 5.0
+	hungry.choose_activity()
+	hungry.record_activity()
+	check(hungry.activity_history.back().detail.contains("No reachable meal"),"activity history explains why a hungry resident cannot eat")
+	hungry.needs.Hunger = starter_fullness
 	var home_cell := Vector2i(1,1)
 	var work_cell := Vector2i(9,1)
 	var west_shop := Vector2i(-7,1)
@@ -58,6 +65,18 @@ func run() -> void:
 	check(saw_recovery,"eating marks fast fullness recovery and a rising happiness trend")
 	await physics_frame
 	check(town.hud.need_trends["Hunger"].text == "<" and town.hud.need_trends["Tiredness"].text.begins_with(">"),"after the meal only the active sleep need recovers")
+	await process_frame
+	tap(town.hud.activity_button.get_global_rect().get_center())
+	await physics_frame
+	await physics_frame
+	var history := town.hud.activity_log.text
+	check(town.hud.activity_page.is_visible_in_tree() and not town.hud.stats_page.is_visible_in_tree(),"Activities opens from the resident stats")
+	check(history.contains("Sleeping in bed (ongoing)") and history.contains("Eating from the fridge")
+		and history.contains(" Fullness") and history.find("Sleeping in bed") < history.find("Eating from the fridge"),
+		"the latest activity comes first and a finished meal shows its fullness gain")
+	await process_frame
+	tap(town.hud.activity_button.get_global_rect().get_center())
+	check(town.hud.stats_page.is_visible_in_tree(),"Back to stats returns to the need meters")
 	town.hud.show_residents(false)
 	check(town.home.food_stock(id) == 3,"a completed meal consumes exactly one portion")
 	check(routine.message == "Sleeping in bed","move-in sleep follows the meal")
@@ -201,6 +220,11 @@ func run() -> void:
 	town = await resume_grocery_trip(town,id)
 	check(town.home.food_stock(work_id) == 5,"workplace stock survives reload")
 	check(town.residents[2] in town.home.workers,"work assignment survives reload")
+	var reloaded_routine: Routine = town.home.routines[town.residents[0]]
+	check(reloaded_routine.activity_history.size() > 1,"activity history survives a town reload")
+	town.home.game_time += town.home.DAY
+	reloaded_routine.record_activity()
+	check(reloaded_routine.activity_history.size() <= 2,"activities that finished outside the last day expire")
 	town = reopen_legacy_save(town,id)
 	wardrobe.set_value("Bean","child",true)
 	check(wardrobe.save(town.wardrobe_save_path) == OK,"restore Bean as a child")
@@ -286,6 +310,7 @@ func reopen_legacy_save(town: Town, fridge_id: String) -> Town:
 	town = reopen(town,false)
 	var routine: Routine = town.home.routines[town.residents[0]]
 	check(routine.bed_id == bed and routine.queue == ["Eat","Sleep"] and town.home.food_stock(fridge_id) == 2,"older saves load assignments and stock with the original starting routine")
+	check(routine.activity_history.is_empty(),"older saves start with an empty activity history")
 	return town
 
 func reopen(town: Town, save_on_close := true) -> Town:

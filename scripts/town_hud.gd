@@ -134,6 +134,14 @@ var alert_box: PanelContainer
 var alert_label: Label
 var queue_status: Label
 var activity_resident_reference: Button
+var activity_button: Button
+var stats_page: VBoxContainer
+var activity_page: VBoxContainer
+var activity_log: Label
+var activity_profile: Resident
+var activity_revision := -1
+var activity_window_clipped := false
+var stats_scroll_position := 0
 var friendship_status: Label
 var friendship_scroll: ScrollContainer
 var friendship_portraits: VBoxContainer
@@ -406,6 +414,7 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	focus_name = _label(profile_header, "", 23)
 	focus_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	focus_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	activity_button = _button(profile_header,"Activities",func(): show_activity_page(not activity_page.visible))
 	close_stats = _icon_button(profile_header,9,"Close stats",func(): stats_toggled.emit(false))
 	profile_scroll = ScrollContainer.new()
 	profile_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -413,19 +422,28 @@ func assemble(residents: Array, editor: Node3D) -> void:
 	profile_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	profile_scroll.follow_focus = true
 	card_stack.add_child(profile_scroll)
-	var profile := VBoxContainer.new()
-	profile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	profile_scroll.add_child(profile)
+	var pages := VBoxContainer.new()
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_scroll.add_child(pages)
 	var fit_profile := func():
 		# Allow for the card header and, when docked, the Residents window header.
 		var reserved_height := 176 if card.get_parent() == resident_detail else 108
-		profile_scroll.custom_minimum_size.y = minf(profile.get_combined_minimum_size().y,maxf(0,surface.size.y-reserved_height))
-	profile.minimum_size_changed.connect(fit_profile,CONNECT_DEFERRED)
+		profile_scroll.custom_minimum_size.y = minf(pages.get_combined_minimum_size().y,maxf(0,surface.size.y-reserved_height))
+	pages.minimum_size_changed.connect(fit_profile,CONNECT_DEFERRED)
 	surface.resized.connect(fit_profile,CONNECT_DEFERRED)
 	card.minimum_size_changed.connect(func():
 		if card.get_parent() == surface:
 			card.offset_top = card.offset_bottom - card.get_combined_minimum_size().y
 	,CONNECT_DEFERRED)
+	activity_page = VBoxContainer.new()
+	pages.add_child(activity_page)
+	_label(activity_page,"Past 24 in-game hours",17)
+	activity_log = _label(activity_page,"No activity recorded yet.",15)
+	activity_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	activity_page.hide()
+	var profile := VBoxContainer.new()
+	stats_page = profile
+	pages.add_child(profile)
 	outfit = _label(profile, "", 15)
 	outfit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	leisure_items = _label(profile,"",14)
@@ -1252,6 +1270,9 @@ func _show_wardrobe_page(page: int) -> void:
 	wardrobe_arrows[1].disabled = wardrobe_page == last
 
 func show_resident(resident, mode: int) -> void:
+	if activity_profile != resident or mode == 3 or stats_dismissed:
+		show_activity_page(false)
+	activity_profile = resident
 	var opening_wardrobe: bool = not wardrobe.visible or wardrobe_resident != resident
 	wardrobe.visible = resident != null and mode == 3
 	card.visible = resident != null and mode != 3 and not stats_dismissed
@@ -1279,6 +1300,47 @@ func show_resident(resident, mode: int) -> void:
 					cards[index].set_pressed_no_signal(cards[index].get_meta("choice_index") == equipped[category])
 	if mode == 2:
 		controls.text = "Left thumb to walk    ·    Right side to look" if OS.has_feature("mobile") else "WASD to walk    ·    Drag to look    ·    E to interact    ·    T to talk"
+
+func show_activity_page(open: bool) -> void:
+	if activity_page.visible == open:
+		return
+	if open:
+		stats_scroll_position = profile_scroll.scroll_vertical
+		activity_revision = -1
+		activity_log.text = "No activity recorded yet."
+	activity_page.visible = open
+	stats_page.visible = not open
+	activity_button.text = "Back to stats" if open else "Activities"
+	profile_scroll.set_deferred("scroll_vertical",0 if open else stats_scroll_position)
+
+func show_activity_history(history: Array[Dictionary], revision: int, now: float, hour: float, day: float) -> void:
+	var clipped: bool = not history.is_empty() and history.front().at < now-day
+	if activity_revision == revision and activity_window_clipped == clipped:
+		return
+	activity_revision = revision
+	activity_window_clipped = clipped
+	var rows: Array[String] = []
+	for index in range(history.size()-1,-1,-1):
+		var entry := history[index]
+		var time := fposmod(entry.at,day)
+		var stamp := "Day %d · %02d:%02d" % [floori(entry.at/day)+1,floori(time/hour),floori(fposmod(time,hour))]
+		if index == 0 and clipped:
+			stamp = "At start of window"
+		var row: String = stamp + " · " + entry.activity
+		if index == history.size()-1:
+			row += " (ongoing)"
+		if not entry.detail.is_empty():
+			row += "\n" + entry.detail
+		var gains: Array[String] = []
+		if index != 0 or not clipped:
+			for need: String in entry.gains:
+				var points := floori(entry.gains[need])
+				if points > 0:
+					gains.append("+%d %s" % [points,NEED_LABELS[need]])
+		if not gains.is_empty():
+			row += "\n" + " · ".join(gains)
+		rows.append(row)
+	activity_log.text = "No activity recorded yet." if rows.is_empty() else "\n\n".join(rows)
 
 func show_residents(open: bool) -> void:
 	if residents_window.visible == open:

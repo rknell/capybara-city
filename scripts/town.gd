@@ -785,7 +785,8 @@ func pick_resident(resident: Resident) -> void:
 	located_site.clear()
 	if selected != resident:
 		hud.chat_panel.hide()
-		hud.profile_scroll.scroll_vertical = 0
+		hud.show_activity_page(false)
+		hud.profile_scroll.set_deferred("scroll_vertical",0)
 		hud.friendship_scroll.scroll_vertical = 0
 	if view == View.DRESS and selected != null and selected != resident:
 		selected.preview_casual(false)
@@ -928,6 +929,8 @@ func _physics_process(delta: float) -> void:
 			home.record_walk(previous,resident.position)
 	for member in preview:
 		home.routines[member].chat_preview = false
+	for routine in home.routines.values():
+		routine.record_activity()
 	home.tick_save(delta)
 	_update_restaurant_ranges()
 	_update_workplace_signs()
@@ -1520,6 +1523,9 @@ func _update_resident_summaries() -> void:
 
 func _update_home_card() -> void:
 	var routine = home.routines[selected]
+	if hud.activity_page.visible:
+		hud.show_activity_history(routine.activity_history,routine.activity_revision,home.game_time,home.HOUR,home.DAY)
+		return
 	hud.outfit.text = selected.outfit_name + (" · Rosy blush" if selected.has_blush else "")
 	hud.leisure_items.text = home.leisure.details(selected)
 	hud.leisure_items.visible = not hud.leisure_items.text.is_empty()
@@ -2414,6 +2420,8 @@ func _input(event: InputEvent) -> void:
 					hud.chat_panel.hide()
 				elif hud.bed_panel.visible or hud.fridge_panel.visible or hud.grocery_panel.visible or hud.stand_panel.visible or hud.facility_panel.visible:
 					_close_furniture()
+				elif hud.activity_page.is_visible_in_tree():
+					hud.show_activity_page(false)
 				elif building:
 					_build_action("Done")
 				else:

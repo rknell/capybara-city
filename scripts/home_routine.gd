@@ -80,6 +80,10 @@ var manual_seat: Node3D
 var retry := 0.0
 var message := "Free time"
 var activity_error := ""
+var activity_history: Array[Dictionary] = []
+var activity_revision := 0
+var previous_needs := {}
+var decision_blockers: Array[String] = []
 var food: Node3D
 var takeaway_bite: Node3D
 var using_fridge := ""
@@ -121,6 +125,7 @@ func snapshot() -> Dictionary:
 		saved_queue.erase(FACILITY+visit_id)
 	return {
 		"needs": needs.duplicate(),
+		"activity_history": activity_history.duplicate(true),
 		"class_day":last_class_day,
 		"laundry_day":last_laundry_day,
 		"laundry_step":laundry_step,
@@ -156,6 +161,24 @@ func restore(state: Dictionary, residents_by_id: Dictionary) -> void:
 			var value = saved_needs.get(need)
 			if (value is float or value is int) and is_finite(float(value)):
 				needs[need] = clampf(value,0.0,100.0)
+	var saved_history = state.get("activity_history",[])
+	if saved_history is Array:
+		var last_time := -1.0
+		for entry in saved_history:
+			if not entry is Dictionary:
+				continue
+			var at = entry.get("at")
+			if not (at is float or at is int) or not is_finite(at) or at < 0 or at < last_time or at > home.game_time:
+				continue
+			if not entry.get("activity") is String or not entry.get("detail") is String or not entry.get("gains") is Dictionary:
+				continue
+			var gains := {}
+			for need: String in needs:
+				var value = entry.gains.get(need)
+				if (value is float or value is int) and is_finite(value) and value > 0:
+					gains[need] = float(value)
+			activity_history.append({"at": at, "activity": entry.activity, "detail": entry.detail, "gains": gains})
+			last_time = at
 	var at = state.get("position")
 	if at is Vector3 and at.is_finite():
 		resident.position = Vector3(at.x,0,at.z)
@@ -201,6 +224,43 @@ func restore(state: Dictionary, residents_by_id: Dictionary) -> void:
 		var destination = state.get("chat_destination")
 		if destination is Vector3 and destination.is_finite():
 			chat_destination = destination
+
+func record_activity() -> void:
+	var now: float = home.game_time
+	var activity := message
+	if being_carried:
+		activity = "Being carried"
+	elif nearby_chat and is_instance_valid(chat_partner):
+		activity = "Chatting with " + chat_partner.resident_name
+	var detail := activity_error
+	if activity == "Free time" and detail.is_empty():
+		detail = "\n".join(decision_blockers)
+	elif activity != "Free time":
+		decision_blockers.clear()
+	if not activity_history.is_empty() and now < activity_history.back().at:
+		activity_history.clear()
+	if activity_history.is_empty():
+		activity_history.append({"at": now, "activity": activity, "detail": detail, "gains": {}})
+		activity_revision += 1
+	var previous: Dictionary = activity_history.back()
+	# Completion can change the status and restore needs in the same tick.
+	for need: String in needs:
+		var value: float = needs[need]
+		var gain: float = value - previous_needs.get(need,value)
+		previous_needs[need] = value
+		if gain <= 0.0:
+			continue
+		var recorded: float = previous.gains.get(need,0.0)
+		previous.gains[need] = recorded + gain
+		if floori(recorded) != floori(recorded + gain):
+			activity_revision += 1
+	if previous.activity != activity or previous.detail != detail:
+		activity_history.append({"at": now, "activity": activity, "detail": detail, "gains": {}})
+		activity_revision += 1
+	var cutoff: float = now - home.DAY
+	while activity_history.size() > 1 and activity_history[1].at <= cutoff:
+		activity_history.pop_front()
+		activity_revision += 1
 
 func happiness() -> float:
 	var total := 0.0
@@ -462,6 +522,7 @@ func choose_activity() -> void:
 		return
 	if not work_id.is_empty() or not queue.is_empty() or not farm_task.is_empty() or retry > 0 or resident.sitting:
 		return
+	decision_blockers.clear()
 	if waypoints.is_empty() and plan_farm_task():
 		return
 	if resident.is_child and last_class_day != floori(home.game_time/home.DAY):
@@ -492,12 +553,16 @@ func choose_activity() -> void:
 			chosen_need = need
 			continue
 		if not ACTIVITIES.has(need):
+			decision_blockers.append("No available activity for " + need.to_lower() + ".")
 			continue
 		if need == "Hunger" and not home.has_meal(resident):
+			decision_blockers.append("No reachable meal available.")
 			continue
 		if need == "Hygiene" and home_bathtub_slots().is_empty():
+			decision_blockers.append("No reachable bathtub at home.")
 			continue
 		if need == "Friendship" and not home.routines.values().any(func(other): return other.can_chat_with(self)):
+			decision_blockers.append("No one available to chat.")
 			continue
 		lowest = needs[need]
 		action = ACTIVITIES[need]
@@ -508,7 +573,8 @@ func choose_activity() -> void:
 			if home.start_friendly_visit(self,home.home_meal_id(resident)):
 				return
 	if action == "Chat":
-		home.find_social_chat(self,false)
+		if not home.find_social_chat(self,false):
+			decision_blockers.append("Couldn’t arrange a chat.")
 	elif not action.is_empty():
 		if action.begins_with(FACILITY):
 			var id := action.trim_prefix(FACILITY)
