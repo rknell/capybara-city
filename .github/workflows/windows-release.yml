@@ -71,7 +71,7 @@ jobs:
           Copy-Item "$core/LICENSE.TXT" "$($package.FullName)/notices/DotNet-LICENSE.txt"
           Copy-Item "$core/THIRD-PARTY-NOTICES.TXT" "$($package.FullName)/notices/DotNet-THIRD-PARTY-NOTICES.txt"
           dotnet tool install vpk --version 1.2.161 --tool-path "$env:RUNNER_TEMP/vpk"
-          & "$env:RUNNER_TEMP/vpk/vpk.exe" pack --packId rknell.CapybaraCity --packTitle 'Capybara City' --packAuthors 'Ryan Knell' --packVersion $version --packDir $package.FullName --mainExe CapybaraCity.exe --runtime win-x64 --outputDir builds/windows-release --delta None
+          & "$env:RUNNER_TEMP/vpk/vpk.exe" pack --packId rknell.CapybaraCity --packTitle 'Capybara City' --packAuthors 'Ryan Knell' --packVersion $version --packDir $package.FullName --mainExe CapybaraCity.exe --runtime win-x64 --icon assets/ui/app-icon.ico --outputDir builds/windows-release --delta None
           Rename-Item builds/windows-release/rknell.CapybaraCity-win-Setup.exe CapybaraCity-Setup.exe
 
       - name: Test the installed game on Windows
