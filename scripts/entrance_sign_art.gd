@@ -32,6 +32,13 @@ const OPTIONS := {
 	F.SPRINGS: [["Steam & Soak","cloud","27b4c5","cff8ac"],["Spa Drop","drop","6775e5","aef4f8","droplet"],["Sunset Baths","oval","ef8073","ffe183","sun"]],
 	F.PLAYGROUND: [["Swing Set","arch","319ae6","ffdf56"],["Playtime Pop","burst","f4609b","f7ee75","sparkles"],["Sunny Slide","cloud","61bb4b","ffee73","slide"]],
 	F.OFFICE: [["Briefcase","bag","4784e4","a9ecef"],["Office Hours","round","8a63e3","fff17a","clock"],["Workplace Wayfinder","arrow","25ae9d","f5f673"]],
+	F.RECYCLING: [["Second Spring","leaf","397b55","e8f0a1","watering_can"],["Sorting Shed","roof","2a8e8b","b8eecc"],["Compost Loop","round","ad663c","f6d597"]],
+	F.BUS_DEPOT: [["Depot Stop","arrow","29669c","fff0ab","train"],["City Shuttle","ticket","b0405e","ffc8a1"],["Last Stop","arch","5c479e","e5deff","clock"]],
+	F.BASEBALL: [["Home Plate","shield","9f4a37","ffe5a8"],["Dugout","roof","4f6c40","e9ebbb"],["Big Inning","round","477e9a","d9f1ff","sun"]],
+	F.SOCCER: [["Kickoff","shield","477241","e5f5a6"],["Match Day","ticket","b34746","ffe2a9"],["Touchline","arrow","307d79","d0f5e8"]],
+	F.TENNIS: [["Match Point","oval","426b3d","e6fa9b"],["Centre Court","plaque","6b5396","eccdff"],["First Serve","arch","ae683c","ffe4a8","sun"]],
+	F.SWIMMING: [["Lane Lines","plaque","286a9f","dcf7ff","droplet"],["Splash Club","drop","287c88","b8f9dd"],["Poolside","arch","bb624b","ffedb3","sun"]],
+	F.SKATING: [["Roll With It","burst","ad426f","fdd1ee","sparkles"],["Rink Ticket","ticket","4b529c","f3d2ff"],["Skate Night","round","4a7d82","c5f7ed","moon"]],
 	Signs.FISHING_POND: [["Catch of the Day","fish","2c9ddb","b8f475"],["Pond Float","round","eb7650","fff28f","bobber"],["Fishing Dock","arrow","4975d8","a3edec","fish_hook"]],
 }
 

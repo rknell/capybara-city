@@ -253,6 +253,7 @@ var intro_panel: PanelContainer
 var intro_title: Label
 var intro_instruction: Label
 var intro_button: Button
+var intro_next: Button
 var home_buttons := {}
 var bed_panel: PanelContainer
 var bed_create_button: Button
@@ -397,6 +398,8 @@ var type_choices := {}
 var pad: Control
 var pad_at := Vector2.ZERO
 var pad_offset := Vector2.ZERO
+var game_menu_button: Button
+var save_warning: Label
 
 func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") -> void:
 	workshop_editor = editor
@@ -439,6 +442,9 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	city_title.tooltip_text = city_name
 	clock_label = _label(title_stack, "", 13)
 	clock_label.add_theme_color_override("font_color", Color("916b60"))
+	save_warning = _label(title_stack,"Save failed · retry from Menu",13)
+	save_warning.add_theme_color_override("font_color",Color("a23530"))
+	save_warning.hide()
 	camera_button = _button(title_row,"",_toggle_camera_menu)
 	camera_button.icon = preload("res://assets/plot/camera.svg")
 	camera_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -446,6 +452,10 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	camera_button.tooltip_text = "Camera controls"
 	camera_button.accessibility_name = "Camera"
 	camera_button.toggle_mode = true
+	game_menu_button = _button(title_row,"Menu",Callable())
+	game_menu_button.tooltip_text = "Quick save or exit"
+	game_menu_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	game_menu_button.hide()
 
 	intro_panel = _panel(surface,Control.PRESET_TOP_LEFT,Rect2(26,113,330,0))
 	intro_panel.add_theme_stylebox_override("panel",_style(Color("eff9ef"),Color("72ac9e"),16,14,10))
@@ -455,8 +465,12 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	intro_title.add_theme_color_override("font_color",Color("23534e"))
 	intro_instruction = _label(intro_copy,"",17)
 	intro_instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro_button = _button(intro_copy,"Skip tutorial",func(): intro_dismissed.emit())
-	intro_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var intro_actions := HBoxContainer.new()
+	intro_actions.alignment = BoxContainer.ALIGNMENT_END
+	intro_copy.add_child(intro_actions)
+	intro_next = _button(intro_actions,"",Callable())
+	intro_next.hide()
+	intro_button = _button(intro_actions,"Skip tutorial",func(): intro_dismissed.emit())
 	intro_panel.minimum_size_changed.connect(_fit_panel_height.bind(intro_panel),CONNECT_DEFERRED)
 	intro_panel.hide()
 

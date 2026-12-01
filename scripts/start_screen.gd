@@ -30,11 +30,15 @@ var drive_on_left := true
 var ambience_level := 2
 var previous_touch_emulation := false
 var owns_touch_emulation := false
+var previous_auto_quit := true
+var game_menu: Window
+var game_menu_status: Label
+var exit_without_saving: Button
 
 func _ready() -> void:
-	previous_touch_emulation = Input.emulate_mouse_from_touch
-	Input.emulate_mouse_from_touch = true
-	owns_touch_emulation = true
+	previous_auto_quit = get_tree().auto_accept_quit
+	get_tree().auto_accept_quit = false
+	get_window().close_requested.connect(_exit_game)
 	var settings := ConfigFile.new()
 	if settings.load(save_root.path_join("settings.cfg")) == OK:
 		rotate_cameras = settings.get_value("display","rotate_cameras",true) == true
@@ -43,7 +47,11 @@ func _ready() -> void:
 		var saved_ambience = settings.get_value("audio","ambience",2)
 		if saved_ambience is int:
 			ambience_level = clampi(saved_ambience,0,2)
+	_show_menu()
+	_watch_for_update()
 
+func _show_menu() -> void:
+	_enable_touch_input()
 	backdrop = ColorRect.new()
 	backdrop.color = Color("261f2c")
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -134,7 +142,6 @@ func _ready() -> void:
 	tour.offset_bottom = -26
 	_show_district(0)
 	_refresh()
-	_watch_for_update()
 
 func _menu_theme() -> Theme:
 	var theme := HUD._theme()
@@ -195,7 +202,7 @@ func _watch_for_update() -> void:
 	dialog.get_cancel_button().grab_focus()
 
 func _restart_for_update(dialog: ConfirmationDialog) -> void:
-	if town != null and not town.home.save_state():
+	if town != null and not town.quick_save():
 		dialog.dialog_text = "Your town could not be saved. You can keep playing."
 		dialog.get_ok_button().hide()
 		dialog.get_cancel_button().grab_focus()
@@ -383,7 +390,8 @@ func _create_town() -> void:
 		status.show()
 		return
 	var candidate := _open_town(folder,true,caption)
-	if not candidate.starter_ready or not Save.name_city(folder,caption) or not Save.activate(save_root,folder):
+	if not candidate.starter_ready or not candidate.quick_save() \
+			or not Save.name_city(folder,caption) or not Save.activate(save_root,folder):
 		candidate.free()
 		Save.discard_stage(folder)
 		status.text = "Could not save the new city. Try again."
@@ -392,7 +400,14 @@ func _create_town() -> void:
 	_enter(candidate)
 
 func _open_town(folder: String, new_town: bool, caption: String) -> Town:
+	var recovery := Save.restore(folder)
+	if recovery.error:
+		status.text = "The last checkpoint could not be restored. Check that the save folder is writable and try again."
+		status.show()
+		return null
 	var candidate: Town = TOWN_SCENE.instantiate()
+	candidate.checkpoint_folder = folder
+	candidate.checkpoint_sequence = recovery.sequence
 	candidate.editor.path = folder.path_join("plots.cfg")
 	candidate.home.path = folder.path_join("home.cfg")
 	candidate.home.recycling.drive_on_left = drive_on_left
@@ -404,15 +419,87 @@ func _open_town(folder: String, new_town: bool, caption: String) -> Town:
 		ambience_level = level
 		_save_settings())
 	add_child(candidate)
+	if recovery.recovered:
+		candidate.hud.save_warning.text = "Recovered last checkpoint"
+		candidate.hud.save_warning.show()
 	return candidate
 
 func _enter(candidate: Town) -> void:
+	if candidate == null:
+		return
 	town = candidate
+	town.game_menu_requested.connect(_open_game_menu)
 	backdrop.hide()
 	backdrop.queue_free()
+	details = null
 	_restore_touch_input()
 
+func _open_game_menu(message := "") -> void:
+	if game_menu == null:
+		game_menu = Window.new()
+		game_menu.name = "GameMenu"
+		game_menu.title = "Capybara City"
+		game_menu.visible = false
+		game_menu.transient = true
+		game_menu.exclusive = true
+		game_menu.unresizable = true
+		game_menu.initial_position = Window.WINDOW_INITIAL_POSITION_CENTER_PRIMARY_SCREEN
+		game_menu.close_requested.connect(game_menu.hide)
+		game_menu.window_input.connect(func(event):
+			if event.is_action_pressed("ui_cancel"):
+				game_menu.hide())
+		game_menu.visibility_changed.connect(func():
+			if not game_menu.visible and is_instance_valid(town):
+				town.process_mode = Node.PROCESS_MODE_INHERIT
+				_restore_touch_input())
+		add_child(game_menu)
+		var panel := PanelContainer.new()
+		panel.theme = HUD._theme()
+		panel.add_theme_stylebox_override("panel",HUD._style(Color("fff3dc"),Color("d3bd94"),16,20,16))
+		game_menu.add_child(panel)
+		panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation",6)
+		panel.add_child(column)
+		game_menu_status = _label(column,"",16)
+		game_menu_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		game_menu_status.custom_minimum_size = Vector2(255,52)
+		var resume := _button(column,"Keep playing",game_menu.hide)
+		game_menu.about_to_popup.connect(resume.grab_focus)
+		_button(column,"Quick save",func():
+			var saved := town.quick_save()
+			game_menu_status.text = "City saved." if saved else "Couldn't save. Check the save folder and try again."
+			if saved and exit_without_saving != null:
+				exit_without_saving.hide())
+		_button(column,"Save and return to title",_save_and_return)
+		if not OS.has_feature("mobile"):
+			_button(column,"Save and exit to desktop",_exit_game)
+			exit_without_saving = _button(column,"Exit to desktop without saving",func(): get_tree().quit())
+			exit_without_saving.hide()
+		game_menu.min_size = Vector2i(330,320)
+	town._clear_pointers()
+	town.process_mode = Node.PROCESS_MODE_DISABLED
+	_enable_touch_input()
+	game_menu_status.text = message if not message.is_empty() else town.city_name
+	if exit_without_saving != null:
+		exit_without_saving.visible = not message.is_empty()
+	game_menu.popup_centered()
+
+func _save_and_return() -> void:
+	if not town.quick_save():
+		game_menu_status.text = "Couldn't save. Fix the save problem and try again."
+		return
+	game_menu.hide()
+	var finished := town
+	town = null
+	remove_child(finished)
+	finished.queue_free()
+	_show_menu()
+
 func _exit_game() -> void:
+	if town != null and not town.quick_save():
+		_open_game_menu("Couldn't save. Fix the save problem and try again.")
+		return
 	get_tree().quit()
 
 func _input(event: InputEvent) -> void:
@@ -425,5 +512,12 @@ func _restore_touch_input() -> void:
 		Input.emulate_mouse_from_touch = previous_touch_emulation
 		owns_touch_emulation = false
 
+func _enable_touch_input() -> void:
+	if not owns_touch_emulation:
+		previous_touch_emulation = Input.emulate_mouse_from_touch
+		Input.emulate_mouse_from_touch = true
+		owns_touch_emulation = true
+
 func _exit_tree() -> void:
 	_restore_touch_input()
+	get_tree().auto_accept_quit = previous_auto_quit

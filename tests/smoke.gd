@@ -336,7 +336,7 @@ func _mounts_fit(doll: Resident) -> bool:
 	if not doll.head_joint.is_ancestor_of(doll.head_space) or doll.arms.size() != 2 or doll.legs.size() != 2:
 		return false
 	for part: String in head_parts:
-		if not doll.head_space.get_node_or_null(part) is MeshInstance3D:
+		if not doll.head_space.find_child(part,true,false) is MeshInstance3D:
 			return false
 	for i in 2:
 		var side := "R" if i == 0 else "L"

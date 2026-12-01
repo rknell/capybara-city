@@ -224,8 +224,16 @@ func run() -> void:
 	check(town._open_facility(id) and town.hud.facility_status.text.contains("Waiting for compost"),
 		"the farm panel explains why the bed is bare")
 	town._close_furniture()
-	var centre := town.editor.structure_template(Vector2i(3,10),Facilities.RECYCLING)
+	var apron := town.editor.pieces.duplicate()
+	for x in range(3,10):
+		apron[Vector4i(0,x,10,0)] = ["Pavers",0]
+	town.editor.apply(apron)
+	var centre := town.editor.structure_template(Vector2i(3,11),Facilities.RECYCLING)
 	var recycling := town.home.recycling
+	check(recycling.centres.has(centre),"the test has a working roadside recycling centre")
+	if not recycling.centres.has(centre):
+		quit(1)
+		return
 	recycling.batches[centre] = 2
 	for batch in 2:
 		recycling.tick_machines(recycling.PROCESS_SECONDS)

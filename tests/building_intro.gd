@@ -85,8 +85,28 @@ func run() -> void:
 	check(hud.intro_instruction.text.contains("Choose Done"),"the tutorial waits for the player to leave Build")
 	click(hud.done_building.get_global_rect().get_center())
 	await settle()
-	check(hud.intro_title.text == "Farm → Grocery → Café" and hud.intro_instruction.text.contains("refill their fridge"),
-		"the final card explains how farm deliveries and café shopping are linked")
+	check(hud.intro_next.visible and hud.intro_next.text == "Assign a worker","the tutorial continues to staffing")
+	click(hud.intro_next.get_global_rect().get_center())
+	await settle()
+	check(hud.facility_panel.visible and town.inspected_facility == grocery_id,"the tutorial opens the new store's management panel")
+	check(town.home.assign_facility(grocery_id,town.residents[0],true),"assign the first cashier")
+	town._close_furniture()
+	await settle()
+	check(hud.intro_next.visible and hud.intro_next.text == "Order groceries","a staffed store directs the player to a real order")
+	click(hud.intro_next.get_global_rect().get_center())
+	await settle()
+	var product := town.home.PRODUCTS[0] as String
+	check(hud.grocery_panel.visible and town.residents[town.grocery_buyer] == town.residents[1],"the order opens with an eligible shopper")
+	town._grocery_action(product)
+	check(town.view == Town.View.FOLLOW and town.selected == town.residents[1],"the view follows the shopper")
+	for frame in 2400:
+		await physics_frame
+		if town.wardrobe.get_value("tutorial","first_checkout","") == grocery_id:
+			break
+	town.set_view(Town.View.TOWN)
+	await settle()
+	check(hud.intro_title.text == "First customer served" and hud.intro_instruction.text.contains("refill their fridges"),
+		"a completed checkout explains how farm deliveries and café shopping are linked")
 	town.free()
 
 	town = open_town(profile,false)

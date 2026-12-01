@@ -3,6 +3,7 @@ extends Node
 signal friendship_changed(at: Vector3, change: int)
 signal pond_petal_watched(at: Vector3)
 signal clinic_sticker_awarded(patient: CharacterBody3D, sticker_name: String)
+signal grocery_checkout_completed(venue: String)
 
 const TownSky = preload("res://scripts/town_sky.gd")
 const Garden = preload("res://scripts/garden_life.gd")
@@ -262,6 +263,8 @@ var stock := {}
 var next_decision := 0.0
 var save_in := SAVE_INTERVAL
 var save_error := false
+var invalid_save_data := false
+var checkpoint_save: Callable
 
 func setup(world_editor: Node3D, residents: Array) -> void:
 	editor = world_editor
@@ -278,7 +281,8 @@ func setup(world_editor: Node3D, residents: Array) -> void:
 	var cfg := ConfigFile.new()
 	var result := cfg.load(path)
 	if result != OK:
-		save_error = result != ERR_FILE_NOT_FOUND
+		invalid_save_data = result != ERR_FILE_NOT_FOUND
+		save_error = invalid_save_data
 		if save_error:
 			update_bed_assignment_hints()
 		return
@@ -448,6 +452,7 @@ func setup(world_editor: Node3D, residents: Array) -> void:
 		purchases = saved_purchases
 	var saved_routines = cfg.get_value("home","routines",{})
 	if not saved is Dictionary or not saved_stock is Dictionary or not saved_workers is Array or not saved_routines is Dictionary:
+		invalid_save_data = true
 		save_error = true
 		update_bed_assignment_hints()
 		return
@@ -522,13 +527,21 @@ func setup(world_editor: Node3D, residents: Array) -> void:
 		save_state()
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_WM_CLOSE_REQUEST,NOTIFICATION_APPLICATION_PAUSED] and not routines.is_empty():
+	if routines.is_empty():
+		return
+	if checkpoint_save.is_valid():
+		if what == NOTIFICATION_APPLICATION_PAUSED:
+			checkpoint_save.call()
+	elif what in [NOTIFICATION_WM_CLOSE_REQUEST,NOTIFICATION_APPLICATION_PAUSED]:
 		save_state()
 
 func tick_save(delta: float) -> void:
 	save_in -= delta
 	if save_in <= 0:
-		save_state()
+		if checkpoint_save.is_valid():
+			checkpoint_save.call()
+		else:
+			save_state()
 
 func pose_sleeping_pairs() -> void:
 	var sleepers := {}
@@ -2855,8 +2868,10 @@ func checkout(member: CharacterBody3D, plot: int, order: Array[String], station_
 	for product: String in quantities:
 		inventory[product] = product_stock(plot,product)-quantities[product]
 		bag[product] = bag.get(product,0)+quantities[product]
-	finish_build_use(grocery_venue_id(location))
+	var venue := grocery_venue_id(location)
+	finish_build_use(venue)
 	if save_state():
+		grocery_checkout_completed.emit(venue)
 		return true
 	grocery_stock = previous_stock
 	purchases = previous_purchases
@@ -3597,7 +3612,7 @@ func save_state(bed_changes := {}) -> bool:
 	save_in = SAVE_INTERVAL
 	if path.is_empty():
 		return true
-	if save_error:
+	if invalid_save_data:
 		return false
 	var saved := {}
 	for member: CharacterBody3D in households:
@@ -3666,6 +3681,9 @@ func save_state(bed_changes := {}) -> bool:
 		save_error = true
 		update_bed_assignment_hints()
 		return false
+	if save_error:
+		save_error = false
+		update_bed_assignment_hints()
 	return true
 
 func availability() -> String:

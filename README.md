@@ -16,6 +16,8 @@ Blossom Crossing runs in the background of the title screen. Select a camera for
 
 Choose **Start a New City** to name your city and begin with three adult capybaras, a furnished cottage shared by Pip and Clover, and a small public garden. **Load City** opens a previously played city. The game saves during play and when you close the window. Choose **Resume** on your next visit to go straight back to the last city you played.
 
+Open **Menu** while playing to **Quick save**, **Save and return to title**, or **Save and exit to desktop**. In Town view, press **Esc** to open the menu once the current tool or panel is closed. Press **F5** to quick save. If a write fails, the game warns you and keeps the previous checkpoint. On reopening, the game recovers the newest intact checkpoint. Each checkpoint contains the layout, wardrobe, and simulation together.
+
 For a separate test town on Linux, launch with an isolated data directory.
 
 ```sh
@@ -292,8 +294,12 @@ godot --headless --path . --export-release Linux builds/CapybaraCity.x86_64
 
 The binary has the game data embedded. The build directory is for local output.
 
+For a Windows Steam depot, use the standalone **Windows Desktop** export. Put `CapybaraCityGame.exe`, `CapybaraCityGame.pck`, the game license, and the Godot and font notices in the depot. Set the Steam launch option to `CapybaraCityGame.exe`. SteamPipe delivers the depot and its updates. [SteamPipe documentation](https://partner.steamgames.com/doc/sdk/uploading)
+
 For iPad, open this project on a Mac with Xcode and matching Godot export templates. In **Project → Export**, add an **iOS** preset and set the Apple Team ID and a unique bundle identifier. Export a debug Xcode project into an empty folder using a filename without spaces. Open the generated `.xcodeproj`, choose your development team under **Signing & Capabilities**, connect the iPad, select it as the run destination, then build and run. Accept device trust or enable Developer Mode if Xcode prompts. Keep the Mobile renderer for the target iPad. Use Compatibility if testing in the iOS simulator. [Godot iOS export guide](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html)
 
 ## License
 
 You may play, build, modify, and share the game for noncommercial purposes under the [Capybara City Noncommercial License](LICENSE). Commercial rights are reserved to Ryan Knell. [Godot and Velopack notices](launcher/notices) and the .NET runtime notices accompany the official Windows release.
+
+The bundled [DejaVu fonts](assets/plot/sign-editor/DejaVu-LICENSE.txt) and [Pacifico](assets/plot/sign-editor/Pacifico-OFL.txt) use separate licenses. The untouched font files may be bundled with a paid game when accompanied by their copyright and license notices.

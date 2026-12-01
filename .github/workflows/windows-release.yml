@@ -57,11 +57,18 @@ jobs:
           $version = $env:GITHUB_REF_NAME.Substring(1)
           $package = New-Item -ItemType Directory builds/windows-package
           & $env:GODOT_EDITOR --headless --path . --import
-          & $env:GODOT_EDITOR --headless --path . --script tests/start.gd
+          foreach ($test in Get-ChildItem tests -Filter '*.gd') {
+            if ($test.Name -eq 'prototype_load.gd') { continue }
+            & $env:GODOT_EDITOR --headless --fixed-fps 60 --path . --script "tests/$($test.Name)"
+          }
+          & $env:GODOT_EDITOR --headless --fixed-fps 60 --path . --script tests/grocery.gd -- 1
+          & $env:GODOT_EDITOR --headless --fixed-fps 60 --path . --script tests/outings.gd -- square-cafe
+          & $env:GODOT_EDITOR --headless --fixed-fps 60 --path . --script tests/recycling.gd -- --right
           & $env:GODOT_EDITOR --headless --path . --export-release 'Windows Desktop' "$($package.FullName)/CapybaraCityGame.exe"
           dotnet publish launcher -c Release -r win-x64 -o $package.FullName
           Copy-Item LICENSE "$($package.FullName)/LICENSE.txt"
           Copy-Item launcher/notices "$($package.FullName)/notices" -Recurse
+          Copy-Item assets/plot/sign-editor/DejaVu-LICENSE.txt,assets/plot/sign-editor/Pacifico-OFL.txt "$($package.FullName)/notices"
           $assets = Get-Content launcher/obj/project.assets.json -Raw | ConvertFrom-Json -AsHashtable
           $runtime = $assets.project.frameworks.Values.downloadDependencies |
             Where-Object name -eq 'Microsoft.NETCore.App.Runtime.win-x64'

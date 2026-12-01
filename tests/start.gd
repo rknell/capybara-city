@@ -241,7 +241,7 @@ func run() -> void:
 			break
 		await physics_frame
 	var drinks: int = starter.home.amenity_uses.get(fountain_id,0)
-	check(drinks > 0 and starter.home.save_state(),"a starter resident drinks without a player command")
+	check(drinks > 0 and starter.quick_save(),"a starter resident drinks without a player command")
 
 	var current := Save.selected(profile)
 	var active_folder: String = current.folder
@@ -273,7 +273,7 @@ func run() -> void:
 			"Resume restores the garden's pond, fountain, trees and statue")
 		var close_time := 10.5 * screen.town.home.HOUR
 		screen.town.home.game_time = close_time
-		screen.town.home.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+		screen.town.home.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 		var saved := ConfigFile.new()
 		check(saved.load(active_folder.path_join("home.cfg")) == OK and saved.get_value("stands","time",0.0) == close_time,
 			"closing the game checkpoints the current simulation immediately")
@@ -327,6 +327,7 @@ func run() -> void:
 	check(screen.town != null,"the default name can be accepted")
 	screen.free()
 	await check_update_prompt()
+	await check_recovery_and_game_menu()
 	finish()
 
 func check_update_prompt() -> void:
@@ -350,10 +351,46 @@ func check_update_prompt() -> void:
 		await create_timer(1.1).timeout
 		check(not prompt.visible and is_instance_valid(screen.town),"Keep playing dismisses the prompt for this session")
 		prompt.popup_centered()
-		screen.town.home.save_error = true
+		screen.town.home.invalid_save_data = true
 		prompt.confirmed.emit()
 		check(prompt.visible and not prompt.get_ok_button().visible and prompt.dialog_text.contains("could not be saved"),
 			"restart is blocked if the town cannot be saved")
+	screen.free()
+
+func check_recovery_and_game_menu() -> void:
+	var screen := open_menu(profile.path_join("empty"))
+	screen._resume()
+	var town := screen.town
+	if town == null:
+		check(false,"the checkpoint fixture opens the existing city")
+		screen.free()
+		return
+	var folder := town.checkpoint_folder
+	var home_path := town.home.path
+	var blocked_path := home_path+".tmp"
+	DirAccess.make_dir_absolute(blocked_path)
+	check(not town.quick_save() and town.hud.save_warning.visible,"a failed save keeps the checkpoint and shows a persistent warning")
+	DirAccess.remove_absolute(blocked_path)
+	check(town.quick_save() and not town.hud.save_warning.visible,"saving recovers in the same session when the write problem clears")
+	town.hud.game_menu_button.pressed.emit()
+	check(screen.game_menu.visible and town.process_mode == Node.PROCESS_MODE_DISABLED,"the game menu pauses the town")
+	var actions := screen.game_menu_status.get_parent()
+	actions.get_child(2).pressed.emit()
+	check(screen.game_menu_status.text == "City saved.","Quick save confirms when the checkpoint is written")
+	var expected_time := town.home.game_time
+	actions.get_child(3).pressed.emit()
+	check(screen.town == null and screen.resume_button.is_visible_in_tree(),"Save and return to title restores the main menu")
+	var saved := Save.latest_checkpoint(folder)
+	var damaged := ConfigFile.new()
+	damaged.set_value("checkpoint","sequence",saved.sequence+1)
+	damaged.save(folder.path_join(Save.CHECKPOINTS[(saved.sequence+1) % 2]))
+	DirAccess.remove_absolute(home_path)
+	DirAccess.remove_absolute(folder.path_join("wardrobe.cfg"))
+	screen._resume()
+	check(screen.town != null and is_equal_approx(screen.town.home.game_time,expected_time) \
+		and screen.town.home.households.size() == 2 and screen.town.editor.pieces.size() > 0,
+		"Resume recovers all three components from the intact checkpoint when the newer one is incomplete")
+	check(screen.town != null and screen.town.hud.save_warning.text.contains("Recovered"),"the player is told that a checkpoint was recovered")
 	screen.free()
 
 func remove_fixture(folder: String) -> void:

@@ -1,9 +1,11 @@
 extends Node3D
 
 signal ambience_changed(level: int)
+signal game_menu_requested
 
 const Art = preload("res://scripts/toy_art.gd")
 const Ambience = preload("res://scripts/town_ambience.gd")
+const Save = preload("res://scripts/town_save.gd")
 const Garden = preload("res://scripts/garden_life.gd")
 const Postcard = preload("res://scripts/postcard_camera.gd")
 const TownSky = preload("res://scripts/town_sky.gd")
@@ -141,10 +143,13 @@ var starting_new := false
 var starter_ready := false
 var intro_active := false
 var intro_grocery_built := false
+var intro_grocery_id := ""
 var intro_site_clear := false
 var city_name := "Capybara City"
 var showcasing := false
 var wardrobe_save_path := "user://wardrobe.cfg"
+var checkpoint_folder := ""
+var checkpoint_sequence := 0
 var previous_view := View.TOWN
 var ambience: Ambience
 var ambience_level := 2
@@ -279,6 +284,7 @@ func _ready() -> void:
 	hud.plushes_recycled.connect(_recycle_clicked_plushes)
 	hud.build_action.connect(_build_action)
 	hud.intro_dismissed.connect(_dismiss_intro)
+	hud.intro_next.pressed.connect(_continue_building_intro)
 	hud.browse_catalog_category.connect(func(kind: String): _build_action(kind,true,true))
 	hud.town_story_picked.connect(_pick_town_story)
 	hud.lift_descended.connect(func(): _use_lift(-1))
@@ -300,7 +306,12 @@ func _ready() -> void:
 	add_child(home)
 	home.friendship_changed.connect(_show_friendship_change)
 	home.clinic_sticker_awarded.connect(_show_clinic_sticker)
+	home.grocery_checkout_completed.connect(_finish_intro_checkout)
 	home.setup(editor,residents)
+	if not checkpoint_folder.is_empty():
+		home.checkpoint_save = quick_save
+		hud.game_menu_button.show()
+		hud.game_menu_button.pressed.connect(game_menu_requested.emit)
 	add_child(garden)
 	garden.setup(editor)
 	if not showcasing:
@@ -2341,6 +2352,19 @@ func _write_wardrobe() -> bool:
 	var temporary := wardrobe_save_path + ".tmp"
 	return wardrobe_readable and wardrobe.save(temporary) == OK and DirAccess.rename_absolute(temporary,wardrobe_save_path) == OK
 
+func quick_save() -> bool:
+	home.save_in = home.SAVE_INTERVAL
+	var next := 0
+	if not checkpoint_folder.is_empty() and not home.invalid_save_data and wardrobe_readable \
+			and editor.save_current_layout(editor.pieces,editor.unpowered_fixtures) and _write_wardrobe() and home.save_state():
+		next = Save.checkpoint(checkpoint_folder,checkpoint_sequence)
+	hud.save_warning.text = "Save failed · retry from Menu"
+	hud.save_warning.visible = next == 0
+	if next == 0:
+		return false
+	checkpoint_sequence = next
+	return true
+
 func set_view(next: int) -> void:
 	_end_pickup()
 	located_site.clear()
@@ -2761,10 +2785,35 @@ func _track_suggested_build() -> void:
 func _refresh_intro_grocery() -> void:
 	if not intro_active:
 		return
-	intro_grocery_built = home.graph.structure_types.keys().any(func(id):
+	intro_grocery_id = ""
+	for id: String in home.graph.structure_types:
 		var room = home.graph.structure_rooms.get(id)
-		return home.facility_type(id) == Facilities.GROCERY and room != null \
-			and editor.venue_gaps(id).is_empty() and home.graph.room_problem(room,Facilities.GROCERY).is_empty())
+		if home.facility_type(id) == Facilities.GROCERY and room != null \
+				and editor.venue_gaps(id).is_empty() and home.graph.room_problem(room,Facilities.GROCERY).is_empty():
+			intro_grocery_id = id
+			break
+	intro_grocery_built = not intro_grocery_id.is_empty()
+
+func _continue_building_intro() -> void:
+	var room = home.graph.structure_rooms.get(intro_grocery_id)
+	if room == null:
+		return
+	var staff: Array = home.workplace_staff(intro_grocery_id)
+	if staff.is_empty():
+		_open_facility(intro_grocery_id)
+		return
+	if not _open_grocery(room.slots["Trolley return"].key):
+		return
+	for index in residents.size():
+		if residents[index] not in staff and home.has_reachable_bed(residents[index]):
+			grocery_buyer = index
+			break
+	_update_grocery()
+
+func _finish_intro_checkout(venue: String) -> void:
+	if intro_active and not venue.is_empty() and venue == intro_grocery_id:
+		wardrobe.set_value("tutorial","first_checkout",venue)
+		_write_wardrobe()
 
 func _show_intro_site() -> bool:
 	return intro_active and not intro_grocery_built and building and template == Facilities.GROCERY \
@@ -2778,16 +2827,28 @@ func _dismiss_intro() -> void:
 	_update_town_prompt(0.0)
 
 func _update_building_intro() -> void:
-	hud.intro_panel.visible = intro_active and view == View.TOWN and not postcard.active and not hud.camera_menu.visible \
-		and not hud.residents_window.visible and not hud.facility_panel.visible and not hud.christmas_panel.visible
+	var finished: bool = intro_grocery_built and not building and wardrobe.get_value("tutorial","first_checkout","") == intro_grocery_id
+	hud.intro_panel.visible = intro_active and (view == View.TOWN or (finished and view == View.FOLLOW)) \
+		and not postcard.active and not hud.camera_menu.visible \
+		and not hud.residents_window.visible and not hud.facility_panel.visible and not hud.christmas_panel.visible \
+		and not hud.grocery_panel.visible
 	if not hud.intro_panel.visible:
 		return
-	var finished := intro_grocery_built and not building
 	var message := "Choose Build to place your first grocery store."
+	var next := ""
 	if finished:
-		message = "Farmers deliver vegetables to the grocery store. Café staff shop there to refill their fridge. Assign staff and connect the venues with walkable routes."
+		message = "Your first customer checked out! Farms can deliver vegetables here, and cafés can shop here to refill their fridges."
 	elif intro_grocery_built:
-		message = "Your grocery store is built. Choose Done to return to town."
+		if building:
+			message = "Your grocery store is built. Choose Done to return to town."
+		elif home.workplace_staff(intro_grocery_id).is_empty():
+			message = "Give a resident with a reachable bed a job at the register."
+			next = "Assign a worker"
+		elif not home.services_open():
+			message = "Your store opens at 08:00. Come back in the morning to order groceries."
+		else:
+			message = "Choose an item to send a shopper. Watch them collect it and pay at the register."
+			next = "Order groceries"
 	elif building:
 		if hud.type_panel.visible:
 			message = "Choose Grocery store under Structure type."
@@ -2800,8 +2861,10 @@ func _update_building_intro() -> void:
 			message = "Finish the entrance and required fixtures, or use a furnished template."
 		else:
 			message = "Open Structure type and choose Grocery store."
-	hud.intro_title.text = "Farm → Grocery → Café" if finished else "Build your first store"
+	hud.intro_title.text = "First customer served" if finished else "Build your first store"
 	hud.intro_instruction.text = message
+	hud.intro_next.text = next
+	hud.intro_next.visible = not next.is_empty()
 	hud.intro_button.text = "Start playing" if finished else "Skip tutorial"
 
 func _refresh_mayor_projects() -> void:
@@ -3872,7 +3935,15 @@ func _grocery_action(action: String) -> void:
 			home.restock_grocery(grocery_plot)
 		_:
 			if action in home.PRODUCTS and not hud.grocery_choices[action].disabled:
-				home.routines[residents[grocery_buyer]].buy(grocery_plot,action)
+				var buyer := residents[grocery_buyer]
+				var routine = home.routines[buyer]
+				routine.buy(grocery_plot,action)
+				if intro_active and routine.checkout_plot == grocery_plot \
+						and home.grocery_venue_id(home.store(grocery_plot)) == intro_grocery_id:
+					_close_furniture()
+					pick_resident(buyer)
+					set_view(View.FOLLOW)
+					return
 	_update_grocery()
 
 func _open_stand(key: Vector4i) -> bool:
@@ -5251,6 +5322,10 @@ func _input(event: InputEvent) -> void:
 		if get_viewport().gui_get_focus_owner() is LineEdit and event.physical_keycode != KEY_ESCAPE:
 			return
 		match event.physical_keycode:
+			KEY_F5:
+				if not checkpoint_folder.is_empty():
+					quick_save()
+					get_viewport().set_input_as_handled()
 			KEY_B:
 				if not building and view == View.TOWN:
 					_build_action("Build")
@@ -5300,6 +5375,9 @@ func _input(event: InputEvent) -> void:
 					_show_structure_picker(false)
 				elif building:
 					_build_action("Done")
+				elif view == View.TOWN and not checkpoint_folder.is_empty():
+					game_menu_requested.emit()
+					get_viewport().set_input_as_handled()
 				else:
 					set_view(previous_view if view == View.DRESS else View.TOWN)
 

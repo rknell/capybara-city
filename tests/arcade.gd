@@ -312,11 +312,12 @@ func run() -> void:
 		click(pile_at)
 		check(town.hud.plush_panel.visible and town.hud.plush_status.text == "2 plushies",
 			"clicking the pile offers to recycle its two plushies")
-		home.save_error = true
+		var blocked_save := home.path+".tmp"
+		DirAccess.make_dir_absolute(blocked_save)
 		town.hud.recycle_button.pressed.emit()
 		check(town.hud.plush_error.is_visible_in_tree() and home.leisure.home_plushes.size() == 3
 			and home.leisure.plush_piles.has(pile_cell),"a failed save leaves the pile available")
-		home.save_error = false
+		DirAccess.remove_absolute(blocked_save)
 		await process_frame
 		await process_frame
 		var recycle_at := town.hud.recycle_button.get_global_rect().get_center()

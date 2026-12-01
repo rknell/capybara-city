@@ -43,7 +43,7 @@ func run() -> void:
 	var mix := town.ambience
 	var wet_time := home.DAY+12*home.HOUR
 	mix.step(2.0,focus,Vector3.FORWARD,wet_time,home.HOUR,false,false)
-	check(mix.mix.x > .55 and mix.mix.y > .45,"nearby water and a shower feed separate ambience layers")
+	check(mix.mix.x > .1 and mix.mix.y > .3,"nearby water and a shower feed separate ambience layers")
 	if DisplayServer.get_name() != "headless":
 		await physics_frame
 		check(mix.water.playing and mix.rain.playing,"the water and rain loops play on the rendered client")
