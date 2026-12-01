@@ -90,11 +90,11 @@ func measure(view_name: String) -> void:
 		if elapsed >= 3.0 and commit_ms == 0.0:
 			var start := Time.get_ticks_usec()
 			var tile := Vector2i(-14 if view_name == "Overhead" else -12,3)
-			town.editor.tool = "Plant"
+			town.editor.tool = Town.Facilities.FERN
 			town.editor.aim(town.editor.center(tile))
 			town.editor.commit()
 			commit_ms = maxf(.001,(Time.get_ticks_usec()-start)/1000.0)
-			if town.editor.pieces.get(Vector4i(0,tile.x,tile.y,1),[""])[0] != "Plant":
+			if town.editor.pieces.get(Vector4i(0,tile.x,tile.y,1),[""])[0] != Town.Facilities.FERN:
 				failures += 1
 				printerr("FAIL furnishing edit did not commit in ",view_name)
 		previous = now

@@ -7,7 +7,7 @@ const Facilities = preload("res://scripts/facilities.gd")
 const PUMPKIN_HEM := 0.205
 const PUMPKIN_NECK := 0.755
 
-# Wardrobe saves store these positions after the legacy clothes. Append new entries.
+# These outfits occupy the first saved indices after the legacy clothes.
 const CASUAL := {
 	"Cloud tee": ["tee", "eae6db", "d4cbc1"],
 	"Sage sweatshirt": ["sweatshirt", "839a76", "657f5d"],
@@ -29,6 +29,7 @@ const CASUAL := {
 	"Little dragon": ["sweatshirt", "72915d", "a9b973"],
 	"Raincloud sweater": ["sweatshirt", "5a8fba", "88b4d3"],
 	"Confetti party dress": ["dress", "ad639c", "f6c584"],
+	"Blossom cardigan": ["short cardigan", "828958", "888d5c"],
 }
 
 const FIRST_HAT := 8
@@ -89,6 +90,10 @@ const WORKWEAR := {
 		"Peach studio apron": ["waist apron","9a575f","e1937c","ffe0c0"],
 		"Lilac salon jacket": ["jacket","8864a6","f4d0ea"],
 	},
+	Facilities.SKINCARE: {
+		"Seafoam spa tunic": ["top","4d7f73","d6e9df"],
+		"Lavender treatment apron": ["waist apron","76658c","a996bd","f2e3ee"],
+	},
 	Facilities.CINEMA: {
 		"Marquee red vest": ["top","9c384f","f6cc7e"],
 		"Midnight usher jacket": ["jacket","30395a","d99aa5"],
@@ -104,6 +109,14 @@ const WORKWEAR := {
 	Facilities.LIBRARY: {
 		"Moss reading cardigan": ["jacket","64764d","e9daa9"],
 		"Ink library vest": ["top","475b82","d6a88d"],
+	},
+	Facilities.RECYCLING: {
+		"Mint collector overalls": ["overalls","438275","9dd5b1"],
+		"Peach roadside jacket": ["jacket","ca826d","f4e4af"],
+	},
+	Facilities.BUS_DEPOT: {
+		"Navy driver jacket": ["jacket","374c69","dbbd82"],
+		"Teal transit vest": ["top","396d73","b9dbd4"],
 	},
 	Facilities.FARM: {
 		"Moss field overalls": ["overalls","617553","9aac77"],
@@ -131,8 +144,26 @@ const WORKWEAR := {
 	},
 }
 
-static func build_workwear(host: Node3D, parent: Node3D, role: String, style: String) -> void:
-	var design: Array = WORKWEAR[role][style]
+const FORMAL := {
+	"Navy suit": ["suit", "314361", "b85b73", "3e5479"],
+	"Plum suit": ["suit", "754b68", "e2ba78", "936882"],
+	"Classic black tuxedo": ["tuxedo", "262735", "262735", "444553"],
+	"Ivory dinner tuxedo": ["tuxedo", "e8dcc5", "343044", "343044"],
+	"Rose satin ball gown": ["gown", "a53d6b", "f2b3ce"],
+	"Midnight blue ball gown": ["gown", "3b4f94", "c1caed"],
+}
+
+# Clothes are saved by index. Keep the order of these sections and append new styles after them.
+static var CATALOG := _clothes_catalog()
+
+static func _clothes_catalog() -> Dictionary:
+	var catalog := CASUAL.duplicate()
+	for styles: Dictionary in WORKWEAR.values():
+		catalog.merge(styles)
+	catalog.merge(FORMAL)
+	return catalog
+
+static func build_workwear(host: Node3D, parent: Node3D, design: Array) -> void:
 	var cloth: String = design[1]
 	var trim: String = design[2]
 	match design[0]:
@@ -160,6 +191,30 @@ static func build_workwear(host: Node3D, parent: Node3D, role: String, style: St
 		"police": _officer(host,parent,cloth,trim)
 		"overalls": _overalls(host,parent,cloth,trim)
 
+static func build_sports_jersey(host: Node3D, parent: Node3D, color: String) -> void:
+	_trade_top(host,parent,color,"fff5dd")
+
+static func build_swim_cap(parent: Node3D) -> Node3D:
+	var cap := Node3D.new()
+	cap.name = "SwimmingCap"
+	cap.position = Vector3(0,1.424,.085)
+	parent.add_child(cap)
+	_hat_dome(cap,Vector3(.321,.274,.292),0.0,TAU,"e66e6c")
+	_hat_dome(cap,Vector3(.324,.277,.295),-.16,.16,"ffe2a2")
+	_hat_dome(cap,Vector3(.324,.277,.295),PI-.16,PI+.16,"ffe2a2")
+	return cap
+
+static func build_swimsuit(host: Node3D, parent: Node3D) -> void:
+	var fabric := "258e9a"
+	var trim := "f7d598"
+	_wrap(host,parent,Vector2(.29,.63),fabric,.032)
+	_wrap(host,parent,Vector2(.59,.625),trim,.039)
+	for side: float in [-1.0,1.0]:
+		var angle := side*.55
+		_seam(host,parent,[Vector2(angle,.61),Vector2(angle,.74),Vector2(angle,.79)],.042,.043,trim)
+		var back := PI-angle
+		_seam(host,parent,[Vector2(back,.61),Vector2(back,.74),Vector2(back,.79)],.042,.043,trim)
+
 static func build_clothes(host: Node3D, parent: Node3D, index: int, label: String) -> void:
 	match index:
 		1: _apron(host, parent)
@@ -185,6 +240,49 @@ static func build_clothes(host: Node3D, parent: Node3D, index: int, label: Strin
 		_:
 			if CASUAL.has(label):
 				_casual_outfit(host, parent, label)
+			elif FORMAL.has(label):
+				_formal_outfit(host, parent, FORMAL[label])
+			elif CATALOG.has(label):
+				build_workwear(host, parent, CATALOG[label])
+
+static func _formal_outfit(host: Node3D, parent: Node3D, design: Array) -> void:
+	var cloth: String = design[1]
+	var accent: String = design[2]
+	if design[0] == "gown":
+		_wrap(host,parent,Vector2(.405,.713),cloth,.039)
+		_wrap(host,parent,Vector2(.068,.428),cloth,.055,Vector2.ZERO,false,false,.28)
+		var sash: Array[Vector2] = []
+		for step in 65:
+			sash.append(Vector2(TAU * step / 64.0,.415))
+		_seam(host,parent,sash,.073,.015,accent)
+		for side: float in [-1.0,1.0]:
+			_seam(host,parent,[Vector2(side*.49,.696),Vector2(side*.72,.744),
+				Vector2(side*1.11,.77),Vector2(side*1.65,.695),Vector2(side*2.48,.689)],.045,.027,accent)
+		for angle: float in [-.36,0,.36]:
+			_button(host,parent,angle,.415,.093,.031,accent)
+		return
+
+	var tuxedo: bool = design[0] == "tuxedo"
+	var lapel: String = design[3]
+	_trousers(host,parent,Vector2(.18,.431),accent if tuxedo else cloth,.027,.119)
+	_wrap(host,parent,Vector2(.396,.771),"fff2dc",.018)
+	_wrap(host,parent,Vector2(.315,.758),cloth,.044,Vector2(.035,.47))
+	for side: float in [-1.0,1.0]:
+		_sleeve(host,parent,side,cloth,true)
+		_panel(host,parent,[Vector2(side*.59,.754),Vector2(side*.38,.758),
+			Vector2(side*.06,.525),Vector2(side*.50,.647),
+			Vector2(side*.43,.67),Vector2(side*.64,.703)],lapel,.053)
+	_pocket(host,parent,-.62,.585,"fff2dc",.057,.15)
+	for height: float in [.403,.469]:
+		_button(host,parent,.14,height,.061,.028,lapel)
+	if tuxedo:
+		_panel(host,parent,[Vector2(-.29,.734),Vector2(0,.715),Vector2(.29,.734),
+			Vector2(.28,.673),Vector2(0,.692),Vector2(-.28,.673)],accent,.068)
+		_button(host,parent,0,.704,.078,.036,accent)
+	else:
+		_panel(host,parent,[Vector2(-.105,.741),Vector2(.105,.741),Vector2(.053,.702),
+			Vector2(.102,.573),Vector2(0,.544),Vector2(-.102,.573),
+			Vector2(-.053,.702)],accent,.062)
 
 static func _casual_outfit(host: Node3D, parent: Node3D, label: String) -> void:
 	var design: Array = CASUAL[label]
@@ -197,6 +295,21 @@ static func _casual_outfit(host: Node3D, parent: Node3D, label: String) -> void:
 		else:
 			_trousers(host, parent, Vector2(.18,.435), design[3], .033, .153)
 	match cut:
+		"short cardigan":
+			_wrap(host, parent, Vector2(.287,.786), cloth, .033)
+			_wrap(host, parent, Vector2(.282,.337), trim, .046, Vector2(.016,.016))
+			_blossom_collar(host, parent, trim)
+			for arm in host.arms:
+				_cuffed_limb(arm, parent, cloth, .607)
+				_blossom_cuff(arm, parent, trim)
+			for height: float in [.426,.574]:
+				var button := MeshInstance3D.new()
+				button.mesh = _blossom_button()
+				button.position = _fabric_point(host, 0, height, .050)
+				button.scale = Vector3.ONE * .092
+				var tangent := _fabric_point(host, 0, height + .008, .050) - _fabric_point(host, 0, height - .008, .050)
+				button.rotation.x = atan2(tangent.z, tangent.y)
+				parent.add_child(button)
 		"cardigan":
 			_wrap(host, parent, Vector2(.344,.768), trim, .022)
 			_wrap(host, parent, Vector2(.334,.753), cloth, .041, Vector2(.065,.49))
@@ -641,9 +754,13 @@ static func _trousers(host: Node3D, parent: Node3D, heights: Vector2, paint: Str
 static func _overalls(host: Node3D, parent: Node3D, cloth := "668896", trim := "7395a1") -> void:
 	_trousers(host, parent, Vector2(0.165, 0.431), cloth, 0.024, 0.144)
 	_panel(host, parent, [Vector2(-0.65, 0.399), Vector2(-0.45, 0.636), Vector2(0.45, 0.636), Vector2(0.65, 0.399)], trim, 0.033)
+	var back_bib := [Vector2(PI - 1.15, 0.399), Vector2(PI - 1.08, 0.703), Vector2(PI, 0.658),
+		Vector2(PI + 1.08, 0.703), Vector2(PI + 1.15, 0.399)]
+	_panel(host, parent, back_bib, cloth, 0.043)
 	for side: float in [-1.0, 1.0]:
-		_seam(host, parent, [Vector2(side * 0.345, 0.593), Vector2(side * 0.51, 0.727), Vector2(side * 0.95, 0.789), Vector2(side * 1.87, 0.746), Vector2(side * 2.57, 0.428)], 0.034, 0.027, trim)
+		_seam(host, parent, [Vector2(side * 0.345, 0.593), Vector2(side * 0.51, 0.727), Vector2(side * 0.95, 0.789), Vector2(side * 1.87, 0.746), Vector2(side * 2.17, 0.672)], 0.034, 0.027, trim)
 		_button(host, parent, side * 0.36, 0.607, 0.056, 0.037, "e2bd7c")
+		_pocket(host, parent, PI + side * 0.38, 0.533, trim, 0.056, 0.23)
 	_pocket(host, parent, 0.0, 0.527, cloth, 0.044, 0.25)
 
 static func _doctor(host: Node3D, parent: Node3D, cloth := "ece9dd", scrubs := "90b6b2") -> void:
@@ -678,29 +795,36 @@ static func _officer(host: Node3D, parent: Node3D, cloth := "84a9be", trim := "a
 # The sleeve uses the foreleg's actual rest mesh. Its cuff follows the foreleg
 # joint as the resident walks and sits, and leaves the wrist and digits free.
 static var fabric_shader: Shader
+static var blossom_button_mesh: ArrayMesh
+static var blossom_cuff_meshes: Dictionary[Mesh, ArrayMesh] = {}
 
 static func _sleeve(host: Node3D, garment: Node3D, side: float, paint: String, long_sleeve: bool) -> void:
 	var cut := 0.431 if long_sleeve else 0.586
 	_cuffed_limb(host.arms[0 if side < 0 else 1], garment, paint, cut)
 
-static func _cuffed_limb(joint: Node3D, garment: Node3D, paint: String, cut: float) -> void:
+static func _limb_fabric(paint: String, cut: float, sculpted := false) -> ShaderMaterial:
 	if fabric_shader == null:
 		fabric_shader = Shader.new()
 		fabric_shader.code = """
 shader_type spatial;
+#include "res://scripts/resident_forepaw.gdshaderinc"
 uniform vec4 fabric : source_color;
 uniform float cuff_height;
+uniform bool sculpted;
 varying float above_cuff;
 void vertex() {
 	above_cuff = VERTEX.y - cuff_height;
-	float folded_edge = 1.0 - smoothstep(0.0, 0.025, abs(above_cuff - 0.013));
-	VERTEX += NORMAL * (0.013 + 0.009 * folded_edge);
+	if (!sculpted) {
+		float folded_edge = 1.0 - smoothstep(0.0, 0.025, abs(above_cuff - 0.013));
+		VERTEX += NORMAL * (0.013 + 0.009 * folded_edge);
+	}
+	bend_forepaw(VERTEX, NORMAL);
 }
 void fragment() {
 	if (above_cuff < 0.0) { discard; }
 	float edging = 1.0 - smoothstep(0.015, 0.021, above_cuff);
 	ALBEDO = fabric.rgb * mix(1.0, 0.84, edging);
-	ROUGHNESS = 0.94;
+	ROUGHNESS = sculpted ? 0.84 : 0.94;
 	SPECULAR = 0.22;
 }
 """
@@ -708,10 +832,14 @@ void fragment() {
 	material.shader = fabric_shader
 	material.set_shader_parameter("fabric", Color(paint))
 	material.set_shader_parameter("cuff_height", cut)
+	material.set_shader_parameter("sculpted", sculpted)
+	return material
+
+static func _cuffed_limb(joint: Node3D, garment: Node3D, paint: String, cut: float) -> void:
 	var limb: MeshInstance3D = joint.get_child(0).get_child(0)
 	var fabric := MeshInstance3D.new()
 	fabric.mesh = limb.mesh
-	fabric.material_override = material
+	fabric.material_override = _limb_fabric(paint, cut)
 	limb.add_child(fabric)
 	garment.tree_exiting.connect(fabric.queue_free, CONNECT_ONE_SHOT)
 
@@ -739,7 +867,7 @@ static func _fabric_point(host: Node3D, angle: float, height: float, lift: float
 	return StlFit.fabric_point(host, angle, height, lift, fitted_seat)
 
 # Tailoring coordinates use angle around the animal and height from the ground.
-static func _wrap(host: Node3D, parent: Node3D, heights: Vector2, paint: String, loft: float, gap := Vector2.ZERO, pumpkin := false, fitted_seat := false) -> void:
+static func _wrap(host: Node3D, parent: Node3D, heights: Vector2, paint: String, loft: float, gap := Vector2.ZERO, pumpkin := false, fitted_seat := false, hem_flare := 0.0) -> void:
 	const COLUMNS := 64
 	const ROWS := 16
 	var surface := SurfaceTool.new()
@@ -748,12 +876,15 @@ static func _wrap(host: Node3D, parent: Node3D, heights: Vector2, paint: String,
 		var v := float(row) / ROWS
 		var y := lerpf(heights.x, heights.y, v)
 		var opening := lerpf(gap.x, gap.y, smoothstep(0.47, 1.0, v))
+		var flare := hem_flare * pow(1.0 - v, 1.5)
 		for col in range(COLUMNS + 1):
 			var a := lerpf(opening, TAU - opening, float(col) / COLUMNS)
 			var edge := minf(1.0, minf(v, 1.0 - v) * 28.0)
 			var distance := lerpf(0.007, loft, edge)
 			if pumpkin:
 				distance = _pumpkin_loft(a, y)
+			elif flare > 0.0:
+				distance += flare * (1.0 + .11 * cos(12.0 * a))
 			surface.add_vertex(_fabric_point(host, a, y, distance, fitted_seat))
 	for row in ROWS:
 		for col in COLUMNS:
@@ -795,6 +926,99 @@ static func _panel_triangle(host: Node3D, surface: SurfaceTool, a: Vector2, b: V
 
 static func _pocket(host: Node3D, parent: Node3D, angle: float, height: float, paint: String, lift: float, width: float) -> void:
 	_panel(host, parent, [Vector2(angle - width, height), Vector2(angle + width, height), Vector2(angle + width * 0.88, height - 0.077), Vector2(angle, height - 0.097), Vector2(angle - width * 0.88, height - 0.077)], paint, lift)
+
+# The collar rolls over the shoulders and opens into two rounded leaves at the throat.
+static func _blossom_collar(host: Node3D, parent: Node3D, paint: String) -> void:
+	const COLUMNS := 80
+	const ROWS := 10
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in range(ROWS + 1):
+		var v := float(row) / ROWS
+		for col in range(COLUMNS + 1):
+			var angle := lerpf(.012, TAU - .012, float(col) / COLUMNS)
+			var from_split := minf(angle, TAU - angle)
+			var rounded_end := sqrt(1.0 - pow(1.0 - minf(from_split / .34, 1.0), 2.0))
+			var depth := lerpf(.156, .121, smoothstep(.55, 1.75, from_split)) * rounded_end
+			var top := .806 - .036 * (1.0 - rounded_end)
+			var height := top - depth * (1.0 - v)
+			var padded_edge := sqrt(maxf(0.0, 1.0 - pow(2.0 * v - 1.0, 2.0)))
+			var lift := .024 + .047 * padded_edge * rounded_end
+			surface.add_vertex(_fabric_point(host, angle, height, lift))
+	for row in ROWS:
+		for col in COLUMNS:
+			var lower := row * (COLUMNS + 1) + col
+			var upper := lower + COLUMNS + 1
+			for index: int in [lower, upper, lower + 1, lower + 1, upper, upper + 1]:
+				surface.add_index(index)
+	surface.generate_normals()
+	Art.piece(parent, surface.commit(), Vector3.ZERO, Vector3.ONE, paint)
+
+# Sample the forearm cross-sections so the folded cuff returns all the way to the skin.
+static func _blossom_cuff(arm: Node3D, garment: Node3D, paint: String) -> void:
+	var limb: MeshInstance3D = arm.get_child(0).get_child(0)
+	if not blossom_cuff_meshes.has(limb.mesh):
+		const SIDES := 32
+		const PROFILE := [
+			Vector2(.500,-.002), Vector2(.498,.008), Vector2(.500,.019), Vector2(.508,.026),
+			Vector2(.522,.028), Vector2(.555,.027), Vector2(.568,.025), Vector2(.574,.018),
+			Vector2(.577,.009),
+		]
+		var skin := limb.mesh.generate_triangle_mesh()
+		var center := limb.mesh.get_aabb().get_center()
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for section: Vector2 in PROFILE:
+			center.y = section.x + .059
+			for i in SIDES:
+				var angle := TAU * i / SIDES
+				var radial := Vector3(sin(angle), 0, cos(angle))
+				var hit := skin.intersect_ray(center + radial, -radial)
+				surface.add_vertex(hit.position + radial * section.y)
+		for row in PROFILE.size() - 1:
+			for i in SIDES:
+				var a := row * SIDES + i
+				var b := row * SIDES + (i + 1) % SIDES
+				for index: int in [a, a + SIDES, b, b, a + SIDES, b + SIDES]:
+					surface.add_index(index)
+		surface.generate_normals()
+		blossom_cuff_meshes[limb.mesh] = surface.commit()
+	var cuff := Art.piece(limb, blossom_cuff_meshes[limb.mesh], Vector3.ZERO, Vector3.ONE, paint)
+	cuff.material_override = _limb_fabric(paint, 0.0, true)
+	garment.tree_exiting.connect(cuff.queue_free, CONNECT_ONE_SHOT)
+
+# A revolved profile gives both buttons a shallow stitch recess in their cream faces.
+static func _blossom_button() -> ArrayMesh:
+	if blossom_button_mesh != null:
+		return blossom_button_mesh
+	const PROFILE := [
+		Vector2(0,.143), Vector2(.043,.148), Vector2(.071,.174), Vector2(.105,.205),
+		Vector2(.27,.218), Vector2(.40,.192), Vector2(.48,.126), Vector2(.50,.032),
+		Vector2(.48,-.067), Vector2(.38,-.12), Vector2(0,-.12),
+	]
+	const SIDES := 24
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ring in PROFILE.size():
+		var profile: Vector2 = PROFILE[ring]
+		var tint := Color(.64,.51,.39) if ring < 2 else Color.WHITE
+		var tangent: Vector2 = (PROFILE[mini(ring + 1, PROFILE.size() - 1)] - PROFILE[maxi(ring - 1, 0)]).normalized()
+		for side in SIDES:
+			var radial := Vector2.from_angle(TAU * side / SIDES)
+			surface.set_color(tint)
+			surface.set_normal(Vector3(-tangent.y * radial.x, -tangent.y * radial.y, tangent.x))
+			surface.add_vertex(Vector3(radial.x * profile.x, radial.y * profile.x, profile.y))
+	for ring in PROFILE.size() - 1:
+		for side in SIDES:
+			var a := ring * SIDES + side
+			var b := ring * SIDES + (side + 1) % SIDES
+			for index: int in [a, b, a + SIDES, b, b + SIDES, a + SIDES]:
+				surface.add_index(index)
+	var cream: StandardMaterial3D = Art.material("dfbf9d").duplicate()
+	cream.vertex_color_use_as_albedo = true
+	surface.set_material(cream)
+	blossom_button_mesh = surface.commit()
+	return blossom_button_mesh
 
 static func _button(host: Node3D, parent: Node3D, angle: float, height: float, lift: float, diameter: float, paint: String) -> void:
 	var button := Art.oval(parent, _fabric_point(host, angle, height, lift), Vector3(diameter, diameter, diameter * 0.48), paint)

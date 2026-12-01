@@ -12,7 +12,7 @@
 | P1 | Add a supermarket with capacity | Venue demand and action queues | Queues show shortages. Adding a register or another store reduces the measured wait. |
 | P1 | Add surgery and more town jobs | Venue staffing and resident needs | Assign a doctor, then observe a resident wait for and complete a check-up. |
 | P2 | Deepen routines and friendships | Needs, timetable, and relationships | Friends choose several shared activities across a town day, alongside time at home and work. |
-| P2 | Add the mall, café, and hobby shops | Multiple venue types | A resident visits multiple mall stores with distinct interactions, and friends choose the café as a meeting place. |
+| P2 | Add the clothes shop, café, and hobby shops | Multiple venue types | A resident tries on clothes at the clothes shop, and friends choose the café as a meeting place. |
 | P2 | Add fishing and first person | Direct movement and placeable activity spots | Start fishing at a designated spot and explore player-built rooms in first person with working camera collision. |
 | P3 | Add player-built racing | Plot and path editing | Build a valid loop, drive it, and register a completed lap. |
 | P3 | Add paid venues and décor packs | Stable base game and distribution model | Test ownership, restore, repeat placement, and cross-device save behavior with one sample venue and décor pack. |

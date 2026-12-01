@@ -17,6 +17,7 @@ const PERCHES := {
 }
 const ENTRANCE := Vector3(0,.655,.13)
 const OUTSIDE := Vector3(0,.99,.58)
+const TREE_FLIGHT_SCALE := 1.45
 enum Phase { NESTING, LEAVING, FLYING, PERCHING, RETURNING, ENTERING }
 
 var index := 0
@@ -31,6 +32,9 @@ var destination := Vector3.ZERO
 var arc_height := 0.0
 var wings: Array[Node3D] = []
 var flight_allowed := true
+var tree_escape := false
+var twig: Node3D
+var trips := 0
 
 func _ready() -> void:
 	var plumage := "477f9a" if index == 0 else "b96e49"
@@ -38,6 +42,13 @@ func _ready() -> void:
 	Art.oval(self,Vector3(0,.074,.05),Vector3(.14,.145,.16),"f4dcad")
 	Art.oval(self,Vector3(0,.17,.079),Vector3(.145,.143,.145),plumage)
 	Art.oval(self,Vector3(0,.153,.155),Vector3(.045,.037,.071),"edac57")
+	twig = Node3D.new()
+	twig.name = "NestTwig"
+	twig.position = Vector3(0,.146,.185)
+	add_child(twig)
+	Art.box(twig,Vector3.ZERO,Vector3(.19,.014,.017),"8d674e").rotation.z = .16
+	Art.box(twig,Vector3(.053,.018,0),Vector3(.091,.011,.014),"9d7952").rotation.z = .52
+	twig.hide()
 	var tail := Art.oval(self,Vector3(0,.095,-.121),Vector3(.093,.039,.16),plumage)
 	tail.rotation.x = .28
 	for side in [-1,1]:
@@ -64,12 +75,17 @@ func _process(delta: float) -> void:
 		var at := origin.lerp(destination,progress)
 		at.y += arc_height*sin(PI*progress)
 		position = at
-		if phase == Phase.LEAVING:
+		if tree_escape:
+			scale = Vector3.ONE*lerpf(TREE_FLIGHT_SCALE,.05,smoothstep(.65,1.0,progress))
+		elif phase == Phase.LEAVING:
 			scale = Vector3.ONE*lerpf(.30,1.0,progress)
 		elif phase == Phase.ENTERING:
 			scale = Vector3.ONE*lerpf(1.0,.30,progress)
 		pose_wings(sin(elapsed*TAU*8.0)*.75)
 	if elapsed < duration:
+		return
+	if tree_escape:
+		queue_free()
 		return
 	match phase:
 		Phase.NESTING:
@@ -91,6 +107,13 @@ func _process(delta: float) -> void:
 			fly_to(Phase.ENTERING,ENTRANCE,.40,.04)
 		Phase.ENTERING:
 			rest_at_home(randf_range(1.6,3.7))
+
+func flee_tree(direction: Vector3) -> void:
+	tree_escape = true
+	position = Vector3(0,1.41,0)
+	scale = Vector3.ONE*TREE_FLIGHT_SCALE
+	show()
+	fly_to(Phase.FLYING,position+direction*3.8+Vector3.UP*1.8,1.25,.35)
 
 func set_flight_allowed(allowed: bool) -> void:
 	if flight_allowed == allowed:
@@ -128,6 +151,9 @@ func visit_perch() -> void:
 	commute(Phase.FLYING,landing)
 
 func return_home() -> void:
+	if phase == Phase.PERCHING:
+		trips += 1
+		twig.visible = trips%3 == 1
 	target = null
 	commute(Phase.RETURNING,OUTSIDE)
 
@@ -151,6 +177,7 @@ func pose_wings(angle: float) -> void:
 	wings[1].rotation.z = angle
 
 func rest_at_home(seconds: float) -> void:
+	twig.hide()
 	hide()
 	position = ENTRANCE
 	scale = Vector3.ONE*.30

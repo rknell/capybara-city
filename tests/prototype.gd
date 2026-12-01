@@ -75,29 +75,39 @@ func run() -> void:
 	editor.extend_road(editor.center(Vector2i(19,8)))
 	editor.commit()
 	var anchor := Vector2i(-5,1)
-	var house := editor.designate(Facilities.HOME,anchor)
-	town.use_structure(Facilities.HOME,house)
-	town._build_action("Walls")
-	town._build_action("Sage wall")
-	editor.draw_wall_run(editor.center(anchor),editor.center(Vector2i(0,4)))
-	editor.commit()
-	place("Door",Vector2i(-2,4),Vector3(0,0,.36))
+	town.use_structure(Facilities.HOME)
+	var first := town.camera.unproject_position(editor.center(anchor))
+	var last := town.camera.unproject_position(editor.center(Vector2i(0,4)))
+	town.tap_start = first
+	town._begin_build(first)
+	town._finish_placement(last,true)
+	town._build_action("Use shape")
+	var house := town.structure_id
+	check(not house.is_empty() and editor.building_shape(house,0).size() == 24,
+		"confirming the custom home outline creates its walls and flooring")
+	var door := editor.edge_key(Vector2i(-2,4),Vector2i(-2,5))
+	var door_at := town.camera.unproject_position(editor.venue_edge_point(door))
+	town._begin_build(door_at)
+	town._finish_placement(door_at,false)
+	check(town.entrance_step == "Path" and editor.pieces.get(door,[""])[0] == "Door",
+		"tapping the chosen exterior wall places the door and opens the path tool")
+	var sidewalk_at := town.camera.unproject_position(editor.center(Vector2i(-2,6)))
+	town._begin_build(sidewalk_at)
+	town._finish_placement(sidewalk_at,false)
+	check(town.category == "Required" and town.entrance_step.is_empty() and home.graph.paving.has(Vector2i(-2,5)),
+		"tapping the sidewalk connects the front door and opens Required")
 	place("Window",Vector2i(-4,1),Vector3(0,0,-.36))
 	town._build_action("Floor")
 	town._build_action("Tile floor")
 	editor.paint_area(editor.center(anchor),editor.center(Vector2i(0,4)))
 	editor.commit()
-	town.use_structure(Facilities.OUTDOORS)
-	place("Path",Vector2i(-2,5))
-	place("Path",Vector2i(-2,6))
-	town.use_structure(Facilities.HOME,house)
 	place("Bed",Vector2i(-5,1))
 	place("Retro fridge",Vector2i(0,1))
 	check(not home.facility_ready(house) and home.free_beds().is_empty()
 		and "○ Missing Bathtub" in home.building_checklist(house,Facilities.HOME),"a furnished home without a bathtub cannot accept move-ins")
 	place("Terrazzo tub",Vector2i(-5,3))
-	place("Plant",Vector2i(-4,3))
-	place("Plant",Vector2i(-5,4))
+	place(Facilities.FERN,Vector2i(-4,3))
+	place(Facilities.FERN,Vector2i(-5,4))
 	check(not home.facility_ready(house) and "! Unreachable Bathtub" in home.building_checklist(house,Facilities.HOME),
 		"an installed bathtub needs a clear approach")
 	var tub_key := Vector4i(0,-5,3,1)
@@ -108,9 +118,9 @@ func run() -> void:
 	town.use_structure(Facilities.OUTDOORS)
 	editor.demolish(Vector4i(0,-2,5,0))
 	var checklist := home.building_checklist(house,Facilities.HOME)
-	check(checklist.back() == "○ Connect the door to a road or sidewalk"
-		and checklist.size() == 4 and not tub.has_node("UnreachableWarning"),
-		"disconnected access hides fixture warnings and shows the path step")
+	check("○ Connect the door to a road or sidewalk" in checklist
+		and "! Unreachable Bathtub" in checklist and not tub.has_node("UnreachableWarning"),
+		"disconnected access keeps path and fixture requirements in the checklist")
 	editor.undo()
 	check(tub.has_node("UnreachableWarning"),"restoring access reveals the still-blocked bathtub")
 	town.use_structure(Facilities.HOME,house)
@@ -120,20 +130,20 @@ func run() -> void:
 	place("Table",Vector2i(-3,1))
 	place("Chair",Vector2i(-2,1))
 	var count := editor.pieces.size()
-	editor.tool = "Plant"
+	editor.tool = Facilities.FERN
 	editor.aim(editor.center(Vector2i(-5,1)))
-	check(editor.target == editor.NONE and editor.status.contains("clear space"),"overlapping furniture gives blocked-placement feedback")
+	check(editor.target == editor.NONE and editor.status.contains("occupied by"),"overlapping furniture gives blocked-placement feedback")
 	editor.commit()
 	check(editor.pieces.size() == count,"a blocked preview commits no edit")
 	var plant := Vector4i(0,-5,4,1)
-	place("Plant",Vector2i(plant.y,plant.z))
+	place(Facilities.FERN,Vector2i(plant.y,plant.z))
 	town._build_action("Undo")
 	check(not editor.pieces.has(plant),"Undo removes the last furnishing")
-	place("Plant",Vector2i(-5,4))
-	place("Plant",Vector2i(0,4))
+	place(Facilities.FERN,Vector2i(-5,4))
+	place(Facilities.FERN,Vector2i(0,4))
 	town._build_action("Furniture")
-	check(town.hud.palette_options.has("Plant") and editor.pieces.values().filter(func(piece): return piece[0] == "Plant").size() == 2,
-		"two plants can be placed and the catalogue still offers Plant")
+	check(town.hud.palette_options.has(Facilities.FERN) and editor.pieces.values().filter(func(piece): return piece[0] == Facilities.FERN).size() == 2,
+		"two ferns can be placed and the catalogue still offers Potted fern")
 	check(home.facility_ready(house) and editor.pieces[Vector4i(0,-4,1,3)][0] == "Window",
 		"hand-built furnished home has a door, window, finishes and a reachable bed, fridge and bathtub")
 	town._build_action("Done")
@@ -151,8 +161,13 @@ func run() -> void:
 	check(town.bed_picker_id == editor.pieces[bed_key][2],"tapping the new bed opens its assignment panel")
 	await tap(town.hud.bed_create_button)
 	town.hud.creator_name.text = "Maple"
-	await tap(town.hud.creation_buttons[0])
-	await tap(town.hud.creation_buttons[1])
+	await tap(town.hud.creator_categories["Fur"])
+	var chosen_fur := Color("c49267")
+	town.hud.creator_sliders["Hue"].value = chosen_fur.h
+	town.hud.creator_sliders["Saturation"].value = chosen_fur.s
+	town.hud.creator_sliders["Brightness"].value = chosen_fur.v
+	await tap(town.hud.creator_categories["Clothes"])
+	await tap(town.hud.creator_cards["Clothes"][1])
 	await tap(town.hud.confirm_creation)
 	if town.residents.size() != 4:
 		check(false,"create fourth resident through the resident form")
@@ -162,13 +177,14 @@ func run() -> void:
 	var clover := town.residents[1]
 	var artist := town.residents[0]
 	var appearance := [maple.resident_id,maple.coat_color,maple.clothes,maple.extra]
-	check(town.view == Town.View.DRESS and appearance[1] == "c49267" and appearance[2] == 1,"named fourth resident gets the selected coat and outfit")
-	await tap(town.hud.done)
+	check(town.view == Town.View.TOWN and appearance[1] == "c49267" and appearance[2] == 1,
+		"named fourth resident gets the selected coat and outfit and returns to town")
 	var routine = home.routines[maple]
 	routine.social_cooldown = INF
 	var bed_id: String = routine.bed_id
 	check(not bed_id.is_empty() and home.bed_owner(bed_id) == maple and not routine.waypoints.is_empty(),"creation moves Maple in and starts the home route")
-	check(await wait_for(func(): return town.hud.makeup_prompt.visible,20),"move-in shows the town demand prompt")
+	town._update_town_prompt(1.0)
+	check(town.hud.makeup_prompt.visible and town.hud.mayor_appoint.visible,"Town offers a mayor appointment")
 
 	editor.demolish(Vector4i(0,-2,5,0))
 	check(not home.facility_ready(house) and not routine.issue().is_empty() and home.bed_owner(bed_id) == maple,

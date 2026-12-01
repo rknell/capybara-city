@@ -7,30 +7,33 @@ import numpy as np
 OUTPUT = Path(__file__).resolve().parents[2] / "assets/characters/doll_body.glb"
 
 # Height, lateral radius, depth radius. The center of every torso section is z=-.020.
-# The flat upper chest and gentle waist give shirts, skirts and collars a stable fit.
+# The belly is widest below the shoulders, like the little figure on the boot splash.
 TORSO = [
-    (.275,0,0), (.285,.125,.075), (.315,.214,.135), (.366,.252,.183),
-    (.410,.262,.190), (.480,.260,.192), (.530,.257,.190), (.620,.264,.193),
-    (.700,.291,.196), (.755,.310,.186), (.790,.284,.158), (.820,.198,.128),
-    (.855,.128,.112), (.925,.116,.102), (1.000,.104,.095), (1.035,0,0),
+    (.176,0,0), (.185,.151,.153), (.200,.248,.224), (.243,.357,.318),
+    (.299,.426,.374), (.372,.467,.407), (.445,.479,.412), (.519,.471,.404),
+    (.598,.444,.377), (.671,.413,.343), (.737,.376,.304), (.779,.351,.278),
+    (.818,.322,.251), (.852,.282,.217), (.900,.218,.174), (.951,.160,.132),
+    (1.000,.111,.098), (1.035,0,0),
 ]
 
 # Height, lateral radius, depth radius, lateral center and depth center.
 ARM = [
-    (.311,0,0,.364,.089), (.317,.019,.026,.366,.089), (.333,.035,.046,.369,.085),
-    (.359,.046,.058,.371,.077), (.386,.051,.060,.372,.066),
-    (.413,.053,.057,.374,.054), (.475,.060,.061,.373,.037), (.533,.068,.068,.365,.017),
-    (.553,.071,.071,.361,.011), (.592,.077,.075,.352,.005),
-    (.662,.086,.086,.333,-.002), (.719,.090,.095,.311,-.008),
-    (.751,.079,.084,.292,-.007), (.780,.050,.057,.275,-.007), (.794,0,0,.265,-.007),
+    # The underside of the mitten wraps around the grip used by held props.
+    (.318,0,0,.395,.112), (.330,.044,.053,.396,.111), (.350,.077,.085,.397,.109),
+    (.375,.100,.110,.398,.113), (.410,.114,.123,.399,.116),
+    (.449,.118,.120,.396,.108), (.489,.111,.113,.390,.089),
+    (.534,.103,.103,.378,.063), (.586,.104,.105,.365,.040),
+    (.646,.106,.109,.343,.018), (.704,.101,.108,.315,.002),
+    (.746,.090,.095,.292,-.004), (.780,.056,.061,.275,-.007), (.794,0,0,.265,-.007),
 ]
 LEG = [
-    (.000,0,0,.171,.043), (.008,.064,.078,.171,.043), (.020,.083,.098,.171,.043),
-    (.042,.093,.105,.171,.041), (.064,.093,.098,.170,.033),
-    (.087,.090,.087,.169,.021), (.114,.087,.080,.168,.008),
-    (.154,.087,.081,.166,.000), (.210,.090,.087,.161,-.003),
-    (.267,.096,.095,.157,-.010), (.326,.104,.105,.152,-.020),
-    (.367,.108,.109,.149,-.028), (.403,.099,.102,.145,-.033), (.456,0,0,.139,-.034),
+    # A low toe, a tucked ankle and a round haunch form the two-lobed silhouette.
+    (.000,0,0,.186,.065), (.007,.092,.126,.186,.065), (.023,.127,.162,.186,.065),
+    (.046,.143,.174,.186,.062), (.079,.146,.167,.185,.055),
+    (.104,.143,.154,.183,.047), (.125,.131,.138,.182,.034),
+    (.136,.147,.157,.188,.055), (.155,.178,.182,.194,.060),
+    (.206,.204,.212,.199,.069), (.273,.207,.216,.190,.061),
+    (.341,.198,.199,.170,.036), (.402,.144,.144,.148,-.029), (.465,0,0,.146,-.034),
 ]
 
 
@@ -87,6 +90,27 @@ def loft(name, profile, side=1, paw=None):
     return obj
 
 
+def soften_hip_join(mesh, kind, x, y, z):
+    """Share a rounded belly normal where the rigid haunches enter the torso."""
+    leg_squash = (.361-.075)/.361
+    height = .361 + (y-.361)*leg_squash if kind == "leg" else y
+    weight = np.clip((.375-height)/.075,0,1)
+    if kind == "leg":
+        weight *= np.clip((y-.120)/.050,0,1)
+    weight = (weight*weight*(3-2*weight))[:,None]
+    # In Blender, Godot's +Z face points along -Y and +Y height points up.
+    vertical = (height-.464)/.374**2
+    if kind == "leg":
+        vertical *= leg_squash
+    belly = np.column_stack((x/.46**2, -(z+.02)/.394**2, vertical))
+    belly /= np.maximum(np.linalg.norm(belly,axis=1,keepdims=True),1e-8)
+    original = np.empty(len(x)*3,np.float32)
+    mesh.vertices.foreach_get("normal",original)
+    normals = original.reshape(-1,3)*(1-weight) + belly*weight
+    normals /= np.maximum(np.linalg.norm(normals,axis=1,keepdims=True),1e-8)
+    mesh.normals_split_custom_set_from_vertices(normals.tolist())
+
+
 def finish(obj,kind,material):
     mesh=obj.data
     mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons),dtype=bool))
@@ -94,15 +118,22 @@ def finish(obj,kind,material):
     mesh.vertices.foreach_get("co",pos)
     x, inverse_z, y = pos.reshape((-1,3)).T
     z=-inverse_z
+    if kind in ("torso","leg"):
+        soften_hip_join(mesh,kind,x,y,z)
     # Body tan matches the print's coat. Slight gradients keep fingers and toes legible.
     base=np.array((.741,.569,.431))
     colors=np.broadcast_to(base,(len(y),3)).copy()
     if kind=="arm":
-        tint=np.clip((.44-y)/.14,0,1)
-        colors-=tint[:,None]*np.array((.095,.105,.094))
+        # A diagonal cap of cocoa clay wraps over the end of each mitten.
+        edge = .355 + 1.18*(z-.122) - .45*(np.abs(x)-.399)
+        tint = np.clip((edge-y)/.010 + .5,0,1)
+        colors -= tint[:,None] * np.array((.190,.207,.175))
     elif kind=="leg":
-        tint=np.clip((.109-y)/.087,0,1)*np.clip((z+.01)/.13,0,1)
-        colors-=tint[:,None]*np.array((.087,.102,.090))
+        tint = np.clip((.128-y)/.010,0,1)
+        colors -= tint[:,None] * np.array((.235,.247,.205))
+        # A little pigment settles into the two sculpted toe creases.
+        crease = np.exp(-((np.abs(np.abs(x)-.186)-.050)/.011)**2 - ((y-.062)/.045)**2)
+        colors -= (crease*np.clip((z-.165)/.060,0,1))[:,None]*np.array((.057,.045,.032))
     else:
         tint=np.clip(z/.18,0,1)*np.exp(-((y-.64)/.20)**2)
         colors+=tint[:,None]*np.array((.021,.024,.018))
@@ -125,9 +156,9 @@ mat.node_tree.links.new(vertex_color.outputs["Color"],shader.inputs["Base Color"
 torso=loft("Torso",[(h,x,z,0,-.02) for h,x,z in TORSO])
 finish(torso,"torso",mat)
 for side,suffix in [(-1,"R"),(1,"L")]:
-    arm=loft("Forepaw"+suffix,ARM,side,paw=(.337,.019,.005))
+    arm=loft("Forepaw"+suffix,ARM,side,paw=(.400,.023,.003))
     finish(arm,"arm",mat)
-    leg=loft("Haunch"+suffix,LEG,side,paw=(.039,.022,.007))
+    leg=loft("Haunch"+suffix,LEG,side,paw=(.060,.037,.015))
     finish(leg,"leg",mat)
 bpy.ops.export_scene.gltf(filepath=str(OUTPUT),export_format="GLB",export_yup=True,
                           export_animations=False,export_lights=False,export_cameras=False)

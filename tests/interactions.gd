@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Town = preload("res://scripts/town.gd")
+const Facilities = Town.Facilities
 const Routine = preload("res://scripts/home_routine.gd")
 var errors := 0
 var town: Town
@@ -35,6 +36,8 @@ func run() -> void:
 	var blocked_edge := Vector4i(0,-7,11,3)
 	var bed := Vector4i(0,-4,10,1)
 	var fridge := Vector4i(0,0,10,1)
+	var tree_key := Vector4i(0,15,10,1)
+	var tree_fence := Vector4i(0,15,11,3)
 	town.editor.apply({
 		chair:["Chair",0],
 		blocked_edge:["Wall",0],
@@ -43,7 +46,10 @@ func run() -> void:
 		Vector4i(0,3,10,1):["Trolley return",0],
 		Vector4i(0,6,10,1):["Mirror",0],
 		Vector4i(0,9,10,1):["Exercise mat",0],
-		Vector4i(0,12,10,1):["Plant",0],
+		Vector4i(0,12,10,1):[Facilities.FERN,0],
+		tree_key:["Orange tree",0],
+		tree_fence:["Picket fence",0],
+		Vector4i(0,18,10,1):["Slide",1],
 	})
 	town.select_index(0)
 	await move_resident()
@@ -80,14 +86,21 @@ func run() -> void:
 	approach(Vector2i(0,11))
 	routine.needs.Hunger = 44
 	press_e()
-	check(routine.message == "Eating from the fridge" and town.interaction_label() == "Stop eating","E starts a meal from the nearby fridge")
+	check(routine.message == "Finding a place to eat" and town.interaction_label() == "Cancel meal","E picks up food from the nearby fridge")
 	press_e()
 	check(town.home.food_stock("test-fridge") == 4 and town.home.fridge_users.is_empty(),"stopping a meal releases the fridge and preserves stock")
 	press_e()
-	for frame in 175:
+	var ate_away_from_fridge := false
+	for frame in 240:
 		await physics_frame
+		if routine.message == "Eating from the fridge":
+			ate_away_from_fridge = town.selected.sitting and town.editor.cell_at(town.selected.position) != Vector2i(0,11)
+		if town.home.food_stock("test-fridge") == 3:
+			break
+	check(ate_away_from_fridge,"without a meal seat, the resident carries food away from the fridge and sits to eat")
 	check(town.home.food_stock("test-fridge") == 3 and routine.needs.Hunger > 99,"finishing a meal consumes one portion and restores hunger")
 	town.home.set_food("test-fridge",0)
+	approach(Vector2i(0,11))
 	press_e()
 	check(town.hud.fridge_panel.visible and town.hud.fridge_status.text.begins_with("0 / 6"),"E shows the stock of an empty fridge")
 	town._close_furniture()
@@ -116,12 +129,137 @@ func run() -> void:
 	check(routine.needs.Fitness > 99,"finishing a workout restores fitness")
 
 	approach(Vector2i(12,11))
+	check(town.interaction_label() == "Water fern","an accessible fern offers watering")
 	press_e()
-	check(routine.message == "Watering the plant" and is_instance_valid(routine.food),"plant interaction uses a watering prop")
+	check(routine.message == "Watering the fern" and is_instance_valid(routine.food),"fern interaction uses a watering prop")
 	press_e()
 	check(routine.timer == 0.0 and routine.food == null,"canceling watering clears the prop")
 
+	approach(Vector2i(15,11))
+	check(town.interaction_label() != Facilities.PICK_ORANGES,"a fence blocks orange picking")
+	town.editor.demolish(tree_fence)
+	check(town.interaction_label() == Facilities.PICK_ORANGES,"an accessible orange tree offers picking")
+	press_e()
+	check(routine.message == "Picking oranges" and town.interaction_label() == "Stop picking","E starts the picking animation")
+	press_e()
+	check(town.home.leisure.count(town.selected,"oranges") == 0,"canceling picking yields no oranges")
+	check(town.home.orange_tree_total(tree_key) == 0,"canceling picking leaves the tree total at zero")
+	town.hud.interacted.emit()
+	var basket: Node3D = routine.food
+	check(is_instance_valid(basket) and not basket.get_node("Fruit").get_child(0).visible,
+		"picking starts with an empty basket")
+	var filling := false
+	for frame in 120:
+		await physics_frame
+		if basket.get_node("Fruit").get_child(0).visible and not basket.get_node("Fruit").get_child(2).visible:
+			filling = true
+		if routine.timer <= 0:
+			break
+	check(filling and basket == routine.picked_orange_basket,"fruit fills the same basket the resident carries after picking")
+	check(town.home.leisure.details(town.selected) == "3 oranges","finishing picking puts oranges on the resident card")
+	check(town.home.orange_tree_total(tree_key) == 3,"finishing picking counts the fruit on that tree")
+	var picked_at := town.selected.position
+	town.yaw = 0.0
+	town.stick = Vector2.LEFT
+	for frame in 12:
+		await physics_frame
+	town.stick = Vector2.ZERO
+	check(town.selected.position.distance_to(picked_at) > .1 and routine.picked_orange_basket == basket
+		and basket.get_parent() == town.selected.visual,"manual walking keeps the filled basket with the resident")
+	var saved := ConfigFile.new()
+	check(town.home.save_state() and saved.load(town.home.path) == OK,"save the harvest")
+	var restored := preload("res://scripts/leisure_activities.gd").new(town.home)
+	restored.restore(saved.get_value("venues","leisure",{}))
+	check(restored.count(town.selected,"oranges") == 3 and restored.count(town.residents[1],"oranges") == 0,
+		"picked oranges survive reload for the right resident")
+	var tree_id: String = town.editor.pieces[tree_key][2]
+	check(saved.get_value("garden","orange_harvests",{}).get(tree_id,0) == 3,"the tree's harvest count is saved")
+
+	town.home.set_food("test-fridge",5)
+	approach(Vector2i(0,11))
+	await physics_frame
+	check(basket == routine.picked_orange_basket and town.interaction_label() == Routine.DROP_ORANGES,
+		"the basket stays with the resident and the nearby fridge accepts oranges")
+	press_e()
+	press_e()
+	check(town.home.food_stock("test-fridge") == 5 and routine.picked_orange_basket == basket,
+		"cancelling the drop-off keeps the oranges in the basket")
+	press_e()
+	for frame in 100:
+		await physics_frame
+		if routine.timer <= 0:
+			break
+	check(town.home.food_stock("test-fridge") == 6 and town.home.leisure.count(town.selected,"oranges") == 2
+		and routine.picked_orange_basket == basket,"a fridge with one free space takes one orange and the basket keeps the rest")
+
+	town.set_view(Town.View.TOWN)
+	town.town_focus = town.editor.center(Vector2i(15,10))+Vector3.UP*1.2
+	town._update_camera()
+	await process_frame
+	var tree: Node3D = town.editor.nodes[tree_key]
+	var point := town.camera.unproject_position(tree.to_global(Vector3(0,1.32,0)))
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = point
+	click.pressed = true
+	root.push_input(click,true)
+	click.pressed = false
+	root.push_input(click,true)
+	check(town.hud.orange_tree_panel.visible and town.hud.orange_tree_status.text == "3 oranges harvested",
+		"clicking the canopy shows the correct total")
+	var bird := tree.get_node_or_null("TreeBird") as Node3D
+	check(bird != null and bird.visible,"clicking the tree releases a bird")
+	if bird != null:
+		var start := bird.position
+		await create_timer(.35).timeout
+		check(bird.position.distance_to(start) > .4,"the bird flies out of the canopy")
+		await create_timer(1.0).timeout
+		check(not is_instance_valid(bird),"the bird is removed after its flight")
+	town.set_view(Town.View.PLAY)
+	approach(Vector2i(15,11))
+	town.yaw = 0.0
+	town._update_camera()
+	point = town.camera.unproject_position(tree.to_global(Vector3(0,1.48,0)))
+	for pressed in [true,false]:
+		var tap := InputEventScreenTouch.new()
+		tap.position = point
+		tap.pressed = pressed
+		root.push_input(tap,true)
+	check(town.hud.orange_tree_panel.visible and town.hud.orange_tree_status.text == "3 oranges harvested",
+		"tapping the canopy while playing shows the tree's total")
+	town._close_furniture()
+
+	approach(Vector2i(19,11))
+	routine.retry = .9
+	check(town.interaction_label() == "Go down the slide","a standalone rotated slide can be used immediately after walking")
+	press_e()
+	for frame in 30:
+		await physics_frame
+		if town.selected.sitting:
+			break
+	check(town.selected.sitting and routine.slot.get("activity") == "Slide","E rides the standalone slide")
+	press_e()
+	check(not town.selected.sitting and routine.visit_id.is_empty(),"E dismounts the slide")
+
 	await shop_with_trolley(routine)
+
+	var destination := Vector2i(16,10)
+	var moved_tree := Vector4i(0,destination.x,destination.y,1)
+	town.editor.grab(tree_key)
+	town.editor.aim(town.editor.center(destination))
+	town.editor.commit()
+	check(town.home.orange_tree_total(tree_key) == 0 and town.home.orange_tree_total(moved_tree) == 3,
+		"the harvest total follows the tree when moved")
+	town.queue_free()
+	await process_frame
+	var reloaded := Town.new()
+	reloaded.editor.path = path+".plots"
+	reloaded.home.path = path+".home"
+	reloaded.wardrobe_save_path = path+".wardrobe"
+	root.add_child(reloaded)
+	check(reloaded.home.orange_tree_total(moved_tree) == 3,"a reloaded town restores the tree's total")
+	check(reloaded.home.food_stock("test-fridge") == 6 and reloaded.home.leisure.count(reloaded.residents[0],"oranges") == 0,
+		"reloading preserves the delivered food and the empty basket")
 
 	for extension in [".plots",".home",".wardrobe"]:
 		DirAccess.remove_absolute(path+extension)
@@ -168,6 +306,16 @@ func shop_with_trolley(routine: Routine) -> void:
 	var anchor := Vector2i(1,1)
 	town.editor.home_template(anchor,true)
 	var shop = town.home.graph.room_at[anchor]
+	var display: Dictionary = town.home.grocery_product_slots(shop,Facilities.ORANGES).front()
+	approach(display.at)
+	check(town.interaction_label() == Routine.DROP_ORANGES,"the produce display accepts the basket's remaining oranges")
+	press_e()
+	for frame in 100:
+		await physics_frame
+		if routine.timer <= 0:
+			break
+	check(town.home.product_stock(shop.register_id,Facilities.ORANGES) == 2 and routine.picked_orange_basket == null,
+		"grocery drop-off stocks the display and clears the empty basket")
 	approach(shop.slots["Trolley return"].at)
 	press_e()
 	check(routine.has_trolley(),"the shop trolley can be borrowed before picking a product")

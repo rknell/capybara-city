@@ -52,6 +52,9 @@ static func draw(parent: Node3D, item: String) -> void:
 				Art.box(parent,Vector3(0,y,.239),Vector3(.55,.013,.014),"e2b78a")
 			plush(parent,Vector3(-.13,.25,0))
 			bead_maze(parent,Vector3(.14,.24,.01))
+			var plane := aeroplane(parent,Vector3(0,.29,.15))
+			plane.scale = Vector3.ONE*.65
+			plane.rotation.y = PI/2
 		Facilities.STICKER_DISPENSER:
 			Art.box(parent,Vector3(0,.065,0),Vector3(.49,.13,.36),INK)
 			Art.box(parent,Vector3(0,.36,0),Vector3(.41,.62,.30),"e6a993")
@@ -96,6 +99,20 @@ static func plush(parent: Node3D, at: Vector3) -> Node3D:
 	for x: float in [-.059,.059]:
 		Art.oval(toy,Vector3(x,.215,.019),Vector3(.045,.059,.037),"bc845e")
 		Art.oval(toy,Vector3(x,.171,.105),Vector3(.018,.022,.013),INK)
+	return toy
+
+static func aeroplane(parent: Node3D, at: Vector3) -> Node3D:
+	var toy := Node3D.new()
+	toy.name = "ToyAeroplane"
+	toy.position = at
+	parent.add_child(toy)
+	Art.oval(toy,Vector3.ZERO,Vector3(.10,.10,.34),"e88569")
+	Art.oval(toy,Vector3(0,.048,.032),Vector3(.061,.046,.11),INK)
+	Art.oval(toy,Vector3(0,-.009,.015),Vector3(.36,.036,.115),CREAM)
+	Art.oval(toy,Vector3(0,.006,-.122),Vector3(.17,.027,.069),CREAM)
+	Art.oval(toy,Vector3(0,.035,-.122),Vector3(.026,.099,.068),"e88569")
+	Art.oval(toy,Vector3(0,0,.174),Vector3(.038,.15,.019),INK).rotation.z = .55
+	Art.oval(toy,Vector3(0,0,.184),Vector3(.048,.048,.035),"edb458")
 	return toy
 
 static func bead_maze(parent: Node3D, at: Vector3) -> Node3D:

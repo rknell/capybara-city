@@ -12,15 +12,19 @@ const SHORTCUT_RATIO := 0.30
 class Room:
 	var cells := {}
 	var outdoors := false
+	var reachable_ground := {}
 	var entrances: Array[Vector2i] = []
 	var doors: Array[Vector2i] = []
 	var fixtures := {}
 	var service_slots := {}
 	var work_slot := {}
 	var waiter_slot := {}
+	var cafe_counter := {}
+	var espresso_slot := {}
+	var fitting := {}
 	var guest_seats: Array[Dictionary] = []
 	var home_meal_seats: Array[Dictionary] = []
-	var makeup_slots: Array[Dictionary] = []
+	var service_stations: Array[Dictionary] = []
 	var structures: Array[String] = []
 	var slots := {}
 	var beds := {}
@@ -30,6 +34,25 @@ class Room:
 	var problem := ""
 	var grocery_problem := ""
 	var register_id := -1
+
+class WalkingGraph extends AStar3D:
+	var home_points: Dictionary
+	var blocked_homes := {}
+	var blocked_room := {}
+	var shop_points := {}
+	var closed_shops := {}
+	var ignore_shop_locks := false
+
+	func blocks_shop_entry(from_id: int, to_id: int) -> bool:
+		var shop = shop_points.get(to_id)
+		return not ignore_shop_locks and closed_shops.has(shop) and shop != shop_points.get(from_id)
+
+	func _filter_neighbor(from_id: int, neighbor_id: int) -> bool:
+		# A resident already inside can still follow a route out.
+		var home = home_points.get(neighbor_id)
+		return ((blocked_homes.has(home) and home != home_points.get(from_id))
+			or (blocked_room.has(neighbor_id) and not blocked_room.has(from_id))
+			or blocks_shop_entry(from_id,neighbor_id))
 
 var pieces: Dictionary
 var rooms: Array[Room] = []
@@ -45,26 +68,39 @@ var outdoor_at := {}
 var structure_types := {}
 var enclosed := {}
 var occupied: Dictionary
+var lap_water: Dictionary
+var bus_parking := {}
 var paving := {}
 var asphalt: Dictionary
 var crossings: Dictionary
-var nav := AStar3D.new()
-var path_nav := AStar3D.new()
+var private_homes: Array[Room] = []
+var home_points := {}
+var nav := WalkingGraph.new()
+var path_nav := WalkingGraph.new()
 var lift_links := {}
 var grass := {}
 var fishing_spots: Array[Dictionary] = []
 var movie_seats: Array[Dictionary] = []
 var christmas_spots: Array[Dictionary] = []
+var present_spots: Array[Dictionary] = []
+var drinking_spots: Array[Dictionary] = []
+var orange_tree_spots: Array[Dictionary] = []
+var playground_spots := {}
 
 func _init(editor: Node3D) -> void:
 	pieces = editor.pieces
 	occupied = editor.occupied_cells
+	lap_water = editor.lap_water
 	asphalt = editor.asphalt
 	crossings = editor.crossings
 	for id: String in editor.structures:
 		var cell: Vector2i = editor.structures[id].cell
 		structure_at[cell] = id
 		structure_types[id] = editor.structures[id].type
+		if structure_types[id] == Facilities.BUS_DEPOT:
+			var bay: Dictionary = editor.bus_bay(editor.outdoor_areas.get(id,{}))
+			for tile: Vector2i in bay.get("parking",[]):
+				bus_parking[tile] = true
 	var areas := Editor.indoor_areas(pieces,editor.structures)
 	enclosed = areas.enclosed
 	for cells: Dictionary in areas.rooms:
@@ -77,29 +113,53 @@ func _init(editor: Node3D) -> void:
 		var cell: Vector2i = editor.structures[id].cell
 		var room: Room = room_at.get(cell)
 		if structure_types[id] in Facilities.OUTDOOR_VENUES:
+			var yard: Dictionary = editor.outdoor_areas.get(id,{})
+			if yard.is_empty():
+				continue
 			room = Room.new()
 			room.outdoors = true
-			var site := Editor.outdoor_site(cell)
-			for x in range(site.position.x,site.end.x):
-				for y in range(site.position.y,site.end.y):
-					var tile := Vector2i(x,y)
-					if not enclosed.has(tile) and not asphalt.has(tile) and not outdoor_at.has(tile):
-						room.cells[tile] = true
-						outdoor_at[tile] = room
+			room.cells = yard
+			for tile: Vector2i in yard:
+				outdoor_at[tile] = room
 		if room != null:
 			room.structures.append(id)
 			structure_rooms[id] = room
 	find_paving(editor.sidewalks)
 	build_navigation(editor.sidewalks)
+	for id: String in editor.outdoor_areas:
+		var yard: Room = structure_rooms.get(id)
+		if yard != null:
+			map_outdoor_access(yard,structure_types[id] == Facilities.FARM)
 	find_fishing_spots(editor)
 	for key: Vector4i in pieces:
-		if pieces[key][0] != Editor.Christmas.TREE or Editor.story_of(Vector2i(key.y,key.z)) > 0:
+		if pieces[key][0] == Facilities.DRINKING_FOUNTAIN:
+			var face := Vector2i(key.y,key.z)
+			var at := face+Editor.front_step(pieces[key][1])
+			if Editor.on_board(at) and nav.has_point(id_at(at)) and edge(at,face).is_empty():
+				drinking_spots.append({"key":key,"at":at,"face":face})
+			continue
+		if pieces[key][0] in Facilities.PLAY_EQUIPMENT:
+			var approaches: Array = playground_spots.get_or_add(pieces[key][0],[])
+			for face: Vector2i in editor.cells(key,pieces[key]):
+				for step: Vector2i in STEPS:
+					var at := face+step
+					if Editor.on_board(at) and nav.has_point(id_at(at)) and edge(at,face).is_empty():
+						approaches.append({"key":key,"at":at,"face":face})
 			continue
 		var face := Vector2i(key.y,key.z)
+		var spots: Array[Dictionary]
+		if pieces[key][0] == Editor.Landscape.ORANGE_TREE:
+			spots = orange_tree_spots
+		elif pieces[key][0] == Editor.Christmas.TREE and Editor.story_of(face) == 0:
+			spots = christmas_spots
+		elif pieces[key][0] == Editor.Christmas.PRESENTS:
+			spots = present_spots
+		else:
+			continue
 		for step: Vector2i in STEPS:
 			var at := face+step
 			if nav.has_point(id_at(at)) and edge(at,face).is_empty():
-				christmas_spots.append({"key":key,"at":at,"face":face})
+				spots.append({"key":key,"at":at,"face":face})
 	var reachable := {}
 	var queue: Array[Vector2i] = []
 	for room in rooms:
@@ -125,6 +185,8 @@ func _init(editor: Node3D) -> void:
 				continue
 			if lift_links.get(cell,[]).any(func(landing): return not room.cells.has(landing)):
 				room.entrances.append(cell)
+			elif STEPS.any(func(step): return room_at.has(cell+step) and room_at[cell+step] != room and edge(cell,cell+step) == "Door" and connected(cell,cell+step)):
+				room.entrances.append(cell)
 			elif Editor.story_of(cell) > 0 and Editor.STEPS.any(func(step):
 				return not room_at.has(cell+step) and reachable.has(cell+step) and connected(cell,cell+step)):
 				room.entrances.append(cell)
@@ -133,7 +195,7 @@ func _init(editor: Node3D) -> void:
 		var item: Array = pieces[key]
 		if key.w == Editor.COUNTERTOP_LAYER and item[0] in Facilities.KITCHEN_APPLIANCES:
 			var tile := Vector2i(key.y,key.z)
-			var front: Vector2i = tile + STEPS[posmod(2-item[1],4)]
+			var front := tile + Editor.front_step(item[1])
 			var kitchen: Room = room_at.get(tile)
 			if kitchen != null and kitchen.cells.has(front) and reachable.has(front) and edge(tile,front).is_empty():
 				kitchen.kitchen_slots.append({"key":key,"at":front,"face":tile})
@@ -154,38 +216,77 @@ func _init(editor: Node3D) -> void:
 		if room == null or kind not in ["Bed","Fridge","Table","Chair","Mirror",Facilities.MAKEUP_CHAIR,Facilities.BATHTUB,Facilities.WARM_POOL] + Editor.SHOP_FIXTURES + Facilities.FIXTURES + Facilities.LAUNDRY_FIXTURES:
 			continue
 		var id = item[2] if item.size() > 2 else ""
+		var beds: Array[String] = []
 		fixture_rooms[key] = room
 		room.fixtures[kind] = true
-		if room_has_access(room):
+		if kind in [Facilities.PAW_SCALE,Facilities.CINEMA_BIN]:
+			if room.reachable_ground.has(cell) if room.outdoors else reachable.has(cell):
+				room.service_slots.get_or_add(kind,[]).append({"key":key,"at":cell,"face":cell})
+			continue
+		if room_has_access(room) and kind != Facilities.WARM_POOL:
 			unreachable_fixtures[key] = true
-		if kind == "Register":
-			room.register_id = id
+		if kind == Facilities.EXERCISE_MAT:
+			if reachable.has(cell):
+				var mat := {"key":key,"at":cell,"face":cell}
+				room.slots.get_or_add(kind,mat)
+				room.service_slots.get_or_add(kind,[]).append(mat)
+				unreachable_fixtures.erase(key)
+			continue
+		if kind == "Register" and not room.structures.any(func(site): return structure_types[site] in [Facilities.CAFE,Facilities.CLOTHES_SHOP]):
+			if room.register_id < 0 or not room.structures.any(func(site): return structure_types[site] == Facilities.GROCERY):
+				room.register_id = id
 			stores[id] = room
 		elif kind == "Bed":
-			room.bed_locations[id] = key
-			bed_rooms[id] = room
+			beds = Facilities.bed_ids(item)
+			for bed: String in beds:
+				room.bed_locations[bed] = key
+				bed_rooms[bed] = room
 		elif kind == "Fridge":
 			fridge_rooms[id] = room
-		for tile in editor.cells(key,item):
-			for step: Vector2i in STEPS:
+		var front := Editor.front_step(item[1])
+		var steps := STEPS
+		if kind in Editor.FRONT_ACCESS or kind in Editor.STAFFED_COUNTERS or kind in Editor.CUSTOMER_COUNTERS:
+			steps = [front] + STEPS.filter(func(step): return step != front)
+		elif kind in Editor.OPERATOR_COUNTERS:
+			steps = [-front] + STEPS.filter(func(step): return step != -front)
+		var footprint: Array[Vector2i] = editor.cells(key,item)
+		if room.outdoors and not footprint.all(func(tile): return room.cells.has(tile)):
+			continue
+		for tile in footprint:
+			for step: Vector2i in steps:
 				var access: Vector2i = tile+step
-				if kind in Facilities.LAUNDRY_FIXTURES and step != STEPS[posmod(2-item[1],4)]:
+				if step != front and (kind in [Facilities.FITTING_BOOTH,Facilities.SKINCARE_SHELF,Facilities.VANITY] + Facilities.SKINCARE_STATIONS or (kind in [Facilities.BARBECUE,Facilities.BREAD_DISPLAY] and footprint.size() == 2)):
 					continue
-				if kind == "Picnic table" and step != STEPS[posmod(2-item[1],4)] and step != STEPS[posmod(-item[1],4)]:
+				if step != front and kind != Facilities.PRODUCE_DISPLAY and kind in Facilities.LAUNDRY_FIXTURES + Facilities.GROCERY_DISPLAYS + [Facilities.CINEMA_SNACK_STAND,Facilities.STICKER_DISPENSER]:
 					continue
-				if room.cells.has(access) and (reachable.has(access) or (room.outdoors and nav.has_point(id_at(access)))) and edge(tile,access).is_empty():
+				if (item[0] == Facilities.DOUBLE_STUDENT_DESK or kind == Facilities.DRINKING_FOUNTAIN or (kind == "Kiln" and item.size() == 3)) and step != front:
+					continue
+				if kind == "Picnic table" and step != front and step != -front:
+					continue
+				var can_approach := room.reachable_ground.has(access) if room.outdoors else reachable.has(access)
+				if room.cells.has(access) and can_approach and edge(tile,access).is_empty():
 					unreachable_fixtures.erase(key)
 					var slot := {"key":key,"at":access,"face":tile,"id":id}
+					if kind == Facilities.BAKERY_COUNTER:
+						var back: Vector2i = tile-step
+						if room.cells.has(back) and reachable.has(back) and edge(tile,back).is_empty():
+							slot["back"] = back
 					if kind == "Chair":
 						var seat := slot.duplicate()
 						seat["seat"] = tile
 						room.home_meal_seats.append(seat)
 					room.slots.get_or_add(kind,slot)
-					if kind in Facilities.FIXTURES + Facilities.LAUNDRY_FIXTURES + ["Register","Table","Chair","Bed","Mirror",Facilities.MAKEUP_CHAIR,Facilities.BATHTUB,Facilities.WARM_POOL]:
+					if kind in Facilities.FIXTURES + Facilities.LAUNDRY_FIXTURES + Facilities.GROCERY_BROWSING + ["Register","Table","Chair","Bed","Mirror",Facilities.MAKEUP_CHAIR,Facilities.BATHTUB,Facilities.WARM_POOL]:
 						room.service_slots.get_or_add(kind,[]).append(slot)
-					if kind in ["Bed","Fridge"]:
-						var furniture := room.beds if kind == "Bed" else room.fridges
-						furniture.get_or_add(id,slot)
+					if kind == "Bed":
+						room.beds.get_or_add(id,slot)
+						if beds.size() == 2:
+							var upper := slot.duplicate()
+							upper.id = beds[1]
+							room.beds.get_or_add(upper.id,upper)
+							room.service_slots[kind].append(upper)
+					elif kind == "Fridge":
+						room.fridges.get_or_add(id,slot)
 
 	for key: Vector4i in pieces:
 		if key.w == 1 and pieces[key][0] == "Trolley return" and not fixture_rooms.has(key):
@@ -193,14 +294,21 @@ func _init(editor: Node3D) -> void:
 	for room in rooms:
 		add_table_chair_slots(room)
 		room.problem = room_problem(room,Facilities.HOME)
+		# The display fridge can fulfill the grocery requirement without adding a household food store.
+		if room.register_id >= 0 and room.slots.has(Facilities.GLASS_FRIDGE) and (
+			room.structures.is_empty() or structure_types[room.structures[0]] == Facilities.GROCERY):
+			room.slots["Fridge"] = room.slots[Facilities.GLASS_FRIDGE]
 		room.grocery_problem = room_problem(room,Facilities.GROCERY)
 		if room.structures.size() != 1:
 			continue
 		var type: String = structure_types[room.structures[0]]
+		if type == Facilities.CLOTHES_SHOP:
+			set_clothes_shop_slots(room)
+			continue
 		if type == Facilities.MAKEUP:
 			set_makeup_slots(room)
 			continue
-		var data: Dictionary = Facilities.TYPES[type]
+		var data: Dictionary = Facilities.TYPES.get(type,{})
 		if not data.has("role"):
 			continue
 		var fixtures: Array = data.fixtures
@@ -208,8 +316,50 @@ func _init(editor: Node3D) -> void:
 			find_guest_seats(editor,room,type)
 			if room.guest_seats.is_empty():
 				continue
-		var staff_fixture: String = "Register" if type == Facilities.GROCERY else (fixtures[1] if type == "Doctor" else fixtures[0])
-		for staff: Dictionary in room.service_slots.get(staff_fixture,[]):
+		if type == Facilities.CAFE:
+			set_cafe_counter(room)
+			continue
+		if type == Facilities.SKINCARE:
+			room.work_slot = room.slots.get(Facilities.SKINCARE_STATIONS[0],{})
+			continue
+		if type == Facilities.BAKERY:
+			for counter: Dictionary in room.service_slots.get("Takeaway counter",[]):
+				var front := Editor.front_step(pieces[counter.key][1])
+				if counter.at-counter.face != front:
+					continue
+				var back: Vector2i = counter.face-front
+				if room.service_slots["Takeaway counter"].any(func(slot): return slot.key == counter.key and slot.at == back):
+					room.work_slot = counter.merged({"at":back},true)
+					room.guest_seats.append(counter)
+					break
+			continue
+		var staff_fixture: String = fixtures[1] if type == "Doctor" else {
+			Facilities.GROCERY:"Register", Facilities.POTTERY:"Pottery worktable",
+		}.get(type,fixtures[0])
+		var staff_slots: Array = room.service_slots.get(staff_fixture,[])
+		if staff_fixture in Editor.STAFFED_COUNTERS:
+			# Keep the customer side open when the operator can't reach the back.
+			var ranked := [[],[],[]]
+			for slot: Dictionary in staff_slots:
+				var front := Editor.front_step(pieces[slot.key][1])
+				var side: Vector2i = slot.at-slot.face
+				ranked[1+side.x*front.x+side.y*front.y].append(slot)
+			staff_slots = ranked[0] + ranked[1] + ranked[2]
+		elif type == Facilities.SCHOOL:
+			staff_slots = staff_slots.duplicate()
+			staff_slots.sort_custom(func(a,b):
+				var side_a := Editor.front_step(pieces[a.key][1])
+				var side_b := Editor.front_step(pieces[b.key][1])
+				return a.at-a.face == side_a and b.at-b.face != side_b)
+		if type == Facilities.GROCERY:
+			var registers: Array = room.service_slots.get("Register",[])
+			for staff: Dictionary in staff_slots:
+				add_service_station(room,staff,registers)
+			if not room.service_stations.is_empty():
+				continue
+		for staff: Dictionary in staff_slots:
+			if type == Facilities.GYM and room.service_slots.get(Facilities.EXERCISE_MAT,[]).any(func(mat): return mat.at == staff.at):
+				continue
 			if data.has("activity"):
 				var service: Array = room.guest_seats if not room.guest_seats.is_empty() else room.service_slots.get(fixtures[1],[])
 				if not service.any(func(slot): return slot.at != staff.at and (type != "Doctor" or slot.key == staff.key)):
@@ -235,22 +385,76 @@ func _init(editor: Node3D) -> void:
 			add_table_chair_slots(room)
 			if structure_types[room.structures[0]] == Facilities.FARM:
 				room.work_slot = room.slots.get(Facilities.CROP_BED,{})
+	for room in rooms:
+		if (room.structures.any(func(id): return structure_types[id] == Facilities.HOME)
+				or (room.structures.is_empty() and not room.bed_locations.is_empty())):
+			index_home(room)
+	for id: String in structure_types:
+		if structure_types[id] == Facilities.HOME and not structure_rooms.has(id):
+			var room := Room.new()
+			var anchor: Vector2i = editor.structures[id].cell
+			for cell: Vector2i in enclosed.get(anchor,[]):
+				room.cells[cell] = true
+			if not room.cells.is_empty():
+				index_home(room)
+	nav.home_points = home_points
+	path_nav.home_points = home_points
+
+func set_cafe_counter(room) -> void:
+	var seats: Array = room.service_slots.get("Café table",[]).filter(func(seat): return seat.has("chair"))
+	var machine := Facilities.ESPRESSO_MACHINE
+	var counters: Array = room.service_slots.get("Register",[])
+	var brew_slots: Array = room.service_slots.get(machine,[]).duplicate()
+	brew_slots.sort_custom(func(a,b):
+		return a.at-a.face == Editor.front_step(pieces[a.key][1]) and b.at-b.face != Editor.front_step(pieces[b.key][1]))
+	for customer: Dictionary in counters:
+		var front := Editor.front_step(pieces[customer.key][1])
+		for staff: Dictionary in counters:
+			if staff.key != customer.key or staff.face != customer.face or staff.at == customer.at:
+				continue
+			if customer.at-customer.face != front or staff.at-staff.face != -front:
+				continue
+			if not seats.any(func(seat): return seat.at != staff.at and seat.at != customer.at):
+				continue
+			for brew: Dictionary in brew_slots:
+				if brew.at == customer.at or route(Editor.center(staff.at),Editor.center(brew.at),{},[customer.at]).is_empty():
+					continue
+				room.espresso_slot = brew
+				room.work_slot = staff
+				room.cafe_counter = customer
+				return
+
+func index_home(room: Room) -> void:
+	private_homes.append(room)
+	for cell: Vector2i in room.cells:
+		home_points[id_at(cell)] = room
+
+func home_at(cell: Vector2i) -> Room:
+	return home_points.get(id_at(cell)) if Editor.on_board(cell) else null
 
 func table_at_chair(chair: Vector2i, turn: int, kinds := MEAL_TABLES) -> Vector4i:
+	var tile := table_tile_at_chair(chair,turn,kinds)
+	return occupied[Vector2i(tile.y,tile.z)] if tile != Editor.NONE else Editor.NONE
+
+func table_tile_at_chair(chair: Vector2i, turn: int, kinds := MEAL_TABLES) -> Vector4i:
 	for offset in [0,1,-1,2]:
 		var face: Vector2i = chair+STEPS[posmod(2-turn+offset,4)]
-		var key := Vector4i(0,face.x,face.y,1)
+		var key: Vector4i = occupied.get(face,Editor.NONE)
 		if Facilities.fixture_kind(pieces.get(key,[""])[0]) in kinds and edge(chair,face).is_empty():
-			return key
+			return Vector4i(0,face.x,face.y,1)
 	return Editor.NONE
 
 func add_table_chair_slots(room: Room) -> void:
 	for option: Dictionary in room.service_slots.get("Chair",[]):
-		var key := table_at_chair(option.face,pieces[option.key][1])
+		var tile := table_tile_at_chair(option.face,pieces[option.key][1])
+		if tile == Editor.NONE:
+			continue
+		var face := Vector2i(tile.y,tile.z)
+		var key: Vector4i = occupied[face]
 		if fixture_rooms.get(key) != room:
 			continue
 		var kind := Facilities.fixture_kind(pieces[key][0])
-		var slot := {"key":key,"at":option.at,"face":Vector2i(key.y,key.z),"id":"","chair":option.key}
+		var slot := {"key":key,"at":option.at,"face":face,"id":"","chair":option.key}
 		room.slots.get_or_add(kind,slot)
 		room.service_slots.get_or_add(kind,[]).push_front(slot)
 		unreachable_fixtures.erase(key)
@@ -271,9 +475,12 @@ func find_guest_seats(editor: Node3D, room: Room, type: String) -> void:
 			while room.cells.has(face) and edge(face-front,face).is_empty():
 				for offset: Vector2i in [Vector2i.ZERO,side,-side]:
 					var tile := face+offset
-					var item: Array = pieces.get(Vector4i(0,tile.x,tile.y,1),[""])
+					var key := Vector4i(0,tile.x,tile.y,1)
+					var item: Array = pieces.get(key,[""])
 					if room.cells.has(tile) and item[0] == "Movie screen" and posmod(item[1]-turn,4) == 2 and (offset == Vector2i.ZERO or edge(face,tile).is_empty()):
-						screen = tile
+						var leader: Vector4i = editor.movie_screens[key][0]
+						screen = Vector2i(leader.y,leader.z)
+						unreachable_fixtures.erase(key)
 						break
 				if screen != null:
 					break
@@ -359,24 +566,64 @@ func set_makeup_slots(room: Room) -> void:
 	for staff: Dictionary in chairs:
 		if not mirrors.any(func(mirror): return Vector2(mirror.face-staff.face).length_squared() <= 2.0):
 			continue
-		for guest: Dictionary in chairs:
-			if guest.key == staff.key and guest.at != staff.at:
-				room.makeup_slots.append(guest)
-		if not room.makeup_slots.is_empty():
+		add_service_station(room,staff,chairs)
+
+func add_service_station(room: Room, staff: Dictionary, guests: Array) -> void:
+	if room.service_stations.any(func(station): return station.staff.key == staff.key or staff.at in [station.staff.at,station.guest.at]):
+		return
+	for guest: Dictionary in guests:
+		if guest.key != staff.key or guest.at == staff.at:
+			continue
+		if room.service_stations.any(func(station): return guest.at in [station.staff.at,station.guest.at]):
+			continue
+		if room.service_stations.is_empty():
 			room.work_slot = staff
-			return
+		room.service_stations.append({"staff":staff,"guest":guest})
+		return
+
+func map_outdoor_access(room: Room, farmer_can_open_gate: bool) -> void:
+	for tile: Vector2i in room.cells:
+		for step: Vector2i in STEPS:
+			var outside := tile+step
+			var gate: Array = pieces.get(Editor.edge_key(tile,outside),[""])
+			if room.cells.has(outside) or enclosed.has(outside):
+				continue
+			var passable := connected(tile,outside)
+			if farmer_can_open_gate and gate[0] in Editor.GATES and not Editor.gate_is_open(gate):
+				passable = Editor.WORLD.has_point(outside) and nav.has_point(id_at(tile)) \
+					and nav.has_point(id_at(outside)) and street_allows(tile,outside)
+			if passable:
+				room.entrances.append(tile)
+				room.reachable_ground[tile] = true
+				break
+	var queue := room.entrances.duplicate()
+	for tile: Vector2i in queue:
+		for step: Vector2i in STEPS:
+			var neighbor := tile+step
+			if room.cells.has(neighbor) and not room.reachable_ground.has(neighbor) and connected(tile,neighbor):
+				room.reachable_ground[neighbor] = true
+				queue.append(neighbor)
 
 func room_has_access(room: Room) -> bool:
-	return room.structures.size() <= 1 and (room.outdoors or not room.entrances.is_empty())
+	return room.structures.size() <= 1 and not room.entrances.is_empty()
+
+func room_has_shared_lift(room: Room) -> bool:
+	return room != null and room.cells.keys().any(
+		func(cell): return lift_links.has(cell) and Editor.lift_at(pieces,cell) == Editor.LIFT)
 
 func room_access_issue(room: Room) -> String:
 	if room.structures.size() > 1:
 		return "Separate the designated structures"
 	if room_has_access(room):
 		return ""
+	if room.outdoors:
+		return "Leave a clear way in from outside"
 	if room.cells.keys().all(func(cell): return Editor.story_of(cell) > 0):
 		return "Connect this story to a road entrance with lifts"
 	return "Add an exterior door" if room.doors.is_empty() else "Connect the door to a road or sidewalk"
+
+static func playground_has_equipment(room: Room) -> bool:
+	return room != null and Facilities.PLAY_EQUIPMENT.any(func(item): return room.slots.has(item))
 
 func room_problem(room: Room, type: String, for_move_in := true) -> String:
 	if not room.structures.is_empty() and (room.structures.size() > 1 or structure_types[room.structures[0]] != type):
@@ -384,12 +631,41 @@ func room_problem(room: Room, type: String, for_move_in := true) -> String:
 	var access_issue := room_access_issue(room)
 	if not access_issue.is_empty():
 		return access_issue
+	if type == Facilities.SHARED_LOBBY and not room_has_shared_lift(room):
+		return "Connect matching shared lifts"
+	if type == Facilities.PLAYGROUND:
+		return "" if playground_has_equipment(room) else "Add one reachable piece of play equipment"
 	for item: String in Facilities.TYPES[type].fixtures:
 		if item == Facilities.BATHTUB and not for_move_in:
 			continue
 		if not room.slots.has(item) and not (item in ["Dining table","Movie screen"] and not room.guest_seats.is_empty()):
 			return "Add a reachable " + item.to_lower()
 	return ""
+
+func set_clothes_shop_slots(room: Room) -> void:
+	for customer: Dictionary in room.service_slots.get("Register",[]):
+		var front := Editor.front_step(pieces[customer.key][1])
+		if customer.at-customer.face != front:
+			continue
+		for staff: Dictionary in room.service_slots["Register"]:
+			if staff.key != customer.key or staff.at-staff.face != -front:
+				continue
+			for mirror: Dictionary in room.service_slots.get("Fitting mirror",[]):
+				var facing := Editor.front_step(pieces[mirror.key][1])
+				if mirror.at-mirror.face != facing or mirror.at in [staff.at,customer.at]:
+					continue
+				for booth: Dictionary in room.service_slots.get(Facilities.FITTING_BOOTH,[]):
+					if booth.at in [mirror.at,staff.at,customer.at]:
+						continue
+					for step: Vector2i in [facing,Vector2i(-facing.y,facing.x),Vector2i(facing.y,-facing.x)]:
+						var assistant: Vector2i = mirror.at+step
+						if assistant in [booth.at,customer.at] or not room.cells.has(assistant) or not connected(mirror.at,assistant):
+							continue
+						if route(Editor.center(booth.at),Editor.center(mirror.at),{},[assistant]).is_empty():
+							continue
+						room.work_slot = staff
+						room.fitting = {"booth":booth,"mirror":mirror,"assistant":assistant,"register":customer}
+						return
 
 func structure_id(cell: Vector2i) -> String:
 	var room: Room = room_at.get(cell)
@@ -417,7 +693,9 @@ func surface(cell: Vector2i) -> String:
 
 func edge(a: Vector2i,b: Vector2i) -> String:
 	var item: Array = pieces.get(Editor.edge_key(a,b),[""])
-	return "" if Editor.gate_is_open(item) else item[0]
+	if Editor.gate_is_open(item):
+		return ""
+	return "Door" if item[0] in Editor.Cottage.DOORS else item[0]
 
 func find_paving(sidewalks: Dictionary) -> void:
 	var queue: Array[Vector2i] = []
@@ -428,15 +706,17 @@ func find_paving(sidewalks: Dictionary) -> void:
 	for cell in queue:
 		for step: Vector2i in STEPS:
 			var neighbor := cell+step
-			if BOARD.has_point(neighbor) and not paving.has(neighbor) and not blocked(neighbor) and surface(neighbor) == "Path" and edge(cell,neighbor).is_empty():
+			if BOARD.has_point(neighbor) and not paving.has(neighbor) and not blocked(neighbor) and surface(neighbor) in Editor.OUTDOOR_SURFACES and edge(cell,neighbor).is_empty():
 				paving[neighbor] = true
 				queue.append(neighbor)
 
 func blocked(cell: Vector2i) -> bool:
+	if lap_water.has(cell) or bus_parking.has(cell):
+		return true
 	if not occupied.has(cell):
 		return false
 	var item: String = pieces[occupied[cell]][0]
-	return item != Facilities.PAW_SCALE and (enclosed.has(cell) or item not in Editor.OUTDOOR_LIGHTS)
+	return item not in [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT] + Facilities.BINS and (enclosed.has(cell) or item not in Editor.OUTDOOR_LIGHTS)
 
 func id_at(cell: Vector2i) -> int:
 	return (cell.y-BOARD.position.y)*BOARD.size.x + cell.x-BOARD.position.x
@@ -493,6 +773,8 @@ func build_navigation(sidewalks: Dictionary) -> void:
 func street_allows(a: Vector2i, b: Vector2i) -> bool:
 	if a == b:
 		return true
+	if bus_parking.has(b):
+		return false
 	var step := (b-a).abs()
 	for cell: Vector2i in [a,b]:
 		if asphalt.has(cell) and crossings.get(cell) != step:
@@ -539,7 +821,7 @@ func connect_trolley(key: Vector4i) -> void:
 		if best == null and room_has_access(nearest):
 			unreachable_fixtures[key] = true
 
-func farm_route(start: Vector3, destination: Vector3, farm: String) -> Array[Vector3]:
+func farm_route(start: Vector3, destination: Vector3, farm: String, blocked_homes: Dictionary) -> Array[Vector3]:
 	var added: Array[Vector2i] = []
 	for key: Vector4i in pieces:
 		if pieces[key][0] not in Editor.GATES or Editor.gate_is_open(pieces[key]):
@@ -556,24 +838,54 @@ func farm_route(start: Vector3, destination: Vector3, farm: String) -> Array[Vec
 			path_nav.connect_points(ids.x,ids.y)
 		added.append(ids)
 	# The extra links exist only during the farmer's route search.
-	var points := route(start,destination)
+	var points := route(start,destination,blocked_homes)
 	for ids in added:
 		nav.disconnect_points(ids.x,ids.y)
 		if path_nav.get_point_count() > 0:
 			path_nav.disconnect_points(ids.x,ids.y)
 	return points
 
-func route(start: Vector3, destination: Vector3) -> Array[Vector3]:
+func route(start: Vector3, destination: Vector3, blocked_homes := {}, blocked_room: Array = [], ignore_shop_locks := false) -> Array[Vector3]:
+	nav.ignore_shop_locks = ignore_shop_locks
+	path_nav.ignore_shop_locks = ignore_shop_locks
+	nav.blocked_homes = blocked_homes
+	path_nav.blocked_homes = blocked_homes
+	var blocked_points := {}
+	for cell: Vector2i in blocked_room:
+		blocked_points[id_at(cell)] = true
+	nav.blocked_room = blocked_points
+	path_nav.blocked_room = blocked_points
+	nav.neighbor_filter_enabled = not blocked_homes.is_empty() or not blocked_points.is_empty() or not nav.closed_shops.is_empty()
+	path_nav.neighbor_filter_enabled = nav.neighbor_filter_enabled
+	var points := _find_route(start,destination)
+	nav.neighbor_filter_enabled = false
+	path_nav.neighbor_filter_enabled = false
+	nav.ignore_shop_locks = false
+	path_nav.ignore_shop_locks = false
+	return points
+
+func _find_route(start: Vector3, destination: Vector3) -> Array[Vector3]:
 	var points: Array[Vector3] = []
 	var story := Editor.story_at(start.y)
 	var bounds := Editor.story_bounds(story)
 	var from := Editor.cell_at(start).clamp(bounds.position,bounds.end-Vector2i.ONE)
 	var to := Editor.cell_at(destination)
-	if not Editor.on_board(to) or not nav.has_point(id_at(to)):
+	if not Editor.on_board(to) or not nav.has_point(id_at(to)) or nav.blocked_homes.has(home_at(to)):
 		return points
 	var start_id := id_at(from)
 	if not nav.has_point(start_id):
 		start_id = nav.get_closest_point(Editor.center(from))
+		if start_id >= 0 and nav._filter_neighbor(id_at(from),start_id):
+			start_id = -1
+			var distance := INF
+			for point: int in nav.get_point_ids():
+				var at := nav.get_point_position(point)
+				if Editor.story_at(at.y) != story or nav._filter_neighbor(id_at(from),point):
+					continue
+				var gap := at.distance_squared_to(start)
+				if gap < distance:
+					distance = gap
+					start_id = point
 		if start_id >= 0 and Editor.story_at(nav.get_point_position(start_id).y) != story:
 			return points
 	if start_id < 0:

@@ -33,6 +33,14 @@ func run() -> void:
 	var cinema := editor.structure_template(Vector2i(-23,1),Facilities.CINEMA)
 	var chef_house := editor.structure_template(Vector2i(-29,1),Facilities.HOME)
 	var layout := editor.pieces.duplicate()
+	var back_door := Vector4i(0,23,1,3)
+	var front_door := Vector4i(0,23,4,3)
+	layout[back_door] = ["Door",0]
+	for x in range(23,28):
+		for z in [0,5]:
+			layout[Vector4i(0,x,z,0)] = ["Path",0]
+	for z in range(1,5):
+		layout[Vector4i(0,27,z,0)] = ["Path",0]
 	for x in range(1,7):
 		for z in range(1,5):
 			layout[Vector4i(0,x,z,0)] = ["Oak floor",0]
@@ -51,6 +59,8 @@ func run() -> void:
 	layout[Vector4i(0,1,4,1)] = [Facilities.BATHTUBS[0],0]
 	layout[Vector4i(0,4,1,1)] = [Facilities.WASHER,0]
 	layout[Vector4i(0,5,2,1)] = [Facilities.DRYER,0]
+	var basket_id := editor.new_piece_id()
+	layout[Vector4i(0,5,4,1)] = [Facilities.LAUNDRY_BASKET,3,basket_id]
 	editor.apply(layout)
 	var host := town.residents[0]
 	var guest := town.residents[1]
@@ -74,7 +84,8 @@ func run() -> void:
 		routine.cancel("Sleep")
 		routine.needs.Tiredness = 100.0
 		routine.evening_outing_day = 0
-	first.last_laundry_day = 0
+		routine.sunset_attended_day = 0
+	first.laundry_contribution_day = 0
 	home.change_friendship(host,guest,home.MAX_HEARTS)
 	host.position = editor.center(Vector2i(4,5))
 	guest.position = editor.center(Vector2i(11,5))
@@ -82,6 +93,11 @@ func run() -> void:
 	chef.position = editor.center(Vector2i(-27,5))
 	var store = home.graph.structure_rooms[grocery]
 	check(home.grocery_ready(store),"grocery is open before six")
+	var front := editor.center(Vector2i(23,4))
+	var back := editor.center(Vector2i(23,0))
+	var inside := editor.center(Vector2i(23,3))
+	check(home.town_route(front,back,guest).any(func(at): return home.location_at(at) == store),
+		"the open grocery is the shortest route between these two paths")
 	second.buy(store.register_id,"Milk")
 	home.game_time = home.CLOSING
 	var evening_starts := {}
@@ -95,6 +111,15 @@ func run() -> void:
 	check(evening_starts.values().size() == 3 and evening_starts.values().min() != evening_starts.values().max(),"residents stagger when they start their evening routines")
 	check(not home.grocery_ready(store) and home.product_stock(store.register_id,"Milk") == home.GROCERY_STOCK and second.checkout_plot < 0,
 		"closing cancels an in-progress shopping trip before checkout")
+	var detour := home.town_route(front,back,guest)
+	check(not detour.is_empty() and not detour.any(func(at): return home.location_at(at) == store),
+		"after-hours routes go around the grocery")
+	check(town.constrain_street_step(front,inside) == front and town.constrain_street_step(inside,front) == front
+		and not home.town_route(inside,front,guest).is_empty(),"the locked door blocks entry but allows an occupant to leave")
+	for key in [front_door,back_door]:
+		var panel: Node3D = home.shop_door_art.get(key)
+		check(panel != null and panel.visible and panel.get_children().any(func(part): return part is Label3D and part.text == "CLOSED"),
+			"each locked entrance has a visible CLOSED sign")
 	check(first.message == "Watching TV" and second.message == "Watching TV with "+host.resident_name and host.sitting and guest.sitting,
 		"friends from separate homes share the host’s TV")
 	check(third.message == "Using an iPad in bed" and tablet_user.sitting and is_instance_valid(third.food),
@@ -112,12 +137,15 @@ func run() -> void:
 			break
 	check(home.food_stock(home_fridge) == portions-1 and first.visit_id.is_empty(),
 		"a hungry resident gets a snack from their own stocked fridge after closing time")
-	first.last_laundry_day = -1
+	home.laundry_baskets[basket_id] = Facilities.LAUNDRY_CAPACITY
 	for frame in 1250:
 		await physics_frame
-		if first.last_laundry_day == 0:
+		if home.laundry_baskets.get(basket_id,0) == 0 and home.Routine.LAUNDRY not in first.queue:
 			break
-	check(first.last_laundry_day == 0,"residents complete laundry at home in the evening")
+	check(home.laundry_baskets.get(basket_id,0) == 0 and first.laundry_step == home.Routine.LaundryStep.WASH,
+		"a resident completes a full household load at home in the evening")
+	# Start the dinner scenario at 18:00 so it has time to finish before 20:30.
+	home.game_time = home.CLOSING
 	portions = home.food_stock(dining_fridge)
 	var guest_fridge: String = second.residence_room().fridges.keys()[0]
 	home.set_food(guest_fridge,0)
@@ -131,7 +159,7 @@ func run() -> void:
 		if home.food_stock(dining_fridge) < portions and second.needs.Hunger > 80.0:
 			break
 	check(finished_tired_dinner and home.food_stock(dining_fridge) < portions and second.needs.Hunger > 80.0,
-		"a tired diner finishes an evening meal when there is time before midnight")
+		"a tired diner finishes an evening meal when there is time before 20:30")
 	for frame in 900:
 		await physics_frame
 		if second.message == "Sleeping in bed":
@@ -156,7 +184,7 @@ func run() -> void:
 	check(not guest.sitting and second.evening_host == null and not editor.nodes[screen].get_meta("screening",false),
 		"midnight ends the visit and stops the TV")
 	check(not home.facility_ready(restaurant) and not home.facility_ready(cinema) and not home.facility_ready(arcade),
-		"evening venues close at midnight")
+		"all evening venues are closed by midnight")
 	var slept := false
 	var frames := 1
 	while not home.services_open() and frames < 500:
@@ -165,8 +193,10 @@ func run() -> void:
 		if second.message == "Sleeping in bed" and home.location_at(guest.position) == home.bed_plot(second.bed_id):
 			slept = true
 	check(slept,"the visitor returns to their own home and sleeps before morning")
-	check(frames in range(478,483) and floori(home.game_time/home.DAY) == 1 and home.grocery_ready(store),
-		"the clock takes eight seconds to reach 08:00 on the next day and services reopen")
+	check(frames in range(478,483) and floori(home.game_time/home.DAY) == 1 and not home.grocery_ready(store),
+		"the clock reaches 08:00 after eight seconds but the grocery stays locked")
+	check(home.opening_shop_for(guest) != grocery and home.town_route(front,inside,guest).is_empty(),
+		"a customer cannot open or enter the grocery before the grocer arrives")
 	check(guest.visual.rotation.x > -1.0 and "Sleep" not in second.queue,"residents wake when the new day starts")
 	var morning_starts := {}
 	var morning_activities := {}
@@ -185,6 +215,24 @@ func run() -> void:
 	check(morning_activities.get(first) == "Eating breakfast" and home.food_stock(home_fridge) == breakfast_stock-1
 		and morning_activities.get(second) == "Soaking in the bathtub" and morning_activities.get(third) == "Getting dressed",
 		"residents eat breakfast, wash or dress according to their needs")
+	for frame in 1800:
+		await physics_frame
+		if home.grocery_ready(store):
+			break
+	check(home.grocery_ready(store) and home.shop_open_day.get(grocery) == 1
+		and not home.shop_door_art.has(front_door) and not home.shop_door_art.has(back_door),
+		"the assigned grocer walks to a door, unlocks the shop and clears both signs")
+	check(town.constrain_street_step(front,inside) == inside and not home.town_route(front,inside,guest).is_empty(),
+		"visitors can enter again after the grocer opens")
+	check(home.save_state(),"save the reopened grocery")
+	var resumed := Town.new()
+	resumed.editor.path = town.editor.path
+	resumed.home.path = town.home.path
+	resumed.wardrobe_save_path = town.wardrobe_save_path
+	root.add_child(resumed)
+	check(resumed.home.shop_open_day.get(grocery) == 1 and resumed.home.facility_ready(grocery),
+		"reloading that morning keeps the grocery unlocked")
+	resumed.free()
 	home.game_time = home.CLOSING-1.0
 	home.advance_clock(31.0)
 	check(is_equal_approx(home.game_time,20.0*home.HOUR),"the evening clock runs four times faster than daytime")
@@ -196,7 +244,6 @@ func run() -> void:
 			routine.cancel(action)
 		routine.relocate(editor.center(Vector2i(-12,5)))
 		routine.next_outing.clear()
-		routine.last_laundry_day = floori(home.game_time/home.DAY)
 		for need: String in routine.needs:
 			routine.needs[need] = 90.0
 	first.choose_activity()
@@ -212,6 +259,42 @@ func run() -> void:
 		"last call considers the route while the venue is still open")
 	check(town._open_facility(arcade,host) and town.hud.facility_visit.disabled and "midnight" in town.hud.facility_visit.tooltip_text,
 		"the venue panel explains why it is too late to send the selected resident")
+
+	home.game_time = home.DAY*4+home.CLOSING-1.0
+	# This scenario starts late in a day when the cinema attendant has already opened.
+	home.unlock_shop(cinema)
+	town.select_index(0)
+	town.set_view(Town.View.PLAY)
+	var counter := editor.center(home.cinema_ticket_slot(cinema).at)
+	first.relocate(counter)
+	second.relocate(editor.center(second.residence_room().beds[second.bed_id].at))
+	second.needs.Tiredness = 10.0
+	check(first.visit_facility(cinema),"queue a cinema visit just before evening")
+	home.game_time = home.DAY*4+home.CLOSING
+	for frame in 120:
+		await physics_frame
+		if first.service_call == cinema:
+			break
+	check(first.service_call == cinema and first.collecting_ticket,"the visitor calls for help at the ticket counter")
+	for frame in 120:
+		await physics_frame
+		if second.message == "Sleeping in bed" and first.service_call.is_empty():
+			break
+	check(second.message == "Sleeping in bed" and home.workplace_ready(cinema),"the cinema worker goes to bed while the cinema is still open")
+	check(first.queue.is_empty() and first.service_call.is_empty() and first.counter_line.is_empty(),
+		"nighttime sleep cancels the ticket wait and frees the counter line")
+
+	check(home.assign_facility(cinema,chef,true),"assign a backup cinema worker")
+	chef_routine.relocate(home.service_target(cinema))
+	chef_routine.needs.Tiredness = 100.0
+	first.relocate(counter)
+	check(first.visit_facility(cinema),"queue a cinema visit with an awake backup")
+	for frame in 120:
+		await physics_frame
+		if not first.collecting_ticket:
+			break
+	check(second.message == "Sleeping in bed" and first.visit_id == cinema and not first.collecting_ticket,
+		"an awake backup serves the visitor while the other worker sleeps")
 	town.free()
 	for suffix in [".plots",".home",".wardrobe"]:
 		DirAccess.remove_absolute(path+suffix)

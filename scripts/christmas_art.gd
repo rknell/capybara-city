@@ -1,21 +1,21 @@
 extends RefCounted
 
 const Art = preload("res://scripts/toy_art.gd")
+const Landscape = preload("res://scripts/landscape_art.gd")
 const TREE := "Capybara Christmas tree"
 const WREATH := "Christmas wreath"
 const LIGHTS := "Fairy lights"
 const PRESENTS := "Wrapped presents"
 const WALL_DECOR := [WREATH,LIGHTS]
 const DECOR := [TREE,WREATH,LIGHTS,PRESENTS]
-static var pine := CylinderMesh.new()
+const PATTERNS := ["Steady","Twinkle","Chase"]
+const PALETTES := {"Multicolour":["ff646d","86f7ad","79cfff","ffda86"],"Warm gold":["ffdb8d"],
+	"Red and green":["ff646d","86f7ad"],"Icy blue":["8bbcff","b3f4ff","fff7e8"]}
+const DEFAULT_LIGHTS := Vector2i(1,0)
+const GIFT_POSITION := Vector3(.16,.15,-.06)
 static var bulb := StandardMaterial3D.new()
 
 static func _static_init() -> void:
-	pine.top_radius = .08
-	pine.bottom_radius = .5
-	pine.height = 1.0
-	pine.radial_segments = 14
-	pine.rings = 1
 	bulb.albedo_color = Color("ffe8a7")
 	bulb.emission_enabled = true
 	bulb.emission = Color("ffce7d")
@@ -29,25 +29,58 @@ static func parcel(parent: Node3D, at: Vector3, size: Vector3, paper: String, ri
 		var bow := Art.oval(parent,at+Vector3(side*size.x*.14,size.y*.53,0),size*Vector3(.34,.24,.27),ribbon)
 		bow.rotation.z = side*.38
 
-static func draw(parent: Node3D, item: String, side: float) -> void:
+static func valid_lights(value: Variant) -> bool:
+	return value is Vector2i and value.x >= 0 and value.x < PATTERNS.size() and value.y >= 0 and value.y < PALETTES.size()
+
+static func light_settings(item: Array) -> Vector2i:
+	return item[2] if item.size() == 3 else DEFAULT_LIGHTS
+
+static func animate_lights(elapsed: float, bulbs: Array[StandardMaterial3D], pattern: int) -> void:
+	for i in bulbs.size():
+		var phase := elapsed*TAU + i*TAU/8.0
+		var brightness := 1.0
+		match pattern:
+			1:
+				brightness = .2 + .8*pow(.5+.5*sin(phase+i*TAU/5.0),2.0)
+			2:
+				brightness = .14 + .86*pow(.5+.5*cos(phase),5.0)
+		bulbs[i].emission_energy_multiplier = 1.35*brightness
+		bulbs[i].albedo_color = bulbs[i].emission * lerpf(.36,1.0,brightness)
+
+static func inspection_gift(parent: Node3D) -> Node3D:
+	var gift := Node3D.new()
+	gift.name = "InspectionGift"
+	parent.add_child(gift)
+	parcel(gift,Vector3.ZERO,Vector3(.26,.30,.25),"4f8f71","f8ce83")
+	return gift
+
+static func draw(parent: Node3D, item: String, side: float, settings := DEFAULT_LIGHTS, live := false) -> void:
 	match item:
 		TREE:
+			var palette: Array = PALETTES.values()[settings.y]
+			var bulbs: Array[StandardMaterial3D] = []
 			Art.disc(parent,Vector3.UP*.08,Vector3(.39,.16,.39),"ac4e55")
-			Art.disc(parent,Vector3.UP*.22,Vector3(.12,.28,.12),"98644d")
+			Landscape.tree_limb(parent,Vector3.UP*.14,Vector3.UP*.42,.15,"9d674b")
 			for tier: int in range(3):
 				var width := .76-tier*.17
 				var height := .53+tier*.29
-				Art.piece(parent,pine,Vector3.UP*height,Vector3(width,.62,width),["326451","3c7c60","519270"][tier])
+				Art.piece(parent,Landscape.pine_tier,Vector3.UP*height,Vector3(width,.62,width),["416b54","548460","6f9a6d"][tier])
 				for ornament: int in range(8):
 					var angle := TAU*ornament/8.0 + tier*.43
 					var radial := Vector3(sin(angle),0,cos(angle))
-					var at := radial*(width*.38)+Vector3.UP*(height-.16)
+					var at := radial*(width*.45)+Vector3.UP*(height-.16)
 					if ornament%2 == 0:
 						var orange := Art.disc(parent,at,Vector3(.092,.022,.092),"ed9d50")
 						orange.basis = Basis(Vector3.UP,angle)*Basis(Vector3.RIGHT,PI/2)*orange.basis
 						Art.oval(parent,at+radial*.013,Vector3.ONE*.049,"ffd89c")
 					else:
-						Art.oval(parent,at,Vector3.ONE*.044,"ffe8a7").material_override = bulb
+						var light := bulb.duplicate() as StandardMaterial3D
+						light.emission = Color(palette[bulbs.size()%palette.size()])
+						Art.oval(parent,at+radial*.023,Vector3.ONE*.058,"ffe8a7").material_override = light
+						bulbs.append(light)
+			animate_lights(0.0,bulbs,settings.x)
+			if live and settings.x != 0:
+				parent.create_tween().set_loops().tween_method(animate_lights.bind(bulbs,settings.x),0.0,1.0,2.1)
 			var top := Vector3.UP*1.46
 			Art.oval(parent,top,Vector3(.24,.18,.17),"f0bb63")
 			for ear: float in [-1.0,1.0]:
@@ -76,5 +109,5 @@ static func draw(parent: Node3D, item: String, side: float) -> void:
 			Art.box(parent,(previous+end)*.5,Vector3(previous.distance_to(end),.014,.015),"355849").rotation.z = atan2(end.y-previous.y,end.x-previous.x)
 		PRESENTS:
 			parcel(parent,Vector3(-.14,.11,.08),Vector3(.29,.22,.28),"b84055","ffe3a3")
-			parcel(parent,Vector3(.16,.15,-.06),Vector3(.26,.30,.25),"4f8f71","f8ce83")
+			inspection_gift(parent).position = GIFT_POSITION
 			parcel(parent,Vector3(-.13,.28,.08),Vector3(.18,.12,.19),"e79b74","fff0c5")

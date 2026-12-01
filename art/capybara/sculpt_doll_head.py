@@ -27,30 +27,45 @@ def ink(base, accent, blend):
 
 
 def head(p):
-    skull = egg(p, (0,1.187,.028), (.419,.366,.386))
-    bridge = egg(p, (0,1.134,.255), (.346,.278,.327), 2.15)
-    muzzle = egg(p, (0,1.103,.452), (.258,.205,.190), 2.75)
-    shape = join(join(skull, bridge, .085), muzzle, .071)
-    # Paired shallow nostril hollows and a gently divided upper lip.
     x, y, z = p.T
-    hollow = .023 * np.exp(-((abs(x)-.131)/.032)**2 - ((y-1.159)/.024)**2)
-    groove = .005 * np.exp(-(x/.018)**2 - ((y-1.088)/.065)**2)
-    return shape + (hollow + groove) * ease(.50,.605,z)
+    # The crown leans toward the nose. The full rear cheek sits low against the collar.
+    cheek_coords = np.column_stack((x, y - .075*z, z - .20*(y-1.19)))
+    cheeks = egg(cheek_coords, (0,1.196,-.029), (.475,.350,.464), 2.20)
+    jaw = egg(p, (0,1.085,.200), (.368,.209,.303), 2.36)
+    bridge = egg(p, (0,1.230,.289), (.304,.252,.243), 2.14)
+    return join(join(cheeks, jaw, .066), bridge, .094)
 
 
-def head_color(p):
+def muzzle(p):
+    # A single smooth bridge divides into two soft, pendant pads below the nostrils.
     x, y, z = p.T
-    dusk = .88 * ease(.36,.635,z) * (1 - .66*ease(1.23,1.36,y))
-    return ink((.742,.552,.397), (.554,.380,.286), dusk)
+    pad = egg(p, (0,1.203,.454), (.263,.240,.164), 2.44)
+    # The lower edge is higher at the centre, and the pad recedes along the crease.
+    cleft = .018 * np.exp(-(x/.052)**2) * (1-ease(1.008,1.148,y))
+    groove = .014 * np.exp(-(x/.020)**2) * (1-ease(1.098,1.233,y))
+    nostril_y = 1.297 + .38*(abs(x)-.132)
+    hollow = .006 * np.exp(-((abs(x)-.132)/.031)**2 - ((y-nostril_y)/.016)**2)
+    return pad + cleft + (hollow + groove) * ease(.480,.550,z)
 
 
 def ear_field(q):
-    # Pinna leans out and opens toward the muzzle.
-    x,y,z = q.T
-    centered = np.stack((x-.257-.24*(y-1.49),y,z),axis=-1)
-    shape = egg(centered,(0,1.482,-.018),(.093,.112,.071))
-    cup = egg(centered,(0,1.503,.057),(.066,.077,.045))
+    # Each ear is a little rounded dish, open toward both the viewer and the side.
+    x,y,z = (q - (.337,1.518,-.174)).T
+    rim_x = .945*x - .327*z - .23*y
+    depth = .327*x + .945*z
+    local = np.column_stack((rim_x, y, depth))
+    shape = egg(local, (0,0,0), (.098,.104,.072))
+    cup = egg(local, (.002,.012,.066), (.062,.068,.041))
     return np.maximum(shape, -cup)
+
+
+def ear_color(q):
+    x, y, z = (q - (.337,1.518,-.174)).T
+    across = .945*x - .327*z - .23*y
+    depth = .327*x + .945*z
+    cup_radius = np.sqrt(((across-.002)/.067)**2 + ((y-.012)/.074)**2)
+    inside = (1-ease(.45,1.12,cup_radius)) * ease(-.012,.014,depth)
+    return ink((.752,.540,.364), (.584,.369,.240), inside * (.77+.23*ease(-.035,.045,y)))
 
 
 def sculpt(name, center, field, pigment, rings=48, sides=72):
@@ -66,7 +81,7 @@ def sculpt(name, center, field, pigment, rings=48, sides=72):
         lo = np.where(inside,t,lo)
         hi = np.where(inside,hi,t)
     xyz = center + direction * ((lo+hi)*.5)[:,None]
-    mesh(name,xyz,pigment(xyz),rings,sides)
+    return mesh(name,xyz,pigment(xyz),rings,sides)
 
 
 def contour(name, field, bounds, pigment, step):
@@ -116,7 +131,7 @@ def mesh(name, xyz, colors, rings, sides):
             a, b = j*sides+i, j*sides+(i+1)%sides
             quad = [remap[k] for k in (a,b,b+sides,a+sides)]
             faces.append(list(dict.fromkeys(quad)))
-    write_mesh(name,xyz[used],colors[used],faces)
+    return write_mesh(name,xyz[used],colors[used],faces)
 
 
 def write_mesh(name, xyz, colors, faces):
@@ -132,6 +147,7 @@ def write_mesh(name, xyz, colors, faces):
     obj = bpy.data.objects.new(name,shape)
     bpy.context.scene.collection.objects.link(obj)
     shape.materials.append(material)
+    return obj
 
 
 material = bpy.data.materials.new("Painted clay")
@@ -142,13 +158,22 @@ color_node = material.node_tree.nodes.new("ShaderNodeVertexColor")
 color_node.layer_name = "Clay"
 material.node_tree.links.new(color_node.outputs["Color"],shader.inputs["Base Color"])
 
-sculpt("Head",np.array([0,1.175,.122]),head,head_color)
+skull = sculpt("Head", np.array([0,1.19,.06]), head,
+               lambda p: ink((.765,.589,.444), (.740,.560,.420), ease(.25,.50,p[:,2])))
+pad = sculpt("Muzzle", np.array([0,1.203,.454]), muzzle,
+             lambda p: ink((.611,.417,.294), (.584,.387,.277), 1-ease(1.01,1.36,p[:,1])),
+             rings=44, sides=64)
+# Export one head surface for the existing facial projections, coat and animation rig.
+bpy.context.view_layer.objects.active = skull
+skull.select_set(True)
+pad.select_set(True)
+bpy.ops.object.join()
 for side, suffix in [(1,"L"),(-1,"R")]:
     mirror = np.array([side,1,1])
     def symmetric(x_bounds, y_bounds, z_bounds):
         return [sorted(np.array(x_bounds)*side), y_bounds, z_bounds]
     contour("Ear"+suffix,lambda p: ear_field(p*mirror),
-            symmetric((.13,.385),(1.34,1.62),(-.115,.085)),
-            lambda p: ink((.594,.400,.280),(.425,.263,.198),ease(.010,.044,p[:,2])*.66),.008)
+            symmetric((.19,.48),(1.35,1.64),(-.31,-.04)),
+            lambda p: ear_color(p*mirror),.0065)
 bpy.ops.export_scene.gltf(filepath=str(OUTPUT),export_format="GLB",export_yup=True,
                           export_animations=False,export_cameras=False,export_lights=False)

@@ -127,7 +127,7 @@ A successful handoff requires a running prototype with the core loop demonstrate
 | P1 | Capacity and supermarket | Queues show a real shortage. Adding a register or second store measurably reduces waits. |
 | P1 | Surgery and additional jobs | Player creates or assigns a doctor. Residents with a minor care need visit and visibly complete treatment. |
 | P2 | Social and routine depth | Friends choose several shared activities. Home, work and relaxation are visible over a town day. |
-| P2 | Mall, café and hobby shops | Shops have distinct interactions. A capybara can visit multiple mall stores. A café becomes an autonomous meeting spot. |
+| P2 | Clothes shop, café and hobby shops | Shops have distinct interactions. A capybara can try on clothes at the clothes shop. A café becomes an autonomous meeting spot. |
 | P2 | Fishing and first-person exploration | Player can walk to a fishing spot and start a short activity. First person can tour player-built rooms with usable camera collision. |
 | P3 | Player-built racing | Build a valid loop on a plot, drive it and complete a lap. |
 | P3 | Paid venue and décor packs | One sample venue pack and one reusable décor pack demonstrate ownership and restore. Purchased items can be placed repeatedly. Test cross-device save and purchase behaviour against the distribution model chosen at that point. |

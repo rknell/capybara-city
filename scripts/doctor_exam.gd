@@ -13,6 +13,7 @@ var burst: Node3D
 var elapsed := 0.0
 var caption := "Having a check-up"
 var patient_scale: Vector3
+var patient_proportions: Vector3
 var doctor_offset := Vector3.ZERO
 var side := 1.0
 
@@ -20,9 +21,10 @@ func begin(guest: CharacterBody3D, worker: CharacterBody3D, table: Node3D, full_
 	patient = guest
 	doctor = worker
 	patient_scale = patient.visual.scale
+	patient_proportions = patient.body_proportions()
 	# Older clinics can still use their original table when the next tile is blocked.
 	if not full_size:
-		patient.visual.scale = Vector3.ONE * .52
+		patient.visual.scale = patient_proportions * .52
 	var size: float = patient.visual.scale.y
 	var resting_height := .585 + .25 * size
 	patient.sit(table.to_global(Vector3(0,resting_height,(.43 if full_size else 0.0) + .72 * size)))
@@ -123,7 +125,7 @@ func stop() -> void:
 	hide()
 	patient.head_space.remove_child(tongue)
 	tongue.queue_free()
-	patient.visual.scale = patient_scale
+	patient.visual.scale = patient_scale * (patient.body_proportions() / patient_proportions)
 	doctor.visual.position.x = 0.0
 	doctor.visual.position.z = 0.0
 	doctor.head_joint.rotation = Vector3.ZERO

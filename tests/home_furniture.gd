@@ -15,6 +15,7 @@ func check(result: bool, description: String) -> void:
 
 func run() -> void:
 	var town := Town.new()
+	town.editor.multi_story_building_enabled = true
 	var prefix := "user://home-furniture-%d" % OS.get_process_id()
 	town.editor.path = prefix+".plots"
 	town.home.path = prefix+".home"
@@ -100,7 +101,15 @@ func run() -> void:
 	editor.grab(first_bench)
 	editor.rotate_in_place()
 	check(editor.pieces[mixer][1] == 1,"rotating a worktop rotates the attached appliance")
+	editor.update_story_visibility()
+	check(editor.nodes[first_bench].visible and editor.nodes[mixer].visible,
+		"the worktop and appliance stay visible after rotating in place")
+	editor.aim(editor.center(Vector2i(corner.y,corner.z)))
+	check(editor.target == Editor.NONE and editor.nodes[first_bench].visible and editor.nodes[mixer].visible,
+		"a blocked destination leaves the worktop and appliance visible")
 	editor.aim(editor.center(Vector2i(moved_bench.y,moved_bench.z)))
+	check(not editor.nodes[first_bench].visible and not editor.nodes[mixer].visible,
+		"a valid move preview replaces both the worktop and appliance")
 	editor.commit()
 	check(editor.pieces.get(moved_bench+editor.COUNTERTOP_OFFSET,[]) == ["Stand mixer",1] and not editor.pieces.has(mixer),
 		"moving a kitchen bench carries its appliance")
@@ -158,6 +167,31 @@ func run() -> void:
 		"worktop appliances, bench layouts and the larger TV reload")
 	reloaded.free()
 	check(home.graph.rooms[0].problem.is_empty(),"the new fridge and tub satisfy home requirements")
+	check(home.assign_bed(host,home.graph.rooms[0].beds.keys()[0]),"assign the movie and meal host a bed")
+	var bed_key := Vector4i(0,1,1,1)
+	var bed_id: String = first.bed_id
+	for style: String in Facilities.BED_VARIANTS + [Facilities.BLUE_IRON_BED]:
+		editor.replace_style(bed_key,style)
+		check(editor.pieces[bed_key] == [style,0,bed_id] and home.bed_owner(bed_id) == host
+			and home.can_assign_bed(bed_id) and editor.occupied_cells[Vector2i(1,2)] == bed_key,
+			"restyling preserves the bed reservation, footprint and access · "+style)
+	var bedding_model: Node3D = editor.nodes[bed_key]
+	check(town.hud.bedding_choices.size() == 12 and editor.set_bedding(bed_key,"Ivory")
+		and editor.nodes[bed_key] == bedding_model and not editor.set_bedding(bed_key,"Unknown sheet"),
+		"the picker offers eleven new sets and the frame default, and validates bedding changes")
+	editor.replace_style(bed_key,"Bed")
+	check(editor.pieces[bed_key] == ["Bed",0,bed_id,"Ivory"],"bedding follows a frame style change")
+	editor.undo()
+	check(editor.set_bedding(bed_key,""),"frame default clears the saved bedding")
+	editor.undo()
+	var bedroom_reload := Editor.new()
+	bedroom_reload.path = editor.path
+	root.add_child(bedroom_reload)
+	check(bedroom_reload.pieces.get(bed_key,[]) == [Facilities.BLUE_IRON_BED,0,bed_id,"Ivory"],
+		"undo and reload restore the retired Blue iron bed, its sheets, and its original bed ID")
+	bedroom_reload.free()
+	first.cancel("Eat")
+	first.cancel("Sleep")
 	host.position = editor.center(Vector2i(2,2))
 	host.visual.rotation.y = PI
 	guest.position = editor.center(Vector2i(4,5))
@@ -209,13 +243,10 @@ func run() -> void:
 
 	town.set_view(Town.View.TOWN)
 	var room = home.graph.rooms[0]
-	check(home.assign_bed(host,room.beds.keys()[0]),"assign the home meal host a bed")
-	first.cancel("Eat")
-	first.cancel("Sleep")
 	var meal_id := home.home_meal_id(host)
 	var fridge: String = room.fridges.keys()[0]
 	var blocked := editor.pieces.duplicate()
-	blocked[Vector4i(0,3,2,1)] = ["Plant",0]
+	blocked[Vector4i(0,3,2,1)] = [Facilities.FERN,0]
 	editor.apply(blocked)
 	check(not home.start_friendly_visit(first,meal_id),"one reachable cushion cannot seat two friends")
 	editor.undo()
@@ -359,65 +390,181 @@ func run() -> void:
 	check_fern_placement(town)
 	await check_build_catalog(town)
 	check_tables_and_chairs(town)
+	check_home_decor_placement(town.editor)
+	check_spa_capacity(town)
 	for ext in [".plots",".home",".wardrobe",".legacy"]:
 		DirAccess.remove_absolute(prefix+ext)
 	print("Home furniture failures: ",failures)
 	quit(int(failures > 0))
 
+func check_spa_capacity(town: Town) -> void:
+	var editor := town.editor
+	var home := town.home
+	town._build_action("Done")
+	var layout := {}
+	for x in range(1,9):
+		for z in range(1,7):
+			layout[Vector4i(0,x,z,0)] = ["Oak floor",0]
+		layout[Vector4i(0,x,1,3)] = ["Wall",0]
+		layout[Vector4i(0,x,7,3)] = ["Door" if x == 4 else "Wall",0]
+	for z in range(1,7):
+		for x in [1,9]:
+			layout[Vector4i(0,x,z,2)] = ["Wall",0]
+	for z in range(7,10):
+		layout[Vector4i(0,4,z,0)] = ["Path",0]
+	layout[Vector4i(0,4,10,0)] = ["Road",1]
+	layout[Vector4i(0,8,6,1)] = ["Fridge",0,editor.new_piece_id()]
+	var beds: Array[String] = []
+	for x in [1,2,5,6,8]:
+		beds.append(editor.new_piece_id())
+		layout[Vector4i(0,x,1,1)] = ["Bed",0,beds.back()]
+	editor.apply(layout,false,{})
+	var spa := Vector4i(0,4,3,1)
+	editor.tool = Facilities.SPA_TUB
+	editor.turns = 0
+	editor.aim(editor.center(Vector2i(4,3)))
+	editor.commit()
+	var approaches: Array = home.graph.rooms[0].service_slots.get(Facilities.BATHTUB,[])
+	check(editor.cells(spa,editor.pieces.get(spa,["",0])).size() == 4 and approaches.size() >= 4,
+		"the spa occupies two by two tiles and has reachable approaches")
+	if approaches.size() < 4:
+		return
+	while town.residents.size() < 5:
+		var index := town.residents.size()
+		var extra := town._spawn_resident("spa-test-%d" % index,"Spa guest","b98563",Vector2i.ZERO,false,Vector3.ZERO)
+		home.register_resident(extra)
+	var steam := []
+	var positions := {}
+	for index in 5:
+		var guest := town.residents[index]
+		var routine = home.routines[guest]
+		routine.bed_id = beds[index]
+		var approach: Dictionary = approaches[index%4]
+		guest.position = editor.center(approach.at)
+		routine.use_nearby("Wash",approach)
+		if index < 4:
+			check(routine.bath_seat == index and is_instance_valid(routine.bath_steam),"the spa assigns an individual seat and steam")
+			steam.append(routine.bath_steam)
+			positions[guest.visual.global_position] = true
+		else:
+			check(routine.bath_seat < 0,"the spa rejects a fifth capybara")
+	check(positions.size() == 4,"four capybaras have distinct soaking positions")
+	home.routines[town.residents[0]].cancel("Wash")
+	if steam.all(is_instance_valid):
+		check(not steam[0].emitting and steam[1].emitting,"leaving turns off steam for only that seat")
+	var last = home.routines[town.residents[4]]
+	last.use_nearby("Wash",approaches[0])
+	check(last.bath_seat == 0,"the next capybara can take the vacated seat")
+	editor.demolish(spa)
+	check(town.residents.all(func(guest): return home.routines[guest].bath_seat < 0),
+		"removing an occupied spa releases every capybara")
+
 func check_build_catalog(town: Town) -> void:
+	var house := town.editor.structure_template(Vector2i(-25,-18),Facilities.HOME)
+	var grocery := town.editor.structure_template(Vector2i(-15,-18),Facilities.GROCERY)
+	var cafe := town.editor.structure_template(Vector2i(-5,-18),Facilities.CAFE)
+	var cinema := town.editor.structure_template(Vector2i(8,-18),Facilities.CINEMA)
+	var farm := town.editor.structure_template(Vector2i(-23,12),Facilities.FARM)
 	town._build_action("Build")
 	var hud := town.hud
 	var outdoor_filters := {
 		"Trees": Editor.Landscape.TREES,
 		"Garden beds": Editor.Landscape.BEDS,
 		"Fountains": Editor.Landscape.FOUNTAINS,
-		"Roads & paths": ["Road","Crosswalk","Path"],
-		"Accessories": ["Bench","Clipped hedge","Birdhouse","Capybara statue",Facilities.FERN],
+		"Accessories": ["Clipped hedge","Birdhouse","Capybara statue",Facilities.FERN] + Facilities.BENCHES,
 		"Lighting": ["Garden lantern"] + Facilities.LIGHTS,
 	}
-	for label: String in ["Floor","Walls","Appliances","Furniture"]:
+	for label: String in ["Appliances","Furniture"]:
 		check(not hud.category_buttons[label].is_visible_in_tree() and town.build_options(label).is_empty(),
 			label+" is absent in Outdoor space")
 	for label: String in outdoor_filters:
 		check(hud.palette_filter_buttons[label].is_visible_in_tree(),label+" is shown under Outdoors")
 		hud.palette_filter_buttons[label].pressed.emit()
 		check(hud.palette_options == outdoor_filters[label],label+" shows its own items")
-	hud.palette_filter_buttons["Roads & paths"].pressed.emit()
-	town._build_action("Crosswalk")
-	check(hud.palette_options == ["Road","Crosswalk","Path"] and town.editor.tool == "Crosswalk",
-		"Crosswalk can be selected while the Roads & paths filter is active")
 	hud.palette_filter_buttons["All"].pressed.emit()
 	check(hud.palette_options == town.build_options("Outdoors"),"All restores the full Outdoors list")
-	town.use_structure(Facilities.HOME)
-	for label: String in ["Paths","Flooring","Lifts"]:
+	town._build_action("Street")
+	hud.palette_filter_buttons["Roads"].pressed.emit()
+	town._build_action("Crosswalk")
+	check(hud.palette_options == ["Road","Crosswalk"] and town.editor.tool == "Crosswalk",
+		"Crosswalk can be selected in the Street roads filter")
+	for type: String in Facilities.TYPES.keys() + [Editor.BLANK_ROOM]:
+		town.use_structure(type)
+		var floor_styles := town.build_options("Floor").filter(func(item): return item in Facilities.RUG_STYLES)
+		var expected: Array = [] if type in Facilities.OUTDOOR_VENUES else Facilities.RUG_STYLES
+		check(floor_styles == expected,"the Floor catalog offers rugs and runners for indoor buildings · "+type)
+	town.use_structure(Facilities.HOME,house)
+	town._build_action("Floor")
+	for label: String in ["Paths","Flooring"]:
 		check(hud.palette_filter_buttons[label].is_visible_in_tree(),label+" is shown under Floor")
 		hud.palette_filter_buttons[label].pressed.emit()
-		check(hud.palette_options == Editor.BUILD_GROUPS["Floor"][label],
+		check(hud.palette_options == Editor.BUILD_GROUPS["Floor"][label].filter(func(item): return item in town.build_options("Floor")),
 			label+" shows its own items")
-	check(town.editor.tool == Editor.LIFT,"Lifts selects the shared lift")
+	check(not hud.palette_filter_buttons["Lifts"].visible and not Editor.LIFT in town.build_options("Floor"),
+		"the Floor palette has no lift tools")
 	town._build_action("Next story")
-	check(not hud.palette_filter_buttons["Paths"].visible and "Path" not in hud.palette_options
-		and hud.palette_filter_buttons["Lifts"].is_visible_in_tree(),"upper stories offer lifts and hide paths")
+	var upstairs := {}
+	for tile: Vector2i in town.editor.building_shape(house,0):
+		upstairs[tile+Editor.STORY_OFFSET] = true
+	town.editor.commit_building_shape(Facilities.HOME,house,upstairs,1)
+	town.use_structure(Facilities.HOME,house)
+	town.set_build_story(1)
+	town._build_action("Floor")
+	check(not hud.palette_filter_buttons["Paths"].visible and "Path" not in hud.palette_options,
+		"the upper-story Floor palette hides paths")
+	town._build_action("Appliances")
+	check(hud.palette_filter_buttons["Lifts"].is_visible_in_tree(),"Appliances offers the Lifts filter upstairs")
+	hud.palette_filter_buttons["Lifts"].pressed.emit()
+	check(hud.palette_options == Editor.LIFTS and town.editor.tool.is_empty(),"Lifts shows both lift types without activating one")
 	town._build_action("Previous story")
+	await process_frame
+	var build_bounds := hud.build_panel.get_global_rect()
 	town._build_action("Walls")
-	var wall_filters := {"Doors":["Door"],"Windows":Editor.WINDOWS,"Wall finishes":Editor.WALL_FINISHES}
+	var wall_order := ["Door","Window"] + Editor.WALL_FINISHES + Editor.WINDOWS.slice(1)
+	check(hud.palette_options.slice(0,wall_order.size()) == wall_order,
+		"Walls opens with the three basic pieces before wall finishes and window styles")
+	await process_frame
+	check(hud.build_panel.get_global_rect() == build_bounds and hud.palette_scroll.is_ancestor_of(hud.palette_filter_buttons["Paint"]),
+		"Walls puts its filters inside the item list and leaves the panel size alone")
+	hud.palette_scroll.scroll_vertical = int(hud.palette_scroll.get_v_scroll_bar().max_value)
+	await process_frame
+	check(hud.palette_scroll.scroll_vertical > 0 and not hud.palette_scroll.get_global_rect().has_point(
+		hud.palette_filter_buttons["Paint"].get_global_rect().get_center()),"Wall filters scroll away with the item list")
+	hud.category_buttons["Walls"].pressed.emit()
+	check(hud.palette_scroll.scroll_vertical == 0 and hud.choices["Door"].is_visible_in_tree() and hud.choices["Window"].is_visible_in_tree()
+		and hud.choices["Wall"].is_visible_in_tree(),"clicking Walls again returns to the basic pieces")
+	var wall_filters := {
+		"Doors":Editor.Cottage.DOORS, "Windows":Editor.WINDOWS, "Wall finishes":Editor.WALL_FINISHES,
+		"Exterior lights":Editor.Cottage.LIGHTS,
+		"Paint":Editor.PAINTED_WALLS, "Wallpaper":Editor.PATTERNS, "Tile":Editor.TILED_WALLS,
+		"Wood":Editor.WOOD_WALLS, "Brick & Stone":Editor.MASONRY_WALLS,
+		"Plaster & Siding":Editor.SIDING_WALLS, "Half Walls & Features":Editor.FEATURE_WALLS
+	}
 	for label: String in wall_filters:
 		check(hud.palette_filter_buttons[label].is_visible_in_tree(),label+" is shown under Walls")
 		hud.palette_filter_buttons[label].pressed.emit()
-		check(hud.palette_options == wall_filters[label] and town.editor.tool == wall_filters[label][0],
-			label+" shows its own items and selects the first one")
+		check(hud.palette_options == wall_filters[label] and town.editor.tool.is_empty(),
+			label+" shows its own items for selection")
 	hud.palette_filter_buttons["All"].pressed.emit()
 	check(hud.palette_options == town.build_options("Walls"),"All restores the full Walls list")
 	town._build_action("Furniture")
 	var furniture := town.build_options("Furniture")
 	var appliances := town.build_options("Appliances")
-	check((Facilities.TVS + Facilities.LAMPS + Facilities.LIGHTS).all(
+	check((Facilities.TVS + town.editor.LIGHTING).all(
 		func(item): return item in appliances and item not in furniture),
 		"home TVs and lights are only in Appliances")
-	check(Facilities.RUGS.all(func(item): return item in furniture)
-		and Facilities.SINKS.all(func(item): return item in appliances),"the home catalog still includes all rugs and sinks")
-	check(hud.choices["Bed"].is_visible_in_tree() and Facilities.BATHTUBS.all(
-		func(item): return hud.choices[item].is_visible_in_tree()),"the first Furniture page shows the bed and every tub")
+	check(Facilities.RUGS.all(func(item): return item in town.build_options("Floor") and item not in furniture)
+		and Facilities.SINKS.all(func(item): return item in appliances),"the home catalog groups rugs under Floor and sinks under Appliances")
+	check(Facilities.COUNTERS.all(func(item): return item in furniture and item not in appliances),
+		"all kitchen counter styles are exclusive to Furniture")
+	check(hud.choices["Bed"].is_visible_in_tree() and hud.choices[Facilities.BATHTUBS[0]].is_visible_in_tree(),
+		"Furniture offers the bed and bathtub styles")
+	hud.palette_filter_buttons["Beds & wardrobes"].pressed.emit()
+	check(hud.palette_options == ["Bed"] + Facilities.BED_VARIANTS + Facilities.WARDROBES
+		and Facilities.BLUE_IRON_BED not in furniture,
+		"Beds & wardrobes offers every current bed style and hides the retired Blue iron bed")
+	check(Facilities.BED_VARIANTS.all(func(item): return hud.choices[item].is_visible_in_tree()),
+		"Beds & wardrobes shows every current bed style in the scrolling list")
 	await process_frame
 	var baths: Button = hud.palette_filter_buttons["Baths"]
 	for pressed: bool in [true,false]:
@@ -425,33 +572,140 @@ func check_build_catalog(town: Town) -> void:
 		touch.position = baths.get_global_rect().get_center()
 		touch.pressed = pressed
 		root.push_input(touch,true)
-	check(hud.palette_options == Facilities.BATHTUBS and town.editor.tool == Facilities.BATHTUBS[0],
-		"tapping Baths filters the cards and selects the first tub")
+	var bath_furniture := Facilities.BATHTUBS + Facilities.VANITIES + [Facilities.LAUNDRY_BASKET]
+	check(hud.palette_options == bath_furniture and town.editor.tool.is_empty() and hud.choices[Facilities.SPA_TUB].is_visible_in_tree(),
+		"tapping Baths shows tubs, vanities and the laundry basket")
 	town._build_action(Facilities.BATHTUBS[-1])
-	check(hud.palette_options == Facilities.BATHTUBS and town.editor.tool == Facilities.BATHTUBS[-1],
+	check(hud.palette_options == bath_furniture and town.editor.tool == Facilities.BATHTUBS[-1],
 		"choosing a tub keeps the Baths filter active")
 	hud.palette_filter_buttons["All"].pressed.emit()
 	check(hud.palette_options == furniture and town.editor.tool == Facilities.BATHTUBS[-1],
 		"All restores the full Furniture list and keeps the selected tub")
 	hud.palette_filter_buttons["Seating & tables"].pressed.emit()
-	check((Facilities.TABLE_VARIANTS + Facilities.CHAIR_VARIANTS).all(func(item): return item in hud.palette_options),
-		"Seating & tables includes every new table and chair")
+	check(town.editor.tool.is_empty() and (Facilities.TABLE_VARIANTS + Facilities.CHAIR_VARIANTS).all(func(item): return item in hud.palette_options),
+		"Seating & tables clears the tub and shows every table and chair")
+	hud.palette_filter_buttons["Kitchen counters"].pressed.emit()
+	check(hud.palette_options == Facilities.COUNTERS, "Kitchen counters shows every counter style")
+	hud.palette_filter_buttons["Decor"].pressed.emit()
+	check(Facilities.HOME_DECOR.size() == 7 and hud.palette_options == Editor.DECOR,
+		"Decor shows the existing pieces and all seven home additions")
+	for item: String in Facilities.HOME_DECOR:
+		var button: Button = hud.choices[item]
+		hud.reveal_catalog_tool(item)
+		check(button.is_visible_in_tree() and button.icon != null,"Decor shows a preview for "+item)
+	hud.reveal_catalog_tool(Facilities.VENUS)
+	hud.choices[Facilities.VENUS].pressed.emit()
+	check(town.editor.tool == Facilities.VENUS,"the Capybara Venus de Milo can be selected from Decor")
 	town._build_action("Appliances")
 	hud.palette_filter_buttons["TVs"].pressed.emit()
-	check(hud.palette_options == Facilities.TVS and town.editor.tool == Facilities.TVS[0],
-		"the TVs filter selects an available television")
-	hud.palette_filter_buttons["Lighting"].pressed.emit()
-	check(hud.palette_options == Facilities.LAMPS + Facilities.LIGHTS,"Lighting includes all lamps and light fixtures")
-	town.use_structure(Facilities.GROCERY)
+	check(hud.palette_options == Facilities.TVS and town.editor.tool.is_empty(),
+		"the TVs filter shows the available televisions")
+	await process_frame
+	var lighting: Button = hud.palette_filter_buttons["Lighting"]
+	check(hud.palette_scroll.is_ancestor_of(lighting)
+		and hud.palette_scroll.get_global_rect().has_point(lighting.get_global_rect().get_center()),
+		"Lighting is reachable at the top of the Appliances item list")
+	lighting.pressed.emit()
+	check(hud.palette_options == town.editor.LIGHTING,"Lighting includes all lamps and light fixtures")
+	town.use_structure(Facilities.GROCERY,grocery)
 	town._build_action("Appliances")
 	check(not hud.palette_filter_buttons["TVs"].visible and hud.palette_filter_buttons["Lighting"].is_visible_in_tree(),
 		"the grocery palette offers Lighting and hides the unavailable TVs filter")
-	town.use_structure(Facilities.FARM)
-	town._build_action("Appliances")
-	check(not hud.palette_filters.visible and hud.palette_options == [Facilities.CROP_BED], "Crops keeps its single-item palette")
+	town.use_structure(Facilities.HOME,house)
+	hud.category_buttons["Appliances"].pressed.emit()
+	check(hud.catalog_area == "All rooms" and hud.palette_options == appliances,
+		"All rooms with Appliances shows all available home appliances")
+	hud.palette_filter_buttons["Kitchen"].pressed.emit()
+	check(hud.palette_options == Facilities.BINS + Editor.KITCHEN and not hud.palette_filter_buttons["Bins"].visible,
+		"the Kitchen appliance filter includes all bin styles at home")
+	hud.catalog_area_buttons["Kitchen"].pressed.emit()
+	check(hud.palette_options == Facilities.BINS + Editor.KITCHEN and not hud.choices[Facilities.TV].visible,
+		"Kitchen with Appliances shows kitchen appliances and rubbish bins")
+	hud.category_buttons["Furniture"].pressed.emit()
+	check(hud.catalog_area == "Kitchen" and Facilities.COUNTERS.all(func(item): return item in hud.palette_options)
+		and "Bed" not in hud.palette_options,"changing item type keeps Kitchen selected")
+	hud.category_buttons["All items"].pressed.emit()
+	check(hud.palette_options.has("Fridge") and hud.palette_options.has(Facilities.COUNTERS[0])
+		and not hud.palette_options.has("Bed"),"Kitchen with All items combines matching categories")
+	hud.choices["Fridge"].pressed.emit()
+	check(town.category == "Appliances" and town.editor.tool == "Fridge" and hud.catalog_all_items,
+		"selecting a mixed result uses the real placement category and keeps the browse view")
+	hud.catalog_area_buttons["Bathroom"].pressed.emit()
+	check(town.editor.tool.is_empty() and Facilities.BATHTUBS.all(func(item): return item in hud.palette_options),
+		"switching away from a selected item disarms it")
+	hud.category_buttons["Appliances"].pressed.emit()
+	check(hud.palette_options.is_empty() and hud.catalog_show_all.is_visible_in_tree(),
+		"an empty intersection offers a way back to all rooms")
+	hud.catalog_show_all.pressed.emit()
+	check(hud.palette_options == appliances and hud.catalog_area == "All rooms","the empty-state shortcut restores appliances")
+	hud.catalog_area_buttons["Kitchen"].pressed.emit()
+	hud.category_buttons["Required"].pressed.emit()
+	check(town.category == "Required" and hud.palette_options.has(town.HUD.REQUIREMENT_PREFIX+"Bed"),
+		"the Required shortcut ignores the Kitchen filter")
+	hud.category_buttons["All items"].pressed.emit()
+	hud.catalog_area_buttons["All rooms"].pressed.emit()
+	check(hud.palette_options.size() == hud.palette_item_categories.size()
+		and hud.palette_options.has("Bed"),"All items includes the full catalogue with each item shown once")
+
+	hud.catalog_area_buttons["Kitchen"].pressed.emit()
+	town._edit_structure(cafe)
+	check(hud.catalog_area == "All areas" and hud.category_buttons["All items"].button_pressed
+		and Facilities.ESPRESSO_MACHINE in hud.palette_options and "Fridge" in hud.palette_options,
+		"opening a café starts with all areas and all items regardless of the last building's filter")
+	hud.category_buttons["Required"].pressed.emit()
+	check(hud.catalog_area_buttons["Venue items"].is_visible_in_tree()
+		and hud.catalog_area_buttons["Venue items"].text == "Café items"
+		and hud.catalog_area_buttons["Shared items"].is_visible_in_tree(),
+		"Required keeps the named café filter and the shared filter in view")
+	hud.catalog_area_buttons["Venue items"].pressed.emit()
+	check(hud.category_buttons["All items"].button_pressed and hud.catalog_area == "Venue items"
+		and Facilities.ESPRESSO_MACHINE in hud.palette_options and "Fridge" not in hud.palette_options,
+		"Venue items leaves Required and browses specialised items across categories")
+	hud.category_buttons["Required"].pressed.emit()
+	hud.catalog_area_buttons["Shared items"].pressed.emit()
+	check(hud.category_buttons["All items"].button_pressed and hud.catalog_area == "Shared items"
+		and "Fridge" in hud.palette_options and Facilities.ESPRESSO_MACHINE not in hud.palette_options,
+		"Shared items leaves Required and browses shared items across categories")
+	hud.category_buttons["Required"].pressed.emit()
+	hud.catalog_area_buttons["Shared items"].pressed.emit()
+	check(hud.category_buttons["All items"].button_pressed,
+		"pressing the already selected area also leaves Required")
+	hud.category_buttons["Appliances"].pressed.emit()
+	hud.catalog_area_buttons["Venue items"].pressed.emit()
+	check(Facilities.ESPRESSO_MACHINE in hud.palette_options and "Fridge" not in hud.palette_options,
+		"the café separates specialist equipment from shared appliances")
+	hud.catalog_area_buttons["Shared items"].pressed.emit()
+	check("Fridge" in hud.palette_options and Facilities.ESPRESSO_MACHINE not in hud.palette_options,
+		"the shared café filter includes ordinary fridges")
+	hud.palette_filter_buttons["Bins"].pressed.emit()
+	check(hud.palette_options == Facilities.BINS,"the café offers all bin styles under shared appliances")
+	hud.catalog_area_buttons["Service counter"].pressed.emit()
+	check("Fridge" in hud.palette_options and Facilities.ESPRESSO_MACHINE in hud.palette_options,
+		"the café service area combines shared and specialised items")
+	town.use_structure(Facilities.CINEMA,cinema)
+	check(hud.catalog_area_buttons["Venue items"].text == "Cinema items",
+		"switching venues renames the venue items filter")
+	hud.category_buttons["Furniture"].pressed.emit()
+	hud.catalog_area_buttons["Screening room"].pressed.emit()
+	check("Cinema seat" in hud.palette_options and not hud.catalog_area_buttons["Service counter"].visible,
+		"changing venues exposes the cinema areas and discards the café area")
+	town.use_structure(Facilities.FARM,farm)
+	town._build_action("Facilities")
+	hud.catalog_area_buttons["Venue items"].pressed.emit()
+	check(Facilities.CROP_BED in hud.palette_options and Facilities.SCARECROW in hud.palette_options
+		and "Bench" not in hud.palette_options,"the saved farm separates crop equipment from shared amenities")
+	hud.catalog_area_buttons["All areas"].pressed.emit()
+	hud.palette_filter_buttons["Park amenities"].pressed.emit()
+	check(hud.palette_options == Facilities.BENCHES + [Facilities.DRINKING_FOUNTAIN] + Facilities.BINS,
+		"outdoor bins appear alongside benches and drinking fountains")
+	hud.palette_filter_buttons["Crops"].pressed.emit()
+	check(hud.palette_options == [Facilities.CROP_BED], "the farm keeps a dedicated Crops filter under Facilities")
+	town._build_action("Floor")
+	check(hud.palette_options.size() == Editor.OUTDOOR_PATHS.size() and "Path" in hud.palette_options,
+		"farm Ground offers the outdoor path finishes")
 	town._build_action("Outdoors")
-	check(not hud.palette_filter_buttons["Roads & paths"].visible and hud.palette_filter_buttons["Trees"].is_visible_in_tree(),
-		"farm Outdoors offers landscape filters with no road tools")
+	check(hud.palette_filter_buttons["Trees"].is_visible_in_tree() and not hud.category_buttons["Street"].visible,
+		"farm Outdoors offers landscaping and hides the Street tab")
 	hud.palette_filter_buttons["Accessories"].pressed.emit()
 	check(hud.palette_options == outdoor_filters["Accessories"],"farms offer outdoor accessories too")
 	town._build_action("Done")
@@ -508,6 +762,27 @@ func check_sink_placement(town: Town) -> void:
 	reloaded.path = editor.path
 	root.add_child(reloaded)
 	check(reloaded.pieces.get(counter+offset,[]) == ["Stone kitchen sink",1],"undo restores the stone sink and it survives reload")
+	reloaded.free()
+
+func check_home_decor_placement(editor: Editor) -> void:
+	var expected := {}
+	for index in Facilities.HOME_DECOR.size():
+		var cell := Vector2i(18+index,-17)
+		var key := Vector4i(0,cell.x,cell.y,1)
+		var item: String = Facilities.HOME_DECOR[index]
+		editor.tool = item
+		editor.turns = index%4
+		editor.aim(Editor.center(cell))
+		editor.commit()
+		expected[key] = [item,index%4]
+		check(editor.pieces.get(key,[]) == expected[key]
+			and not editor.nodes[key].find_children("*","MeshInstance3D",true,false).is_empty(),
+			item+" places with its model and selected rotation")
+	var reloaded := Editor.new()
+	reloaded.path = editor.path
+	root.add_child(reloaded)
+	for key: Vector4i in expected:
+		check(reloaded.pieces.get(key,[]) == expected[key],str(expected[key][0])+" survives reload")
 	reloaded.free()
 
 func check_fern_placement(town: Town) -> void:

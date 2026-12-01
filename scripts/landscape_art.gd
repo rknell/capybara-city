@@ -2,7 +2,8 @@ extends RefCounted
 
 const Art = preload("res://scripts/toy_art.gd")
 const Facilities = preload("res://scripts/facilities.gd")
-const TREES := ["Tree","Cherry blossom","Pine tree","Orange tree"]
+const ORANGE_TREE := "Orange tree"
+const TREES := ["Tree","Cherry blossom","Pine tree",ORANGE_TREE]
 const BEDS := ["Daisy border","Lavender bed","Tulip planter","Wildflower patch"]
 const FOUNTAINS := ["Tiered fountain","Mosaic fountain","Lily fountain","Bamboo fountain"]
 const HEDGE := "Clipped hedge"
@@ -10,18 +11,46 @@ const DECORATIONS := [HEDGE,"Birdhouse","Garden lantern","Capybara statue",Facil
 const ITEMS := TREES + BEDS + FOUNTAINS + DECORATIONS
 const WATER := "78c5ce"
 const SPLASH := "c5eef0"
-static var pine_tier := CylinderMesh.new()
+static var foliage: ArrayMesh
+static var pine_tier: ArrayMesh
+static var blossom: ArrayMesh
+static var wood := CylinderMesh.new()
 static var round_mesh := CylinderMesh.new()
+static var stone_bowl := CylinderMesh.new()
+static var stone_rim := TorusMesh.new()
+static var lily_pad: ArrayMesh
+static var shore_rock: ArrayMesh
 static var lantern_glass := StandardMaterial3D.new()
+static var pond_water := ShaderMaterial.new()
+static var falling_petal := SphereMesh.new()
 
 static func _static_init() -> void:
-	pine_tier.height = 1.0
-	pine_tier.top_radius = .12
-	pine_tier.radial_segments = 16
-	pine_tier.rings = 0
+	foliage = crown_mesh(false)
+	pine_tier = crown_mesh(true)
+	blossom = blossom_mesh()
+	wood.height = 1.0
+	wood.top_radius = .29
+	wood.radial_segments = 10
+	wood.rings = 0
 	round_mesh.height = 1.0
 	round_mesh.radial_segments = 24
 	round_mesh.rings = 0
+	stone_bowl.radial_segments = 14
+	stone_bowl.rings = 0
+	stone_bowl.height = 1.0
+	stone_bowl.bottom_radius = .43
+	stone_rim.inner_radius = .308
+	stone_rim.outer_radius = .373
+	stone_rim.rings = 14
+	stone_rim.ring_segments = 6
+	pond_water.shader = preload("res://scripts/pond_water.gdshader")
+	falling_petal.radius = .050
+	falling_petal.height = .028
+	falling_petal.radial_segments = 8
+	falling_petal.rings = 4
+	falling_petal.material = Art.material("e8a19d")
+	lily_pad = build_lily_pad()
+	shore_rock = build_shore_rock()
 	lantern_glass.albedo_color = Color("f8d48c")
 	lantern_glass.emission_enabled = true
 	lantern_glass.emission = Color("ffcb76")
@@ -30,42 +59,264 @@ static func _static_init() -> void:
 static func disc(n: Node3D, at: Vector3, size: Vector3, color: String) -> MeshInstance3D:
 	return Art.piece(n,round_mesh,at,size,color)
 
+static func crown_mesh(tapered: bool) -> ArrayMesh:
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 12
+	sphere.rings = 5
+	var arrays := sphere.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.set_smooth_group(-1)
+	for index: int in arrays[Mesh.ARRAY_INDEX]:
+		var point := vertices[index]
+		var angle := atan2(point.z,point.x)
+		var contour := 1.0+.045*sin(7.0*angle+13.0*point.y)+.026*cos(3.0*angle-17.0*point.y)
+		point = point.rotated(Vector3.UP,.12*cos(19.0*point.y))
+		point.x *= contour
+		point.z *= contour
+		point.y += .018*(1.0-2.0*absf(point.y))*sin(5.0*angle+17.0*point.y)
+		if tapered:
+			var width := .84*(1.0-point.y)
+			point = Vector3(point.x*width,point.y,point.z*width)
+		mesh.add_vertex(point)
+	mesh.generate_normals()
+	return mesh.commit()
+
+static func blossom_mesh() -> ArrayMesh:
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 10
+	sphere.rings = 5
+	var petals := SurfaceTool.new()
+	petals.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 5:
+		var angle := i*TAU/5
+		var petal := Basis(Vector3.BACK,angle).scaled_local(Vector3(.49,.31,.21))
+		var position := Vector3(.28,0,.04).rotated(Vector3.BACK,angle)
+		petals.append_from(sphere,0,Transform3D(petal,position))
+	petals.set_material(Art.material("ffc0ab"))
+	var flower := petals.commit()
+	var pollen := SurfaceTool.new()
+	pollen.append_from(sphere,0,Transform3D(Basis.from_scale(Vector3(.27,.27,.22)),Vector3.BACK*.11))
+	pollen.set_material(Art.material("f5d18b"))
+	return pollen.commit(flower)
+
+static func tree_limb(n: Node3D, start: Vector3, end: Vector3, width: float, color: String) -> void:
+	var limb := Art.piece(n,wood,(start+end)*.5,Vector3.ONE,color)
+	limb.quaternion = Quaternion(Vector3.UP,(end-start).normalized())
+	limb.scale = Vector3(width,start.distance_to(end),width)
+
+static func build_lily_pad() -> ArrayMesh:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.set_smooth_group(-1)
+	for i in 11:
+		var a := lerpf(.24,TAU-.24,float(i)/11.0)
+		var b := lerpf(.24,TAU-.24,float(i+1)/11.0)
+		var left := Vector3(.5*cos(a),.018,.42*sin(a))
+		var right := Vector3(.5*cos(b),.018,.42*sin(b))
+		mesh.add_vertex(Vector3.ZERO)
+		mesh.add_vertex(left)
+		mesh.add_vertex(right)
+	mesh.generate_normals()
+	return mesh.commit()
+
+static func build_shore_rock() -> ArrayMesh:
+	var outline := PackedVector2Array([
+		Vector2(.49,.07), Vector2(.29,.42), Vector2(-.15,.49), Vector2(-.46,.25),
+		Vector2(-.50,-.12), Vector2(-.20,-.47), Vector2(.24,-.40),
+	])
+	var belt_heights := [.03,-.10,.09,-.04,.12,-.08,.05]
+	var base := PackedVector3Array()
+	var belt := PackedVector3Array()
+	var top := PackedVector3Array()
+	for i in outline.size():
+		var point := outline[i]
+		base.append(Vector3(point.x*.86,-.50,point.y*.88))
+		belt.append(Vector3(point.x,belt_heights[i],point.y))
+		top.append(Vector3(point.x*.62-.07,.43+point.x*.18,point.y*.68+.03))
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.set_smooth_group(-1)
+	for i in outline.size():
+		var next := (i+1)%outline.size()
+		for vertex: Vector3 in [base[i],base[next],belt[next],base[i],belt[next],belt[i],
+				belt[i],belt[next],top[next],belt[i],top[next],top[i]]:
+			mesh.add_vertex(vertex)
+	for i in range(1,outline.size()-1):
+		for vertex: Vector3 in [top[0],top[i],top[i+1],base[0],base[i+1],base[i]]:
+			mesh.add_vertex(vertex)
+	mesh.generate_normals()
+	return mesh.commit()
+
+static func meadow_steps(parent: Node3D, connections: Array, tile: Vector2i) -> void:
+	var colors := ["cfb69b","dcc6a8","bfa98e","e2c7a7"]
+	var shift := .043 if posmod(tile.x+tile.y,2) == 0 else -.043
+	Art.piece(parent,shore_rock,Vector3(shift,-.019,0),Vector3(.36,.105,.33),colors[posmod(tile.x+tile.y,4)])
+	var steps: Array = connections if not connections.is_empty() else [Vector2i.UP,Vector2i.DOWN]
+	for step: Vector2i in steps:
+		var along := Vector3(step.x,0,step.y)
+		var stone := Art.piece(parent,shore_rock,along*.272+Vector3(shift,-.022,0),Vector3(.266,.103,.232),
+			colors[posmod(tile.x*3+tile.y+step.x-step.y,colors.size())])
+		stone.rotation.y = .58 * (step.x+step.y)
+	if connections.size() == 1:
+		var toward_grass: Vector2i = -connections[0]
+		var tail := Vector3(toward_grass.x,0,toward_grass.y)
+		Art.piece(parent,shore_rock,tail*.244+Vector3.UP*-.024,Vector3(.231,.075,.198),"c9b398")
+		Art.piece(parent,shore_rock,tail*.35+Vector3(shift,-.039,0),Vector3(.124,.054,.101),"bba58b")
+
+static func flower_verge(parent: Node3D, connections: Array, tile: Vector2i) -> void:
+	var across := Vector3.FORWARD if Vector2i.UP in connections or Vector2i.DOWN in connections else Vector3.RIGHT
+	if connections.is_empty():
+		across = Vector3.FORWARD
+	var along := Vector3(across.z,0,-across.x)
+	var bed := Art.clay_block(parent,Vector3(0,-.048,0),Vector3(.75,.060,.31) if across.z != 0 else Vector3(.31,.060,.75),"7c905d")
+	bed.name = "VergePlanting"
+	var pink := posmod(tile.x*7+tile.y,3)
+	for i in 6:
+		var offset := along*((i-2.5)*.112) + across*(.041 if i%2 == 0 else -.043)
+		var leaf := Art.piece(parent,foliage,offset+Vector3.UP*.017,Vector3(.16,.070,.146),["71834f","899660"][i%2])
+		leaf.rotation.y = i*.40
+		if i%3 == 1:
+			continue
+		var bloom := MeshInstance3D.new()
+		bloom.mesh = blossom
+		bloom.position = offset+Vector3.UP*(.064+i%3*.016)
+		bloom.rotation.x = -1.10
+		bloom.rotation.z = -.20+i*.078
+		bloom.scale = Vector3.ONE*(.087+pink*.012)
+		parent.add_child(bloom)
+
+static func draw_shore_rocks(n: Node3D, side: Vector2i, step: float, tile: Vector2i, warm: bool) -> void:
+	var normal := Vector3(side.x,0,side.y)
+	var along := Vector3(side.y,0,-side.x)
+	var colors := ["b9a191","968477","a99180","aa9c8e"] if warm else ["aa9c8e","8d8479","b6a898","969086"]
+	var widths := [.48,.30,.22]
+	var heights := [.31,.19,.13]
+	var depths := [.34,.26,.20]
+	var first := posmod(hash(Vector3i(tile.x,tile.y,side.x+2*side.y)),3)
+	var distance := -step*.5
+	for i in 3:
+		var profile := (first+i)%3
+		var variation := posmod(hash(Vector4i(tile.x,tile.y,side.x+2*side.y,i)),12)
+		var width: float = widths[profile]*step
+		var at := normal*(step*.46+(variation-5)*.008)+along*(distance+width*.5)
+		at.y = .045 if warm else .030
+		var size := Vector3(width+.065,heights[profile]*(.85+variation*.03),depths[profile])
+		var rock := Art.piece(n,shore_rock,at,size,colors[variation%colors.size()])
+		rock.rotation = Vector3(.06,(PI*.5 if side.x != 0 else 0.0)+(variation-5)*.09,(variation-5)*.025)
+		distance += width
+
+static func pond_plants(n: Node3D, tile: Vector2i, shores: Array, height: float) -> void:
+	var variety := posmod(tile.x+tile.y*2,4)
+	if variety%2 == 0:
+		var at := Vector3(.07,height+.010,-.05)
+		Art.piece(n,lily_pad,at,Vector3(.34,.35,.34),"7f9051").rotation.y = variety*1.23
+		Art.piece(n,lily_pad,at+Vector3(-.16,.003,.19),Vector3(.23,.35,.24),"8f9c59").rotation.y = 1.25
+		if variety == 2:
+			var flower := MeshInstance3D.new()
+			flower.mesh = blossom
+			flower.position = at+Vector3.UP*.028
+			flower.rotation.x = -PI/2
+			flower.scale = Vector3.ONE*.19
+			n.add_child(flower)
+	for side: Vector2i in shores:
+		if posmod(tile.x+tile.y+side.x-side.y,3) != 0:
+			continue
+		var normal := Vector3(side.x,0,side.y)
+		var along := Vector3(side.y,0,-side.x)
+		for i in 4:
+			var reed := Art.piece(n,foliage,normal*.305+along*(i-1.5)*.033+Vector3.UP*(.18+i%2*.055),
+				Vector3(.052,.32+i%2*.13,.038),["7d8150","929553","687746","92915b"][i])
+			reed.rotation_degrees = Vector3((i-1)*10, 23*i, (i-1.5)*9)
+
+static func drifting_petals(parent: Node3D) -> void:
+	var petals := CPUParticles3D.new()
+	petals.name = "DriftingPetals"
+	petals.mesh = falling_petal
+	petals.amount = 6
+	petals.lifetime = 4.8
+	petals.preprocess = 3.0
+	petals.position = Vector3(0,1.38,.19)
+	petals.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	petals.emission_box_extents = Vector3(.49,.12,.29)
+	petals.direction = Vector3(.54,-.72,.33)
+	petals.spread = 22.0
+	petals.gravity = Vector3(0,-.038,0)
+	petals.initial_velocity_min = .10
+	petals.initial_velocity_max = .24
+	petals.angle_min = -100
+	petals.angle_max = 100
+	petals.angular_velocity_min = -52
+	petals.angular_velocity_max = 64
+	petals.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(petals)
+
 static func draw(n: Node3D, item: String, animate: bool) -> void:
 	if item in TREES:
 		draw_tree(n,item)
+		if animate and item == "Cherry blossom":
+			drifting_petals(n)
 	elif item in BEDS:
 		draw_bed(n,item)
 	elif item in FOUNTAINS:
 		draw_fountain(n,item,animate)
 	else:
-		draw_decoration(n,item)
+		draw_decoration(n,item,animate)
 
 static func draw_tree(n: Node3D, item: String) -> void:
-	if item == "Tree":
-		Art.disc(n,Vector3(0,.49,0),Vector3(.23,.98,.23),"a97f66")
-	else:
-		disc(n,Vector3(0,.44,0),Vector3(.19,.93,.19),"a97f66")
+	var bark := "9d674b"
+	for root: Vector3 in [Vector3(-.22,.014,.13),Vector3(.19,.012,.10),Vector3(.01,.012,-.19)]:
+		tree_limb(n,Vector3.UP*.13,root,.14,bark)
+	if item == "Pine tree":
+		tree_limb(n,Vector3.ZERO,Vector3.UP*.62,.28,bark)
+		for tier in 3:
+			var width := 1.20-tier*.23
+			var bough := Art.piece(n,pine_tier,Vector3(0,.67+tier*.38,0),Vector3(width,.71,width),["4c765a","5e8964","759a69"][tier])
+			bough.rotation.y = tier*.25
+		return
+	var crown: Array[Vector3]
+	var sizes: Array[Vector3]
+	var colors: Array[String]
 	match item:
 		"Tree":
-			Art.oval(n,Vector3(0,1.17,0),Vector3(1.18,1.25,1.10),"83a877")
-			Art.oval(n,Vector3(-.32,1.03,.18),Vector3(.70,.74,.70),"8eaf7c")
+			crown = [Vector3(-.32,1.12,.08),Vector3(.29,1.20,.14),Vector3(0,1.47,0),Vector3(.05,1.22,-.29)]
+			sizes = [Vector3(.75,.65,.72),Vector3(.70,.67,.69),Vector3(.86,.65,.74),Vector3(.75,.66,.68)]
+			colors = ["769259","819e62","9ab374","698955"]
 		"Cherry blossom":
-			var fork := disc(n,Vector3(.19,.80,0),Vector3(.12,.54,.12),"a97f66")
-			fork.rotation.z = -.64
-			Art.oval(n,Vector3(-.22,1.18,.03),Vector3(.92,.68,.90),"eaa0b6")
-			Art.oval(n,Vector3(.29,1.28,-.08),Vector3(.82,.61,.82),"f2b8c6")
-			Art.oval(n,Vector3(-.05,1.53,-.11),Vector3(.79,.57,.75),"f8c9d2")
-			Art.oval(n,Vector3(.13,1.09,.27),Vector3(.55,.40,.54),"f0adbf")
-		"Pine tree":
-			for tier in 3:
-				var width := 1.10-tier*.23
-				Art.piece(n,pine_tier,Vector3(0,.72+tier*.37,0),Vector3(width,.65,width),["527f69","649479","78a586"][tier])
-		"Orange tree":
-			Art.oval(n,Vector3(0,1.15,0),Vector3(1.02,.90,.95),"72955d")
-			Art.oval(n,Vector3(.17,1.32,-.12),Vector3(.68,.69,.68),"86aa65")
-			for fruit in [Vector3(-.33,1.27,.29),Vector3(-.13,1.02,.43),Vector3(.29,1.20,.37),
-					Vector3(.42,1.39,-.06),Vector3(.04,1.62,.09),Vector3(-.31,1.24,-.32)]:
-				Art.oval(n,fruit,Vector3(.16,.16,.16),"ed994c")
+			crown = [Vector3(-.44,1.18,.05),Vector3(.40,1.32,-.03),Vector3(-.05,1.60,-.11),
+				Vector3(-.19,1.35,.28),Vector3(.32,1.12,.25),Vector3(-.25,1.22,-.35)]
+			sizes = [Vector3(.65,.55,.60),Vector3(.76,.62,.76),Vector3(.83,.61,.75),
+				Vector3(.74,.53,.63),Vector3(.55,.43,.54),Vector3(.69,.51,.58)]
+			colors = ["d98183","e88f91","f2a6a3","ed9999","dc8485","d88489"]
+		ORANGE_TREE:
+			crown = [Vector3(-.28,1.17,.04),Vector3(.25,1.12,.17),Vector3(.17,1.37,-.12),
+				Vector3(-.08,1.22,-.26),Vector3(-.05,1.22,.18)]
+			sizes = [Vector3(.65,.58,.71),Vector3(.67,.59,.61),Vector3(.73,.58,.68),
+				Vector3(.64,.57,.57),Vector3(.71,.63,.65)]
+			colors = ["749355","829d58","91ab68","647f4e","7e9a5b"]
+	var trunk_top := crown[2]+Vector3(-.10,0,0)
+	tree_limb(n,Vector3.ZERO,trunk_top,.30,bark)
+	tree_limb(n,trunk_top*.39,crown[0],.17,bark)
+	tree_limb(n,trunk_top*.48,crown[1],.16,bark)
+	tree_limb(n,trunk_top*.52,crown[3],.13,bark)
+	for i in crown.size():
+		var clump := Art.piece(n,foliage,crown[i],sizes[i],colors[i])
+		clump.rotation.y = i*.49
+	if item == "Cherry blossom":
+		var directions := [Vector3(-.65,.35,.68),Vector3(.55,.36,-.75),Vector3(.29,.68,.67),
+			Vector3(-.16,.34,.94),Vector3(.41,.25,.88),Vector3(-.40,.40,-.82)]
+		for i in crown.size():
+			var outward: Vector3 = directions[i].normalized()
+			var bloom := MeshInstance3D.new()
+			bloom.mesh = blossom
+			bloom.basis = Basis.looking_at(-outward).scaled_local(Vector3.ONE*(.24-i%3*.025))
+			bloom.position = crown[i]+outward*sizes[i]*.50
+			n.add_child(bloom)
+	elif item == ORANGE_TREE:
+		for fruit: Vector3 in [Vector3(-.44,1.24,.26),Vector3(-.19,1.05,.44),Vector3(.32,1.10,.44),
+				Vector3(.50,1.32,-.11),Vector3(.10,1.52,.14),Vector3(-.22,1.28,-.49)]:
+			Art.oval(n,fruit,Vector3(.15,.145,.15),"eea052")
 
 static func draw_bed(n: Node3D, item: String) -> void:
 	var height := .09
@@ -133,15 +384,23 @@ static func draw_fountain(n: Node3D, item: String, animate: bool) -> void:
 			disc(n,Vector3(0,.22,0),Vector3(.18,.09,.18),"e9d7bd")
 			spout.y = .27
 		"Lily fountain":
-			basin(n,Vector3(0,.09,0),.74,"a5b7a5")
-			disc(n,Vector3(0,.205,0),Vector3(.29,.035,.29),"71966d")
-			for petal in 6:
-				var angle := petal*TAU/6
-				var offset := Vector3(.13,.25,0).rotated(Vector3.UP,angle)
-				var leaf := Art.oval(n,offset,Vector3(.21,.085,.12),"eeafd0")
-				leaf.rotation.y = angle
-			Art.oval(n,Vector3(0,.265,0),Vector3(.12,.09,.12),"f1cb77")
-			spout.y = .31
+			Art.piece(n,stone_bowl,Vector3.UP*.045,Vector3(.58,.09,.58),"ab9c8c")
+			Art.piece(n,stone_bowl,Vector3.UP*.104,Vector3(.72,.15,.72),"c1b6a1")
+			disc(n,Vector3.UP*.181,Vector3(.654,.014,.654),"7dbec0")
+			Art.piece(n,stone_rim,Vector3.UP*.192,Vector3(1.0,.83,1.0),"d5c9b0")
+			for i in 3:
+				var at: Vector3 = [Vector3(-.16,.195,.083),Vector3(.18,.195,.075),Vector3(.045,.196,-.166)][i]
+				var size: float = [.26,.205,.188][i]
+				Art.piece(n,lily_pad,at,Vector3(size,1.0,size),["749763","86a768","648b63"][i]).rotation.y = i*2.4
+			var flower := Vector3(-.105,.235,.023)
+			for row in 2:
+				for petal in 6:
+					var angle := (petal+row*.5)*TAU/6
+					var offset := Vector3(.086-row*.031,row*.035,0).rotated(Vector3.UP,angle)
+					var leaf := Art.piece(n,foliage,flower+offset,Vector3(.172-row*.044,.064,.112-row*.035),["df8fa1","f4b6b4"][row])
+					leaf.basis = Basis(Vector3.UP,angle)*Basis(Vector3.BACK,.31+row*.38)*Basis.from_scale(leaf.scale)
+			Art.oval(n,flower+Vector3.UP*.056,Vector3(.058,.045,.058),"edbd6a")
+			spout = Vector3(.12,.212,-.085)
 		"Bamboo fountain":
 			basin(n,Vector3(0,.09,.055),.67,"9d9994")
 			for side in [-1,1]:
@@ -175,23 +434,24 @@ static func waterfall(n: Node3D, at: Vector3, height: float, animate: bool) -> v
 
 static func draw_hedge(n: Node3D, step: float, connections: Array) -> void:
 	if not connections.has(true):
-		Art.box(n,Vector3(0,.105,0),Vector3(.77,.24,.33),"668b5d")
-		for x in [-.25,0,.25]:
-			Art.oval(n,Vector3(x,.23,0),Vector3(.28,.33,.40),"7da66c")
+		Art.piece(n,foliage,Vector3(0,.130,0),Vector3(.79,.27,.37),"668b5d")
+		for i in 3:
+			var clump := Art.piece(n,foliage,Vector3((i-1)*.245,.229+i%2*.031,0),Vector3(.32,.34,.41),["77995f","8aa66b","799d65"][i])
+			clump.rotation.y = i*.32
 		return
 	var half_width := .165
 	var reach := step/2-half_width
-	Art.box(n,Vector3(0,.105,0),Vector3(half_width*2,.24,half_width*2),"668b5d")
-	Art.oval(n,Vector3(0,.23,0),Vector3(.40,.33,.40),"7da66c")
+	Art.piece(n,foliage,Vector3(0,.130,0),Vector3(.39,.27,.39),"668b5d")
+	Art.piece(n,foliage,Vector3(0,.239,0),Vector3(.43,.35,.43),"87a36a")
 	for side in connections.size():
 		if connections[side]:
 			var angle := -side*PI/2
 			var direction := Vector3.FORWARD.rotated(Vector3.UP,angle)
-			var base := Vector3.UP*.105+direction*(half_width+reach/2)
-			Art.box(n,base,Vector3(half_width*2,.24,reach),"668b5d").rotation.y = angle
-			Art.oval(n,Vector3.UP*.23+direction*(step*.325),Vector3(.40,.33,step*.65),"7da66c").rotation.y = angle
+			var base := Vector3.UP*.128+direction*(half_width+reach/2)
+			Art.piece(n,foliage,base,Vector3(.35,.25,reach+.09),"668b5d").rotation.y = angle
+			Art.piece(n,foliage,Vector3.UP*(.225+side%2*.02)+direction*(step*.31),Vector3(.40,.33,step*.69),"779963").rotation.y = angle
 
-static func draw_decoration(n: Node3D, item: String) -> void:
+static func draw_decoration(n: Node3D, item: String, animate: bool) -> void:
 	match item:
 		Facilities.FERN:
 			draw_fern(n)
@@ -207,24 +467,39 @@ static func draw_decoration(n: Node3D, item: String) -> void:
 			disc(n,Vector3(0,.045,0),Vector3(.30,.18,.30),"62736b")
 			disc(n,Vector3(0,.30,0),Vector3(.068,.57,.068),"62736b")
 			var glass := Art.box(n,Vector3(0,.66,0),Vector3(.22,.28,.22),"f8d48c")
-			glass.material_override = lantern_glass
+			glass.name = "LampGlass"
+			glass.material_override = lantern_glass.duplicate() if animate else lantern_glass
 			for x in [-.11,.11]:
 				for z in [-.11,.11]:
 					Art.box(n,Vector3(x,.66,z),Vector3(.031,.31,.031),"596962")
 			for y in [.51,.82]:
 				disc(n,Vector3(0,y,0),Vector3(.34,.071,.34),"596962")
 			Art.oval(n,Vector3(0,.87,0),Vector3(.16,.10,.16),"6f8278")
+			if animate:
+				var light := OmniLight3D.new()
+				light.name = "ExteriorGlow"
+				light.position = Vector3.UP*.67
+				light.light_color = Color("ffcb87")
+				light.light_energy = .62
+				light.omni_range = 1.75
+				n.add_child(light)
 		"Capybara statue":
-			disc(n,Vector3(0,.065,0),Vector3(.66,.18,.61),"a9a49b")
-			for x in [-.13,.13]:
-				Art.oval(n,Vector3(x,.20,.10),Vector3(.16,.13,.21),"d4bf9e")
-				Art.oval(n,Vector3(x,.61,.03),Vector3(.10,.13,.078),"ccad88")
-			Art.oval(n,Vector3(0,.31,-.07),Vector3(.43,.34,.47),"c6af91")
-			Art.oval(n,Vector3(0,.48,.095),Vector3(.35,.32,.37),"dcc7a6")
-			Art.oval(n,Vector3(0,.427,.246),Vector3(.29,.19,.185),"c6ab8d")
-			for x in [-.112,.112]:
-				Art.oval(n,Vector3(x,.508,.233),Vector3(.038,.04,.032),"957e6a")
-			Art.oval(n,Vector3(0,.453,.334),Vector3(.083,.043,.024),"957e6a")
+			Art.piece(n,stone_bowl,Vector3.UP*.055,Vector3(.64,.11,.60),"ae9f8c")
+			Art.piece(n,stone_bowl,Vector3.UP*.113,Vector3(.61,.070,.57),"c7b7a0")
+			for x: float in [-.118,.118]:
+				Art.piece(n,foliage,Vector3(x,.207,.147),Vector3(.164,.137,.24),"c6af91")
+				Art.piece(n,foliage,Vector3(x,.620,.049),Vector3(.101,.128,.083),"c6aa8c")
+				Art.oval(n,Vector3(x,.628,.083),Vector3(.050,.056,.013),"ae9479")
+				Art.oval(n,Vector3(x,.511,.244),Vector3(.034,.032,.020),"8c7969")
+			Art.piece(n,foliage,Vector3(0,.321,-.051),Vector3(.46,.357,.49),"c4ad90")
+			Art.piece(n,foliage,Vector3(0,.490,.105),Vector3(.372,.330,.37),"d0b99b")
+			Art.piece(n,foliage,Vector3(0,.431,.247),Vector3(.317,.190,.192),"bba386")
+			Art.oval(n,Vector3(0,.460,.338),Vector3(.073,.030,.019),"927b65")
+			for petal in 5:
+				var angle := petal*TAU/5.0
+				var offset := Vector3(.027,0,0).rotated(Vector3.BACK,angle)
+				Art.oval(n,Vector3(0,.104,.295)+offset,Vector3(.034,.020,.011),"a28d77").rotation.z = angle
+			Art.oval(n,Vector3(0,.104,.301),Vector3(.024,.022,.012),"dfcbb0")
 
 static func draw_fern(n: Node3D) -> void:
 	disc(n,Vector3(0,.12,0),Vector3(.34,.25,.34),"ad6f59")

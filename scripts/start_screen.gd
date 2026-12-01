@@ -4,20 +4,30 @@ const Town = preload("res://scripts/town.gd")
 const TOWN_SCENE = preload("res://scenes/town.tscn")
 const Save = preload("res://scripts/town_save.gd")
 const HUD = preload("res://scripts/town_hud.gd")
-const Art = preload("res://scripts/toy_art.gd")
+const Showcase = preload("res://scripts/title_city.gd")
+const TITLE_FONT = preload("res://assets/plot/sign-editor/DejaVuSerif.ttf")
 const RESTART_FOR_UPDATE := 42 # Exit code read by the Windows launcher.
 
 var save_root := "user://"
 var town: Town
 var backdrop: ColorRect
+var showcase: Showcase
 var resume_button: Button
 var new_button: Button
-var keep_button: Button
-var replace_button: Button
+var load_button: Button
+var settings_button: Button
 var actions: VBoxContainer
-var confirmation: VBoxContainer
+var details: VBoxContainer
+var content: VBoxContainer
+var saved_city: Label
 var status: Label
-var pending := {}
+var name_field: LineEdit
+var camera_buttons: HBoxContainer
+var tour_label: Label
+var tour_clock := 0.0
+var rotate_cameras := true
+var drive_on_left := true
+var ambience_level := 2
 var previous_touch_emulation := false
 var owns_touch_emulation := false
 
@@ -25,48 +35,144 @@ func _ready() -> void:
 	previous_touch_emulation = Input.emulate_mouse_from_touch
 	Input.emulate_mouse_from_touch = true
 	owns_touch_emulation = true
+	var settings := ConfigFile.new()
+	if settings.load(save_root.path_join("settings.cfg")) == OK:
+		rotate_cameras = settings.get_value("display","rotate_cameras",true) == true
+		_set_fullscreen(settings.get_value("display","fullscreen",false) == true)
+		drive_on_left = settings.get_value("traffic","driving_side","left") != "right"
+		var saved_ambience = settings.get_value("audio","ambience",2)
+		if saved_ambience is int:
+			ambience_level = clampi(saved_ambience,0,2)
 
 	backdrop = ColorRect.new()
-	backdrop.color = Color("e7edcd")
+	backdrop.color = Color("261f2c")
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.theme = _menu_theme()
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var menu := CenterContainer.new()
-	backdrop.add_child(menu)
-	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	menu.theme = HUD._theme()
+	showcase = Showcase.new()
+	backdrop.add_child(showcase)
+	showcase.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	showcase.offset_left = 328
 
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel",HUD._style(Color("fff3dc"),Color("d3bd94"),24,24,22))
-	menu.add_child(card)
-	var layout := HBoxContainer.new()
-	layout.add_theme_constant_override("separation",24)
-	card.add_child(layout)
-	_add_preview(layout)
+	var shade := TextureRect.new()
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	var fade := GradientTexture2D.new()
+	fade.gradient = Gradient.new()
+	fade.gradient.colors = PackedColorArray([backdrop.color,Color("261f2c00")])
+	fade.fill_from = Vector2.ZERO
+	fade.fill_to = Vector2.RIGHT
+	shade.texture = fade
+	backdrop.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	shade.offset_left = 328
+	shade.offset_right = 460
 
-	var content := VBoxContainer.new()
-	content.custom_minimum_size.x = 318
-	content.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_theme_constant_override("separation",12)
-	layout.add_child(content)
-	_label(content,"Capybara City",41)
-
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation",20)
+	backdrop.add_child(column)
+	column.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	column.offset_left = 38
+	column.offset_right = 334
+	column.offset_top = 20
+	column.offset_bottom = -20
+	var logo := _label(column,"Capybara\nCity",62)
+	logo.add_theme_font_override("font",TITLE_FONT)
+	logo.add_theme_constant_override("line_spacing",-16)
+	logo.add_theme_color_override("font_color",Color("fff0d8"))
+	var rule := ColorRect.new()
+	rule.custom_minimum_size = Vector2(58,2)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	rule.color = Color("d89781")
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(rule)
+	content = VBoxContainer.new()
+	content.add_theme_constant_override("separation",8)
+	column.add_child(content)
+	saved_city = _label(content,"",15)
+	saved_city.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	saved_city.clip_text = true
 	actions = VBoxContainer.new()
 	actions.add_theme_constant_override("separation",8)
 	content.add_child(actions)
 	resume_button = _button(actions,"Resume",_resume)
-	new_button = _button(actions,"New Town",_request_new)
+	new_button = _button(actions,"Start a New City",_request_new)
+	load_button = _button(actions,"Load City",_show_load)
+	settings_button = _button(actions,"Settings",_show_settings)
+	_button(actions,"Exit",_exit_game)
+	status = _label(column,"",15)
+	status.hide()
 
-	confirmation = VBoxContainer.new()
-	confirmation.add_theme_constant_override("separation",8)
-	content.add_child(confirmation)
-	_label(confirmation,"Replace your current town?",22)
-	_label(confirmation,"New Town starts Willow Lane over with a furnished cottage, a little garden, and three capybaras.",16)
-	keep_button = _button(confirmation,"Keep current town",_cancel)
-	replace_button = _button(confirmation,"Replace with New Town",_confirm_new)
-	status = _label(content,"",16)
+	var tour := PanelContainer.new()
+	tour.add_theme_stylebox_override("panel",HUD._style(Color("261f2ce8"),Color("ead0b748"),16,12,10))
+	var tour_content := VBoxContainer.new()
+	tour_content.add_theme_constant_override("separation",7)
+	tour.add_child(tour_content)
+	tour_label = _label(tour_content,"BLOSSOM CROSSING  /  CITY TOUR",13)
+	tour_label.clip_text = true
+	tour_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tour_label.add_theme_color_override("font_color",Color("f4bfa2"))
+	camera_buttons = HBoxContainer.new()
+	camera_buttons.add_theme_constant_override("separation",5)
+	tour_content.add_child(camera_buttons)
+	var group := ButtonGroup.new()
+	for index in Showcase.DISTRICTS.size():
+		var button := _button(camera_buttons,Showcase.DISTRICTS[index],_show_district.bind(index))
+		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.custom_minimum_size.y = 40
+		button.add_theme_font_size_override("font_size",15)
+		button.toggle_mode = true
+		button.button_group = group
+	backdrop.add_child(tour)
+	tour.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	var tour_size := tour.get_combined_minimum_size()
+	tour.offset_left = -tour_size.x-26
+	tour.offset_right = -26
+	tour.offset_top = -tour_size.y-26
+	tour.offset_bottom = -26
+	_show_district(0)
 	_refresh()
 	_watch_for_update()
+
+func _menu_theme() -> Theme:
+	var theme := HUD._theme()
+	theme.set_color("font_color","Label",Color("ead8d8"))
+	for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
+		theme.set_color(state,"Button",Color("fff0df"))
+	theme.set_color("font_disabled_color","Button",Color("a5979e"))
+	theme.set_stylebox("normal","Button",HUD._style(Color("382d3c"),Color("574658"),10,17,5))
+	theme.set_stylebox("hover","Button",HUD._style(Color("4a374c"),Color("aa7880"),10,17,5))
+	theme.set_stylebox("pressed","Button",HUD._style(Color("71454f"),Color("d89781"),10,17,5))
+	theme.set_stylebox("hover_pressed","Button",theme.get_stylebox("pressed","Button"))
+	theme.set_stylebox("disabled","Button",HUD._style(Color("302632"),Color("443746"),10,17,5))
+	theme.set_stylebox("focus","Button",HUD._style(Color.TRANSPARENT,Color("f9c794"),10,0,0))
+	return theme
+
+func _primary(button: Button) -> void:
+	for state in ["font_color","font_hover_color","font_focus_color","font_pressed_color","font_hover_pressed_color"]:
+		button.add_theme_color_override(state,Color("342430"))
+	button.add_theme_stylebox_override("normal",HUD._style(Color("f1b69c"),Color("ffd3ad"),10,17,5))
+	button.add_theme_stylebox_override("hover",HUD._style(Color("ffd0ac"),Color("ffe7c6"),10,17,5))
+	button.add_theme_stylebox_override("pressed",HUD._style(Color("da947d"),Color("f5b893"),10,17,5))
+	button.add_theme_stylebox_override("hover_pressed",button.get_theme_stylebox("pressed"))
+
+func _process(delta: float) -> void:
+	if town != null:
+		return
+	tour_label.text = showcase.activity if not showcase.activity.is_empty() else "BLOSSOM CROSSING  /  CITY TOUR"
+	if not rotate_cameras or details != null:
+		return
+	tour_clock += delta
+	if showcase.cue_finished or (showcase.subject == null and tour_clock >= showcase.shot_seconds()):
+		_show_district((showcase.shot+1)%Showcase.DISTRICTS.size())
+
+func _show_district(index: int) -> void:
+	tour_clock = 0.0
+	showcase.show_district(index)
+	for button: Button in camera_buttons.get_children():
+		button.set_pressed_no_signal(button.get_index() == index)
 
 func _watch_for_update() -> void:
 	var ready_file := OS.get_environment("CAPYBARA_UPDATE_READY_FILE")
@@ -96,120 +202,207 @@ func _restart_for_update(dialog: ConfirmationDialog) -> void:
 		return
 	get_tree().quit(RESTART_FOR_UPDATE)
 
-func _label(parent: Control, caption: String, size: int) -> Label:
+func _label(parent: Control, caption: String, font_size: int) -> Label:
 	var label := Label.new()
 	label.text = caption
-	label.add_theme_font_size_override("font_size",size)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size",font_size)
 	parent.add_child(label)
 	return label
 
 func _button(parent: Control, caption: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size.y = 51
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size.y = 49
 	button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
 
-func _add_preview(parent: Control) -> void:
-	var frame := SubViewportContainer.new()
-	frame.custom_minimum_size = Vector2(350,312)
-	frame.stretch = true
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(frame)
-	var preview := SubViewport.new()
-	preview.own_world_3d = true
-	preview.transparent_bg = true
-	preview.render_target_update_mode = SubViewport.UPDATE_ONCE
-	frame.add_child(preview)
-	var world := Node3D.new()
-	preview.add_child(world)
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-54,-28,0)
-	light.light_energy = .85
-	world.add_child(light)
-	var environment := WorldEnvironment.new()
-	environment.environment = Environment.new()
-	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.environment.ambient_light_color = Color("fff4dc")
-	environment.environment.ambient_light_energy = .64
-	world.add_child(environment)
-	Art.disc(world,Vector3(0,-.17,0),Vector3(4.28,.31,3.20),"a5b87e")
-	for index in Town.RESIDENTS.size():
-		var data: Array = Town.RESIDENTS[index]
-		var resident := Town.Resident.new()
-		world.add_child(resident)
-		resident.assemble(data[0],data[1],data[2],data[3],false)
-		resident.position = [Vector3(-1.08,0,-.20),Vector3(1.03,0,-.18),Vector3(0,0,.49)][index]
-		resident.visual.rotation.y = [.29,-.29,.06][index]
-	var camera := Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 4.3
-	world.add_child(camera)
-	camera.look_at_from_position(Vector3(.18,3.45,7),Vector3(0,.68,0))
-
 func _refresh(message := "") -> void:
-	pending.clear()
+	if details != null:
+		details.hide()
+		details.queue_free()
+		details = null
 	var current := Save.selected(save_root)
 	actions.show()
-	confirmation.hide()
 	resume_button.visible = current.exists
 	resume_button.disabled = not current.error.is_empty()
+	saved_city.visible = current.exists and current.error.is_empty()
+	if saved_city.visible:
+		saved_city.text = "Last played  ·  "+Save.city_name(current.folder)
+		saved_city.tooltip_text = Save.city_name(current.folder)
+	load_button.disabled = Save.cities(save_root).is_empty()
 	status.text = message if not message.is_empty() else current.error
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.visible = not status.text.is_empty()
-	if resume_button.visible and not resume_button.disabled:
+	if saved_city.visible:
+		_primary(resume_button)
 		resume_button.grab_focus()
 	else:
+		_primary(new_button)
 		new_button.grab_focus()
+
+func _open_panel(caption: String) -> void:
+	actions.hide()
+	saved_city.hide()
+	status.hide()
+	details = VBoxContainer.new()
+	details.add_theme_constant_override("separation",9)
+	content.add_child(details)
+	_label(details,caption,25)
+
+func _request_new() -> void:
+	_open_panel("Name your new city")
+	name_field = LineEdit.new()
+	name_field.text = Save.DEFAULT_NAME
+	name_field.max_length = Save.NAME_LIMIT
+	name_field.placeholder_text = "City name"
+	name_field.custom_minimum_size.y = 49
+	name_field.text_submitted.connect(func(_value): _create_town())
+	details.add_child(name_field)
+	var create := _button(details,"Create City",_create_town)
+	_primary(create)
+	name_field.text_changed.connect(func(value): create.disabled = value.strip_edges().is_empty())
+	_button(details,"Back",_refresh)
+	name_field.grab_focus()
+	name_field.select_all()
+
+func _show_load() -> void:
+	_open_panel("Load City")
+	var current := Save.selected(save_root)
+	var list := ScrollContainer.new()
+	list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list.custom_minimum_size.y = 220
+	list.follow_focus = true
+	details.add_child(list)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_child(rows)
+	for folder: String in Save.cities(save_root):
+		var caption := Save.city_name(folder)
+		var active: bool = current.exists and current.error.is_empty() and folder == current.folder
+		var day := Time.get_date_string_from_unix_time(Save.updated(folder))
+		var row := _button(rows,caption+"\n"+("Last played" if active else day),_load_city.bind(folder))
+		row.custom_minimum_size.y = 58
+		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.clip_text = true
+		row.tooltip_text = caption+" · "+day
+		if active:
+			_primary(row)
+	var back := _button(details,"Back",_refresh)
+	if rows.get_child_count() > 0:
+		rows.get_child(0).grab_focus()
+	else:
+		back.grab_focus()
+
+func _show_settings() -> void:
+	_open_panel("Settings")
+	var fullscreen := CheckButton.new()
+	fullscreen.text = "Fullscreen"
+	fullscreen.button_pressed = get_window().mode == Window.MODE_FULLSCREEN
+	fullscreen.disabled = OS.has_feature("mobile")
+	fullscreen.custom_minimum_size.y = 46
+	fullscreen.toggled.connect(func(enabled):
+		_set_fullscreen(enabled)
+		_save_settings())
+	details.add_child(fullscreen)
+	var cameras := CheckButton.new()
+	cameras.text = "Automatic camera tour"
+	cameras.custom_minimum_size.y = 46
+	cameras.button_pressed = rotate_cameras
+	cameras.toggled.connect(func(enabled):
+		rotate_cameras = enabled
+		_save_settings())
+	details.add_child(cameras)
+	var traffic := HBoxContainer.new()
+	details.add_child(traffic)
+	var driving_label := _label(traffic,"Driving side",16)
+	driving_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var driving_side := OptionButton.new()
+	driving_side.accessibility_name = driving_label.text
+	driving_side.custom_minimum_size.y = 46
+	driving_side.add_item("Left (Australia)")
+	driving_side.add_item("Right")
+	driving_side.select(0 if drive_on_left else 1)
+	driving_side.item_selected.connect(func(index):
+		drive_on_left = index == 0
+		_save_settings())
+	traffic.add_child(driving_side)
+	var audio_row := HBoxContainer.new()
+	details.add_child(audio_row)
+	var audio_label := _label(audio_row,"Town ambience",16)
+	audio_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var audio_level := OptionButton.new()
+	audio_level.accessibility_name = audio_label.text
+	audio_level.custom_minimum_size.y = 46
+	for choice in ["Off","Soft","Normal"]:
+		audio_level.add_item(choice)
+	audio_level.select(ambience_level)
+	audio_level.item_selected.connect(func(index):
+		ambience_level = index
+		_save_settings())
+	audio_row.add_child(audio_level)
+	_button(details,"Back",_refresh)
+	cameras.grab_focus()
+
+func _set_fullscreen(enabled: bool) -> void:
+	if not OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
+		get_window().mode = Window.MODE_FULLSCREEN if enabled else Window.MODE_WINDOWED
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("display","fullscreen",get_window().mode == Window.MODE_FULLSCREEN)
+	cfg.set_value("display","rotate_cameras",rotate_cameras)
+	cfg.set_value("traffic","driving_side","left" if drive_on_left else "right")
+	cfg.set_value("audio","ambience",ambience_level)
+	if DirAccess.make_dir_recursive_absolute(save_root) != OK or cfg.save(save_root.path_join("settings.cfg")) != OK:
+		status.text = "Settings could not be saved."
+		status.show()
 
 func _resume() -> void:
 	var current := Save.selected(save_root)
-	if not current.exists or not current.error.is_empty():
+	if current.exists and current.error.is_empty():
+		_enter(_open_town(current.folder,false,Save.city_name(current.folder)))
+	else:
 		_refresh()
-		return
-	_enter(_open_town(current.folder,false))
 
-func _request_new() -> void:
-	var current := Save.selected(save_root)
-	if not current.exists:
-		_create_town(current)
-		return
-	pending = current
-	actions.hide()
-	status.hide()
-	confirmation.show()
-	keep_button.grab_focus()
+func _load_city(folder: String) -> void:
+	if Save.activate(save_root,folder):
+		_enter(_open_town(folder,false,Save.city_name(folder)))
+	else:
+		status.text = "This city could not be opened."
+		status.show()
 
-func _cancel() -> void:
-	_refresh()
-
-func _confirm_new() -> void:
-	if not pending.is_empty():
-		_create_town(pending)
-
-func _create_town(expected: Dictionary) -> void:
-	if expected != Save.selected(save_root):
-		_refresh("The current town changed. Choose New Town again to review the replacement.")
+func _create_town() -> void:
+	var caption := name_field.text.strip_edges()
+	if caption.is_empty():
 		return
 	var folder := Save.stage(save_root)
 	if folder.is_empty():
-		_refresh("Could not create a new town. Your current town is still selected.")
+		status.text = "Could not create a city save."
+		status.show()
 		return
-	var candidate := _open_town(folder,true)
-	if not candidate.starter_ready or expected != Save.selected(save_root) or not Save.activate(save_root,folder):
+	var candidate := _open_town(folder,true,caption)
+	if not candidate.starter_ready or not Save.name_city(folder,caption) or not Save.activate(save_root,folder):
 		candidate.free()
 		Save.discard_stage(folder)
-		_refresh("Could not save the new town. Your current town has been kept.")
+		status.text = "Could not save the new city. Try again."
+		status.show()
 		return
 	_enter(candidate)
 
-func _open_town(folder: String, new_town: bool) -> Town:
+func _open_town(folder: String, new_town: bool, caption: String) -> Town:
 	var candidate: Town = TOWN_SCENE.instantiate()
 	candidate.editor.path = folder.path_join("plots.cfg")
 	candidate.home.path = folder.path_join("home.cfg")
+	candidate.home.recycling.drive_on_left = drive_on_left
 	candidate.wardrobe_save_path = folder.path_join("wardrobe.cfg")
 	candidate.starting_new = new_town
+	candidate.city_name = caption
+	candidate.ambience_level = ambience_level
+	candidate.ambience_changed.connect(func(level):
+		ambience_level = level
+		_save_settings())
 	add_child(candidate)
 	return candidate
 
@@ -219,9 +412,12 @@ func _enter(candidate: Town) -> void:
 	backdrop.queue_free()
 	_restore_touch_input()
 
+func _exit_game() -> void:
+	get_tree().quit()
+
 func _input(event: InputEvent) -> void:
-	if town == null and not pending.is_empty() and event.is_action_pressed("ui_cancel"):
-		_cancel()
+	if town == null and details != null and event.is_action_pressed("ui_cancel"):
+		_refresh()
 		get_viewport().set_input_as_handled()
 
 func _restore_touch_input() -> void:

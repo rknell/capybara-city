@@ -31,40 +31,50 @@ func place(town: Town, item: String, at: Vector3) -> void:
 	town._begin_build(screen)
 	town._finish_placement(screen,false)
 
+func click(at: Vector2) -> void:
+	for pressed in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = at
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		root.push_input(event,true)
+
 func run() -> void:
 	var town := open_town()
 	var editor := town.editor
 	var anchor := Vector2i(-4,0)
 	check(town.build_options("Christmas").is_empty() and not town.christmas_parcel.visible,"no pack in a new town")
-	check(not town.hud.wardrobe_cards["Clothes"].any(func(card): return card.get_meta("choice_index") == town.Resident.CHRISTMAS_JUMPER),
+	check(not town.hud.creator_cards["Clothes"].any(func(card): return card.get_meta("choice_index") == town.Resident.CHRISTMAS_JUMPER),
 		"the base wardrobe doesn't expose the jumper")
 	town._build_action("Build")
-	town._build_action("Type:"+Facilities.MALL)
+	town._build_action("Type:"+Facilities.CLOTHES_SHOP)
 	town._build_action("Template")
 	town._finish_placement(town.camera.unproject_position(editor.center(anchor)+Vector3.UP*.06),false)
-	var mall := town.structure_id
-	check(not mall.is_empty() and not town.home.facility_ready(mall) and not town.christmas_parcel.visible,"an incomplete Mall template can't award the pack")
+	var shop := town.structure_id
+	check(not shop.is_empty() and not town.christmas_parcel.visible,"an incomplete clothes shop template can't award the pack")
 	town._build_action("Done")
-	if mall.is_empty():
+	if shop.is_empty():
 		quit(1)
 		return
 	editor.tool = "Road"
-	editor.start_road(editor.center(Vector2i(-10,9)))
-	editor.extend_road(editor.center(Vector2i(10,9)))
+	editor.start_road(editor.center(Vector2i(-10,6)))
+	editor.extend_road(editor.center(Vector2i(10,6)))
 	editor.commit()
-	check(town.home.facility_ready(mall) and town.christmas_parcel.visible,"a road connection opens the unstaffed mall and spawns the parcel")
+	check(town.christmas_parcel.visible,"a connected furnished clothes shop spawns the parcel before staffing")
 	check(town.build_options("Christmas").is_empty(),"contents stay locked until opening the parcel")
-	var visitor = town.home.routines[town.residents[0]]
-	visitor.relocate(editor.center(anchor+Vector2i(5,1)))
-	check(visitor.visit_facility(mall),"the open mall accepts a visitor without staff")
-	await physics_frame
-	await physics_frame
-	check(visitor.timer > 0,"the mall visitor begins their activity without a service call")
-	visitor.cancel(visitor.queue[0])
+	var saved_pieces := editor.pieces.duplicate()
 	town.free()
 	await process_frame
+	var former_mall := ConfigFile.new()
+	check(former_mall.load(path+".plots") == OK,"read the saved shop layout")
+	var sites: Dictionary = former_mall.get_value("world","structures")
+	sites[shop].type = Facilities.LEGACY_MALL
+	former_mall.set_value("world","structures",sites)
+	check(former_mall.save(path+".plots") == OK,"save the retired venue type in the fixture")
 	town = open_town()
 	editor = town.editor
+	check(editor.save_ok and town.home.facility_type(shop) == Facilities.CLOTHES_SHOP and editor.pieces == saved_pieces,
+		"saved malls keep their layout and venue ID when converted to clothes shops")
 	check(town.christmas_parcel.visible,"the unopened gift survives reload")
 	await physics_frame
 	await physics_frame
@@ -77,36 +87,120 @@ func run() -> void:
 	check(town.build_options("Christmas") == Christmas.DECOR and not town.christmas_parcel.visible,"opening the parcel unlocks all four decorations once")
 
 	town._build_action("Build")
-	town.use_structure(Facilities.MALL,mall)
-	town._build_action("Christmas")
-	var tree := anchor+Vector2i(3,2)
+	town.use_structure(Facilities.OUTDOORS)
+	await process_frame
+	await process_frame
+	var results := town.hud.palette_scroll
+	var results_bounds := results.get_global_rect()
+	var christmas_button: Button = town.hud.category_buttons["Christmas"]
+	var christmas_at := christmas_button.get_global_rect().get_center()
+	var all_button: Button = town.hud.category_buttons["All items"]
+	var all_at := all_button.get_global_rect().get_center()
+	var sidebar := town.hud.build_category_scroll
+	check(results.get_v_scroll_bar().visible and sidebar.is_ancestor_of(christmas_button) and sidebar.is_ancestor_of(all_button),
+		"the results and the full category list scroll independently")
+	var zoom_before := town.zoom
+	var wheel := InputEventMouseButton.new()
+	wheel.position = results_bounds.get_center()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	root.push_input(wheel,true)
+	check(results.scroll_vertical > 0 and town.zoom == zoom_before,"scrolling the catalogue doesn't zoom the town")
+	var category_before := town.category
+	var touch := InputEventScreenTouch.new()
+	for swipe in 2:
+		touch.position = results_bounds.get_center()+Vector2(0,results_bounds.size.y*.4)
+		touch.pressed = true
+		root.push_input(touch,true)
+		var drag := InputEventScreenDrag.new()
+		drag.relative = Vector2(0,-results_bounds.size.y*.8)
+		drag.position = touch.position+drag.relative
+		root.push_input(drag,true)
+		touch.position = drag.position
+		touch.pressed = false
+		root.push_input(touch,true)
+		await process_frame
+	check(town.category == category_before and editor.tool.is_empty() and christmas_button.get_global_rect().get_center() == christmas_at
+		and all_button.get_global_rect().get_center() == all_at,
+		"swiping scrolls results without selecting a piece or moving the sidebar categories")
+	wheel.position = sidebar.get_global_rect().get_center()
+	for step in 8:
+		root.push_input(wheel,true)
+	await process_frame
+	check(sidebar.scroll_vertical > 0 and sidebar.get_global_rect().has_point(christmas_button.get_global_rect().get_center())
+		and all_button.get_global_rect().get_center().y < all_at.y,
+		"scrolling categories moves All items and brings Christmas into view")
+	for pressed in [true,false]:
+		touch.position = christmas_button.get_global_rect().get_center()
+		touch.pressed = pressed
+		root.push_input(touch,true)
+	check(town.category == "Christmas","tapping Christmas in the sidebar opens its catalogue")
+	if town.category != "Christmas":
+		quit(1)
+		return
+	var tree := anchor+Vector2i(5,1)
+	var present := anchor+Vector2i(7,3)
+	var present_key := Vector4i(0,present.x,present.y,1)
+	var remaining_tree := anchor+Vector2i(6,3)
+	var remaining_key := Vector4i(0,remaining_tree.x,remaining_tree.y,1)
 	place(town,Christmas.TREE,editor.center(tree)+Vector3.UP*.06)
-	place(town,Christmas.PRESENTS,editor.center(anchor+Vector2i(5,3))+Vector3.UP*.06)
-	place(town,Christmas.TREE,editor.center(anchor+Vector2i(0,3))+Vector3.UP*.06)
+	place(town,Christmas.PRESENTS,editor.center(present)+Vector3.UP*.06)
+	place(town,Christmas.TREE,editor.center(remaining_tree)+Vector3.UP*.06)
 	check(editor.pieces.values().filter(func(item): return item[0] == Christmas.TREE).size() == 2,"build can place unlimited copies of the tree")
+	town.use_structure(Facilities.CLOTHES_SHOP,shop)
 	var wall := editor.edge_key(anchor+Vector2i(0,1),anchor+Vector2i(-1,1))
 	var wreath_key := wall+Vector4i(0,0,0,2)
 	editor.tool = Christmas.WREATH
 	editor.aim_wall_decor(wall)
 	editor.commit()
-	var door := editor.edge_key(anchor+Vector2i(3,4),anchor+Vector2i(3,5))
+	var door := editor.edge_key(anchor+Vector2i(2,2),anchor+Vector2i(2,3))
 	var lights_key := door+Vector4i(0,0,0,2)
 	editor.tool = Christmas.LIGHTS
 	editor.aim_wall_decor(door)
 	editor.commit()
 	check(editor.pieces.get(wreath_key,[""])[0] == Christmas.WREATH and editor.pieces.get(lights_key,[""])[0] == Christmas.LIGHTS,"wreath and lights mount without replacing the wall and doorway")
-	check(town.home.facility_ready(mall),"the decorated doorway stays open")
-	editor.demolish(wall)
-	check(not editor.pieces.has(wreath_key),"removing a supporting wall removes its decoration")
+	check(town.home.graph.room_has_access(town.home.graph.structure_rooms[shop]),"the decorated doorway stays accessible")
+	editor.demolish(wreath_key)
+	check(not editor.pieces.has(wreath_key) and editor.pieces.has(wall),"removing wall decor preserves the perimeter")
 	editor.undo()
-	check(editor.pieces.has(wreath_key),"undo restores the wall and its wreath")
+	check(editor.pieces.has(wreath_key),"undo restores the wreath")
 	town._build_action("Done")
+	await process_frame
+	var tree_model: Node3D = editor.nodes[remaining_key]
+	var tree_bulbs := tree_model.get_children().filter(func(node):
+		return node is MeshInstance3D and node.material_override is StandardMaterial3D and node.material_override.emission_enabled)
+	check(tree_bulbs.size() == 12,"the tree has its own set of emissive bulbs")
+	var sample: StandardMaterial3D = tree_bulbs[0].material_override
+	var brightness := sample.emission_energy_multiplier
+	for frame in 15:
+		await process_frame
+	check(not is_equal_approx(sample.emission_energy_multiplier,brightness),"the default twinkle changes the light")
+	click(town.camera.unproject_position(tree_bulbs[0].global_position))
+	check(town.hud.tree_light_panel.visible and town.tree_light_key == remaining_key,"clicking the tree lights opens their controls")
+	if town.hud.tree_light_panel.visible:
+		await process_frame
+		click(town.hud.tree_light_buttons[0][2].get_global_rect().get_center())
+		for pressed in [true,false]:
+			touch.position = town.hud.tree_light_buttons[1][3].get_global_rect().get_center()
+			touch.pressed = pressed
+			root.push_input(touch,true)
+		check(Christmas.light_settings(editor.pieces[remaining_key]) == Vector2i(2,3)
+			and town.hud.tree_light_buttons[0][2].button_pressed and town.hud.tree_light_buttons[1][3].button_pressed,
+			"pattern and colour can be changed independently through the HUD")
+		var recoloured: Node3D = editor.nodes[remaining_key]
+		check(recoloured.get_children().any(func(node):
+			return (node is MeshInstance3D and node.material_override is StandardMaterial3D
+				and node.material_override.emission == Color("8bbcff"))),"the chosen palette recolours the bulbs")
+		var other_key := Vector4i(0,tree.x,tree.y,1)
+		check(Christmas.light_settings(editor.pieces[other_key]) == Christmas.DEFAULT_LIGHTS,"one tree's settings leave the other tree's lights alone")
 
 	var child := town.residents[2]
 	town.pick_resident(child)
 	town.set_view(Town.View.DRESS)
-	town._wear_selected(false,Town.Resident.CHRISTMAS_JUMPER)
-	town._wear_selected(true,Town.Resident.SANTA_HAT)
+	town.hud.creator_cards["Clothes"].back().pressed.emit()
+	town.hud.creator_categories["Extras"].pressed.emit()
+	town.hud.creator_cards["Extras"].back().pressed.emit()
+	town.hud.done.pressed.emit()
 	check(child.is_child and child.clothing_mesh.get_child_count() > 0 and child.accessory_mesh.get_child_count() > 0,"both wearable meshes fit a child")
 	town.set_view(Town.View.TOWN)
 	var first = town.home.routines[town.residents[0]]
@@ -133,6 +227,28 @@ func run() -> void:
 	var tree_key := Vector4i(0,tree.x,tree.y,1)
 	editor.demolish(tree_key)
 	check(first.visit_id.is_empty() and second.visit_id.is_empty(),"removing a tree cancels the paired pose")
+	for routine in town.home.routines.values():
+		routine.chooses_own_activities = routine == first
+	first.relocate(editor.center(present+Vector2i(0,3)))
+	town.home.next_decision = 0.0
+	await physics_frame
+	await physics_frame
+	check(first.visit_id == Facilities.PRESENT_SHAKE and not first.waypoints.is_empty(),"the daily decision sends a capybara to the present pile")
+	var gift: Node3D = editor.nodes[present_key].get_node("InspectionGift")
+	for frame in 340:
+		if town.home.last_present_shake_day >= 0:
+			break
+		await physics_frame
+	check(town.home.last_present_shake_day == floori(town.home.game_time/town.home.DAY) and not gift.visible
+		and is_instance_valid(first.food) and first.food.global_position.y > gift.global_position.y+.2,
+		"the capybara lifts and shakes the gift and records the day")
+	for frame in 240:
+		if first.visit_id != Facilities.PRESENT_SHAKE:
+			break
+		await physics_frame
+	check(gift.visible and first.visit_id.is_empty(),"the gift returns to the pile")
+	town.home.schedule_present_shake()
+	check(first.visit_id.is_empty(),"the town does not schedule a second shake on the same day")
 	town.free()
 	await process_frame
 	var legacy := ConfigFile.new()
@@ -148,10 +264,19 @@ func run() -> void:
 	check(town.editor.pieces.has(wreath_key) and town.editor.pieces.has(lights_key),"wall decorations survive reload")
 	check(child.clothes == Town.Resident.CHRISTMAS_JUMPER and child.extra == Town.Resident.SANTA_HAT,"the festive outfit survives reload")
 	editor = town.editor
-	var remaining_tree := anchor+Vector2i(0,3)
-	var remaining_key := Vector4i(0,remaining_tree.x,remaining_tree.y,1)
+	check(Christmas.light_settings(editor.pieces[remaining_key]) == Vector2i(2,3),"the tree lights survive reload from a legacy layout")
+	check(town.home.last_present_shake_day == floori(town.home.game_time/town.home.DAY),"reloading remembers the shake for the current day")
+	town.home.game_time += town.home.DAY
+	first = town.home.routines[town.residents[0]]
+	first.relocate(editor.center(present+Vector2i.DOWN))
+	for routine in town.home.routines.values():
+		routine.chooses_own_activities = routine == first
+	town.home.schedule_present_shake()
+	check(first.visit_id == Facilities.PRESENT_SHAKE,"a new game day permits another inspection")
+	editor.demolish(present_key)
+	check(first.visit_id.is_empty() and not editor.nodes.has(present_key),"removing a present pile cancels its scheduled inspection")
 	town._build_action("Build")
-	town.use_structure(Facilities.MALL,mall)
+	town.use_structure(Facilities.OUTDOORS)
 	town._build_action("Christmas")
 	month = 12
 	editor.refresh_christmas_season()
@@ -166,10 +291,10 @@ func run() -> void:
 	editor.aim(editor.center(remaining_tree))
 	editor.commit()
 	check(not editor.pieces.has(remaining_key),"the editor blocks direct off-season placement")
-	editor.tool = "Plant"
+	editor.tool = Facilities.FERN
 	editor.aim(editor.center(remaining_tree))
 	editor.commit()
-	check(editor.pieces.get(remaining_key,[""])[0] == "Plant","off-season building can reuse a decoration tile")
+	check(editor.pieces.get(remaining_key,[""])[0] == Facilities.FERN,"off-season building can reuse a decoration tile")
 	town.free()
 	await process_frame
 	month = 10
@@ -181,11 +306,12 @@ func run() -> void:
 	editor.refresh_christmas_season()
 	check(editor.nodes.has(wreath_key) and editor.nodes.has(lights_key) and town.build_options("Christmas") == Christmas.DECOR,
 		"November restores the wall decorations and Build catalogue")
-	check(editor.pieces[remaining_key][0] == "Plant","a year-round piece takes priority over a stored decoration")
+	check(editor.pieces[remaining_key][0] == Facilities.FERN,"a year-round piece takes priority over a stored decoration")
 	editor.demolish(remaining_key)
-	check(editor.pieces.get(remaining_key,[""])[0] == Christmas.TREE,"the tree returns once its tile is clear")
+	check(editor.pieces.get(remaining_key,[""])[0] == Christmas.TREE
+		and Christmas.light_settings(editor.pieces[remaining_key]) == Vector2i(2,3),"the tree returns with its lights once its tile is clear")
 	editor.undo()
-	check(editor.pieces[remaining_key][0] == "Plant","undo restores the year-round piece without discarding the tree")
+	check(editor.pieces[remaining_key][0] == Facilities.FERN,"undo restores the year-round piece without discarding the tree")
 	town.free()
 	for suffix in [".home",".plots",".wardrobe"]:
 		DirAccess.remove_absolute(path+suffix)

@@ -20,22 +20,20 @@ func run() -> void:
 	town.wardrobe_save_path = prefix+".wardrobe"
 	root.add_child(town)
 	var editor := town.editor
-	var id := editor.structure_template(Vector2i(1,1),Town.Facilities.HOME)
+	var id := editor.structure_template(Vector2i(1,1),Town.Facilities.CAFE)
 	editor.structure_template(Vector2i(9,1),Town.Facilities.HOME)
-	editor.tool = "Table"
-	editor.aim(editor.center(Vector2i(4,3)))
-	editor.commit()
 	editor.tool = "Wall"
 	editor.aim(editor.center(Vector2i(-8,0))+Vector3(0,0,-.36))
 	editor.commit()
-	var front := Vector4i(0,1,4,3)
+	var front := Vector4i(0,1,5,3)
 	var rear := Vector4i(0,1,1,3)
 	var east := Vector4i(0,5,2,2)
 	var west := Vector4i(0,1,2,2)
-	var door := Vector4i(0,3,4,3)
+	var door := Vector4i(0,3,5,3)
 	var window := Vector4i(0,2,1,3)
 	var other_home := Vector4i(0,9,4,3)
 	var lone_wall := Vector4i(0,-8,0,3)
+	var front_finish: String = editor.pieces[front][0]
 	var wall: Node3D = editor.nodes[front]
 	var mesh := wall.get_child(0) as MeshInstance3D
 	var obstacle := wall.get_child(1) as StaticBody3D
@@ -46,7 +44,7 @@ func run() -> void:
 
 	town.town_focus = editor.center(Vector2i(2,2))
 	town._build_action("Build")
-	town.use_structure(Town.Facilities.HOME,id)
+	town.use_structure(Town.Facilities.CAFE,id)
 	await process_frame
 	await process_frame
 	check(editor.lowered_walls.has(front) and editor.lowered_walls.has(east) and editor.lowered_walls.has(door),
@@ -67,6 +65,69 @@ func run() -> void:
 	var table: Node3D = editor.nodes[table_key]
 	var table_screen := town.camera.unproject_position(table.position+Vector3.UP*.57)
 	check(editor.pick(town.camera,table_screen) == table_key,"furniture is selectable through the newly exposed space")
+	var moved_table := table_key-Vector4i(0,0,1,0)
+	var moved_screen := town.camera.unproject_position(table.position+Vector3.UP*.57-Vector3.BACK*editor.STEP)
+	var table_item: Array = editor.pieces[table_key].duplicate()
+	var floor_tool := editor.tool
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.position = table_screen
+	mouse.pressed = true
+	town._input(mouse)
+	mouse.pressed = false
+	town._input(mouse)
+	check(editor.highlighted == table_key and editor.pieces[table_key] == table_item,"a click selects the table before moving it")
+	mouse.pressed = true
+	town._input(mouse)
+	var motion := InputEventMouseMotion.new()
+	motion.position = town.camera.unproject_position(table.position+Vector3.UP*.57-Vector3.RIGHT*editor.STEP)
+	town._input(motion)
+	check(editor.moving and editor.target == editor.NONE,"an occupied square blocks the drag preview")
+	motion.position = moved_screen
+	town._input(motion)
+	check(editor.moving and editor.target == moved_table,"dragging the selected table previews a move")
+	mouse.position = moved_screen
+	mouse.pressed = false
+	town._input(mouse)
+	check(editor.pieces.get(moved_table,[]) == table_item and not editor.pieces.has(table_key),
+		"dropping the selected table moves it without using Move")
+	check(town.category == "Floor" and editor.tool == floor_tool and not editor.moving,"moving retains the active flooring tool")
+	var touch := InputEventScreenTouch.new()
+	touch.position = moved_screen
+	touch.pressed = true
+	town._input(touch)
+	var swipe := InputEventScreenDrag.new()
+	swipe.position = table_screen
+	swipe.relative = table_screen-moved_screen
+	town._input(swipe)
+	touch.position = table_screen
+	touch.pressed = false
+	town._input(touch)
+	check(editor.pieces.get(table_key,[]) == table_item and not editor.pieces.has(moved_table),
+		"touch can drag the same selection back")
+	town._build_action("Undo")
+	check(editor.pieces.get(moved_table,[]) == table_item,"undo restores the table's previous position")
+	town._build_action("Undo")
+	await process_frame
+	var espresso_key := Vector4i(0,1,1,1)
+	var espresso: Node3D = editor.nodes[espresso_key]
+	var espresso_top := espresso.to_global(Vector3(0,1.274,-.015))
+	var espresso_screen := town.camera.unproject_position(espresso_top)
+	var moved_espresso := espresso_key+Vector4i(0,0,1,0)
+	var moved_espresso_screen := town.camera.unproject_position(espresso_top+Vector3.BACK*editor.STEP)
+	town._build_action("Move")
+	town._begin_build(espresso_screen)
+	check(editor.source_key == espresso_key,"Move grabs the espresso machine through its visible top")
+	town._drop_build_piece(espresso_screen,moved_espresso_screen)
+	check(editor.pieces.get(moved_espresso,[""])[0] == Town.Facilities.ESPRESSO_MACHINE
+		and not editor.pieces.has(espresso_key),"dragging moves the espresso machine")
+	town._build_action("Demolish")
+	town._begin_build(moved_espresso_screen)
+	town._finish_placement(moved_espresso_screen,false)
+	check(not editor.pieces.has(moved_espresso),"clicking the moved espresso machine demolishes it")
+	town._build_action("Undo")
+	town._build_action("Undo")
+	await process_frame
 	var wall_screen := town.camera.unproject_position(wall.position+Vector3.UP*.13)
 	check(editor.pick(town.camera,wall_screen) == front,"the visible wall trim remains selectable")
 	town._build_action("Walls")
@@ -75,9 +136,10 @@ func run() -> void:
 	for tool in ["Door","Window"]:
 		town._build_action(tool)
 		town._input(hover)
-		check(editor.target == front and editor.pieces[front][0] == "Wall"
-			and editor.preview.get_child_count() == 1,"%s previews on the hovered trim before a click" % tool)
-		if editor.preview.get_child_count() == 1:
+		var previews := 3 if tool == "Door" else 1 # The door also shows a passage arrow on each side.
+		check(editor.target == front and editor.pieces[front][0] == front_finish
+			and editor.preview.get_child_count() == previews,"%s previews on the hovered trim before a click" % tool)
+		if editor.preview.get_child_count() == previews:
 			var jamb: MeshInstance3D = editor.preview.get_child(0).get_child(0)
 			check(jamb.transparency == 0.0 and jamb.material_override.albedo_color == Color("41e2ff"),
 				"%s preview frame is opaque and highlighted" % tool)
@@ -87,10 +149,20 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(editor.lowered_walls.has(front) and editor.lowered_walls[front] == editor.nodes[front],"replacement window is lowered without a stale wall reference")
+	var plain_window: Array = editor.pieces[front]
+	town._build_action("Linen drape window")
+	town._input(hover)
+	check(editor.target == front,"the draped window previews on the existing window")
+	town._begin_build(wall_screen)
+	town._finish_placement(wall_screen,false)
+	check(editor.pieces[front] == ["Linen drape window",plain_window[1],plain_window[2]],
+		"placing a draped window keeps the existing edge and both finishes")
+	town._build_action("Undo")
+	check(editor.pieces[front] == plain_window,"undo restores the original window style")
 	town._build_action("Undo")
 	await process_frame
 	await process_frame
-	check(editor.pieces[front][0] == "Wall" and editor.lowered_walls[front] == editor.nodes[front],
+	check(editor.pieces[front][0] == front_finish and editor.lowered_walls[front] == editor.nodes[front],
 		"undo restores the wall and reapplies the current cutaway")
 
 	town._rotate_view(4)
@@ -101,6 +173,43 @@ func run() -> void:
 	check(lintel.transform.is_equal_approx(original_lintel),"orbit restores the full-height door frame")
 	check(editor.lowered_walls.has(rear) and editor.lowered_walls.has(west) and editor.lowered_walls.has(window),
 		"orbit lowers the new foreground while keeping the window editable")
+
+	var wall_options := town.build_options("Walls")
+	check(editor.CAFE_POSTERS.size() == 8 and editor.CAFE_POSTERS.all(func(poster): return poster in wall_options),
+		"the café wall catalogue offers all eight French capybara posters")
+	check(not editor.MOVIE_POSTERS.any(func(poster): return poster in wall_options),
+		"the café wall catalogue leaves movie posters to the cinema")
+	var poster: String = editor.CAFE_POSTERS[0]
+	var poster_slot := rear+Vector4i(0,0,0,2)
+	town._build_action(poster)
+	await process_frame
+	await process_frame
+	check(not editor.lowered_walls.has(rear),"the poster tool raises the foreground wall")
+	var rear_wall: Node3D = editor.nodes[rear]
+	var rear_screen := town.camera.unproject_position(rear_wall.position+Vector3.UP*.59)
+	hover.position = rear_screen
+	town._input(hover)
+	check(editor.target == poster_slot and editor.wall_decor_turn() == 1,"the poster previews on the camera-facing side of the rear wall")
+	town._begin_build(rear_screen)
+	town._finish_placement(rear_screen,false)
+	await process_frame
+	await process_frame
+	check(editor.pieces.get(poster_slot) == [poster,1] and editor.nodes[poster_slot].visible,
+		"the poster faces the camera on the first click and remains visible")
+	var right_click := InputEventMouseButton.new()
+	right_click.button_index = MOUSE_BUTTON_RIGHT
+	right_click.pressed = true
+	right_click.position = rear_screen
+	town._input(right_click)
+	right_click.pressed = false
+	town._input(right_click)
+	check(editor.target == poster_slot and editor.wall_decor_turn() == 0,"right-click still previews the opposite face")
+	town._build_action("Move")
+	await process_frame
+	await process_frame
+	check(editor.pick(town.camera,rear_screen,0) == poster_slot,"the poster stays selectable in Move")
+	town._build_action("Undo")
+
 	town._build_action("Done")
 	await process_frame
 	await process_frame
@@ -118,11 +227,18 @@ func run() -> void:
 	pip.position = standalone.position+Vector3(0,-.06,-.32)
 	await process_frame
 	await process_frame
-	check(editor.lowered_walls.has(lone_wall) and not editor.lowered_walls.has(front),"Follow clears a standalone foreground wall when the resident leaves the house")
+	check(editor.lowered_walls.has(lone_wall) and not editor.lowered_walls.has(front),"Follow clears the room cutaway when the resident leaves the café")
 	pip.position = editor.center(Vector2i(-16,7))
 	await process_frame
 	await process_frame
 	check(editor.lowered_walls.is_empty(),"walls rise when the followed resident moves out of their sightline")
+	pip.position = standalone.position+Vector3(0,0,-.30)
+	town.set_view(Town.View.DRESS)
+	await physics_frame
+	await process_frame
+	await process_frame
+	check(town.hud.creator.visible and town.hud.creator_view.get_world_3d() != town.get_world_3d()
+		and editor.lowered_walls.has(lone_wall),"Dress previews the resident independently of foreground walls")
 	pip.position = editor.center(Vector2i(2,2))
 	await process_frame
 	await process_frame

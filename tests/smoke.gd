@@ -52,6 +52,48 @@ func _run() -> void:
 	_mouse(Vector2(520, 260), MOUSE_BUTTON_WHEEL_UP, true)
 	_check(town.zoom < previous_zoom, "Mouse wheel zooms")
 
+	var zoom_before_trackpad_checks := town.zoom
+	var magnify := InputEventMagnifyGesture.new()
+	magnify.position = orbit_start
+	magnify.factor = 1.2
+	previous_zoom = town.zoom
+	root.push_input(magnify,true)
+	_check(is_equal_approx(town.zoom,previous_zoom / 1.2), "Trackpad pinch zooms in")
+	var pan := InputEventPanGesture.new()
+	pan.position = orbit_start
+	pan.delta = Vector2(0,1)
+	previous_zoom = town.zoom
+	root.push_input(pan,true)
+	_check(town.zoom > previous_zoom, "Vertical trackpad scrolling zooms out")
+	previous_zoom = town.zoom
+	pan.delta = Vector2(2,1)
+	root.push_input(pan,true)
+	_check(town.zoom == previous_zoom, "Horizontal trackpad scrolling leaves zoom alone")
+
+	var camera_button := town.hud.camera_button
+	_tap(camera_button.get_global_rect().get_center())
+	await process_frame
+	_check(town.hud.camera_menu.visible and camera_button.button_pressed and camera_button.icon != null
+		and camera_button.text.is_empty() and not town.hud.edit_buttons["Pan"].is_visible_in_tree(),
+		"The Town header camera icon opens camera controls")
+	var zoom_in := town.hud.camera_menu.get_child(0).get_child(0) as Button
+	var zoom_out := town.hud.camera_menu.get_child(0).get_child(1) as Button
+	magnify.position = zoom_in.get_global_rect().get_center()
+	root.push_input(magnify,true)
+	_check(town.zoom == previous_zoom, "Trackpad zoom leaves UI panels alone")
+	_tap(zoom_in.get_global_rect().get_center())
+	_check(town.zoom < previous_zoom, "Touch activates Zoom in from the Camera menu")
+	var zoom_out_at := zoom_out.get_global_rect().get_center()
+	_mouse(zoom_out_at,MOUSE_BUTTON_LEFT,true)
+	_mouse(zoom_out_at,MOUSE_BUTTON_LEFT,false)
+	_check(is_equal_approx(town.zoom,previous_zoom), "Mouse activates Zoom out from the Camera menu")
+	var escape := InputEventKey.new()
+	escape.physical_keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape,true)
+	_check(not town.hud.camera_menu.visible and not camera_button.button_pressed, "Escape closes the Camera menu")
+	town.zoom = zoom_before_trackpad_checks
+
 	_touch(0, Vector2(470, 265), true)
 	_touch(1, Vector2(600, 265), true)
 	previous_zoom = town.zoom
@@ -102,6 +144,8 @@ func _run() -> void:
 	await process_frame
 	_tap(town.hud.action.get_global_rect().get_center())
 	_check(not clover.sitting, "Touch action stands up")
+	var bench_key := Vector4i(0,-3,11,1)
+	_check(town.home.amenity_uses.get(town.home.amenity_id(bench_key),0) == 1, "Sitting and standing record one bench use")
 
 	var start := clover.position
 	var origin := Vector2(320, 470)
@@ -124,11 +168,47 @@ func _run() -> void:
 		await physics_frame
 	_key(KEY_D, false)
 	_check(clover.position.distance_to(start) > 0.30, "Physical keyboard walking moves the resident")
+
+	var before_obstacle := clover.position
+	var obstacle_start := town.editor.center(Vector2i(4,12))
+	town.editor.tool = "Stepping stones"
+	town.editor.aim(town.editor.center(Vector2i(5,12)))
+	town.editor.commit()
+	clover.position = obstacle_start
+	town.yaw = 0.0
+	await physics_frame
+	town.stick = Vector2.RIGHT
+	var grounded := true
+	for frame in range(32):
+		await physics_frame
+		grounded = grounded and is_equal_approx(clover.position.y,obstacle_start.y)
+	town.stick = Vector2.ZERO
+	_check(grounded and clover.position.x > obstacle_start.x + .05
+		and clover.position.x < obstacle_start.x + .4, "Walking into stepping stones stops Clover at ground level")
+	town.editor.undo()
+	clover.position = before_obstacle
+
 	_key(KEY_ESCAPE, true)
 	_key(KEY_ESCAPE, false)
 	await process_frame
 	await process_frame
 	_check(town.camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "Town mode restores overhead view")
+	var moved_bench := Vector4i(0,-3,13,1)
+	var bench_id := town.home.amenity_id(bench_key)
+	town.editor.grab(bench_key)
+	town.editor.aim(town.editor.center(Vector2i(moved_bench.y,moved_bench.z)))
+	town.editor.commit()
+	_check(town.home.amenity_id(moved_bench) == bench_id, "A moved bench keeps its usage history")
+	town.editor.undo()
+	var bench_focus := town.editor.center(Vector2i(bench_key.y,bench_key.z))+Vector3(.4,.40,0)
+	town.camera.look_at_from_position(bench_focus+Vector3(2,5,2),bench_focus)
+	var bench_pointer := town.camera.unproject_position(bench_focus)
+	_mouse(bench_pointer,MOUSE_BUTTON_LEFT,true)
+	_mouse(bench_pointer,MOUSE_BUTTON_LEFT,false)
+	_check(town.hud.amenity_panel.visible and town.hud.amenity_title.text == "Bench"
+		and town.hud.amenity_status.text == "Times used · 1", "Clicking the bench shows its use count after Undo")
+	town._close_furniture()
+	town._update_camera()
 	var bean := town.residents[2]
 	_check(bean.is_child and bean.clothes == 5 and bean.extra == 4 and bean.visual.scale.x < pip.visual.scale.x, "Bean starts smaller and wears both pumpkin pieces")
 	_tap(town.hud.residents_button.get_global_rect().get_center())
@@ -138,123 +218,98 @@ func _run() -> void:
 	await process_frame
 	_tap(town.hud.dress.get_global_rect().get_center())
 	await process_frame
-	_check(town.hud.wardrobe.visible and town.view == Town.View.DRESS, "Dress opens a close-up and wardrobe")
-	var clothes_cards: Array = town.hud.wardrobe_cards["Clothes"]
-	var extra_cards: Array = town.hud.wardrobe_cards["Extras"]
-	var expression_cards: Array = town.hud.wardrobe_cards["Expression"]
-	var clothes_category: Button = town.hud.wardrobe_categories["Clothes"]
-	var extras_category: Button = town.hud.wardrobe_categories["Extras"]
-	var expression_category: Button = town.hud.wardrobe_categories["Expression"]
+	_check(town.hud.creator.visible and town.view == Town.View.DRESS, "Dress opens the shared appearance editor")
+	var clothes_cards: Array = town.hud.creator_cards["Clothes"]
+	var extra_cards: Array = town.hud.creator_cards["Extras"]
+	var expression_cards: Array = town.hud.creator_cards["Expression"]
+	var clothes_category: Button = town.hud.creator_categories["Clothes"]
+	var extras_category: Button = town.hud.creator_categories["Extras"]
+	var expression_category: Button = town.hud.creator_categories["Expression"]
+	var preview := town.hud.creator_model
 	_check(clothes_category.button_pressed and clothes_cards[5].button_pressed
-		and clothes_cards.slice(0,town.hud.PALETTE_SIZE).all(func(card): return card.is_visible_in_tree() and card.icon != null)
+		and clothes_cards.slice(0,4).all(func(card): return card.is_visible_in_tree() and card.icon != null)
 		and not extra_cards[0].is_visible_in_tree(), "Dress opens with preview cards and highlights the equipped clothes")
-	_check(clothes_category.get_global_rect().end.x < clothes_cards[0].get_global_rect().position.x
-		and town.hud.wardrobe.get_global_rect().get_center().y > root.get_visible_rect().get_center().y,
-		"Category controls sit to the left of the bottom preview tray")
-	var original_costume := bean.clothing_mesh
 	_tap(clothes_cards[3].get_global_rect().get_center())
-	_check(bean.clothes == 3 and bean.extra == 4 and bean.clothing_mesh != original_costume and not original_costume.is_inside_tree(), "A clothing swap changes the 3D outfit and preserves the extra")
+	_check(preview.clothes == 3 and preview.extra == 4 and bean.clothes == 5,
+		"A clothing swap previews the outfit and preserves the extra")
 	_tap(extras_category.get_global_rect().get_center())
+	await process_frame
 	await process_frame
 	_check(extras_category.button_pressed and extra_cards[4].button_pressed and extra_cards[5].icon != null
 		and not clothes_cards[3].is_visible_in_tree(), "Extras replace the clothes cards and highlight the equipped item")
 	_tap(extra_cards[5].get_global_rect().get_center())
-	_check(bean.accessory_mesh.get_parent() == bean.head_space and bean.clothes == 3,
+	_check(preview.accessory_mesh.get_parent() == preview.head_space and preview.clothes == 3,
 		"The folded towel follows the head independently of clothing")
 	_tap(extra_cards[0].get_global_rect().get_center())
 	_tap(expression_category.get_global_rect().get_center())
 	await process_frame
-	_check(expression_cards.slice(0, 6).all(func(card): return card.is_visible_in_tree() and card.icon != null)
-		and not expression_cards[6].is_visible_in_tree(), "Expression opens the first page of face previews")
+	_check(expression_cards.all(func(card): return card.is_visible_in_tree() and card.icon != null),
+		"Expression shows all face previews")
 	_tap(expression_cards[1].get_global_rect().get_center())
-	_check(bean.extra == 0 and bean.clothes == 3 and bean.expression == 1 and bean.faces[1].visible and not bean.eyes[0].visible, "Removing an extra and changing expression update independently")
-	var saved_extra := bean.extra
+	_check(preview.extra == 0 and preview.clothes == 3 and _expression_matches(preview,"Happy"),
+		"Removing an extra and changing expression update independently")
 	var extra_choices := Resident.extra_choices()
-	var fruit_slot := extra_choices.find("Orange")
-	_check(fruit_slot >= 0 and fruit_slot < extra_cards.size(), "The orange has a wardrobe control")
-	if fruit_slot >= 0 and fruit_slot < extra_cards.size():
-		_tap(extras_category.get_global_rect().get_center())
-		await process_frame
-		_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
-		await process_frame
-		_check(extra_cards[fruit_slot].is_visible_in_tree() and extra_cards[fruit_slot].icon != null
-			and not extra_cards[0].is_visible_in_tree(), "More items opens the second page with the orange preview")
-		_tap(extra_cards[fruit_slot].get_global_rect().get_center())
-		_check(bean.accessory_mesh.has_node("Fruit") and bean.accessory_mesh.get_node("Fruit").is_visible_in_tree() and _expression_matches(bean, "Happy")
-			and bean.clothes == 3, "The orange mounts on the head alongside the happy expression and coat")
-		_tap(expression_category.get_global_rect().get_center())
-		await process_frame
-		_tap(expression_cards[2].get_global_rect().get_center())
-		_check(_expression_matches(bean, "Surprised") and _expression_matches(pip, "Calm")
-			and not pip.accessory_mesh.has_node("Fruit"), "Changing Bean’s mouth and orange leaves Pip’s model neutral")
-		_tap(extras_category.get_global_rect().get_center())
-		await process_frame
-		_check(extra_cards[fruit_slot].button_pressed and extra_cards[fruit_slot].is_visible_in_tree(),
-			"Returning to Extras shows the page with the equipped item")
-		_tap(town.hud.wardrobe_arrows[0].get_global_rect().get_center())
-		await process_frame
-		_tap(extra_cards[5].get_global_rect().get_center())
-		_check(not bean.accessory_mesh.has_node("Fruit") and _expression_matches(bean, "Surprised"),
-			"Replacing the orange hides its sculpt and keeps the expression")
-		_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
-		await process_frame
-		_tap(extra_cards[fruit_slot].get_global_rect().get_center())
-		saved_extra = fruit_slot
-	var expected_extras: Array[int] = []
-	for index in range(1,extra_choices.size()):
-		if index != fruit_slot and index != Resident.SANTA_HAT and not extra_choices[index].is_empty():
-			expected_extras.append(index)
+	var saved_extra := extra_choices.find("Orange")
 	_tap(extras_category.get_global_rect().get_center())
 	await process_frame
-	for _page in town.hud.wardrobe_page:
-		_tap(town.hud.wardrobe_arrows[0].get_global_rect().get_center())
-		await process_frame
-	var tested_extras: Array[int] = []
-	for _page in ceili(float(extra_cards.size()) / town.hud.PALETTE_SIZE):
-		for card: Button in extra_cards:
-			var index: int = card.get_meta("choice_index")
-			if index not in expected_extras or not card.is_visible_in_tree():
-				continue
-			var label: String = extra_choices[index]
-			var mount := bean.body if label in ["Garden scarf","Duck stethoscope"] else bean.head_space
-			_tap(card.get_global_rect().get_center())
-			_check(card.icon != null and card.button_pressed and bean.extra == index and bean.clothes == 3
-				and bean.accessory_mesh.get_parent() == mount and bean.accessory_mesh.get_child_count() > 0,
-				"%s has a wardrobe preview and equips on the correct mount" % label)
-			tested_extras.append(index)
-		if town.hud.wardrobe_arrows[1].disabled:
-			break
-		_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
-		await process_frame
-	_check(tested_extras == expected_extras,"All standard wearable accessories appear across the Extras pages")
-	town._wear_selected(true, saved_extra)
-	var expression_before_coat := bean.expression
-	_tap(town.hud.wardrobe_categories["Coat"].get_global_rect().get_center())
 	await process_frame
-	_tap(town.hud.wardrobe_cards["Coat"][4].get_global_rect().get_center())
-	_check(bean.coat_color == Resident.COATS["Cocoa"] and bean.extra == saved_extra and bean.expression == expression_before_coat
-		and pip.coat_color == Resident.COATS["Honey"], "Coat changes only the selected starter resident's fur")
+	for card: Button in extra_cards:
+		var index: int = card.get_meta("choice_index")
+		if index == 0:
+			continue
+		town.hud.creator_scroll.ensure_control_visible(card)
+		await process_frame
+		var label: String = extra_choices[index]
+		var mount := preview.body if label in ["Garden scarf","Duck stethoscope"] else preview.head_space
+		_tap(card.get_global_rect().get_center())
+		_check(card.icon != null and card.button_pressed and preview.extra == index and preview.clothes == 3
+			and preview.accessory_mesh.get_parent() == mount and preview.accessory_mesh.get_child_count() > 0,
+			"%s has a wardrobe preview and equips on the correct mount" % label)
+	var orange: Button = extra_cards.filter(func(card): return card.get_meta("choice_index") == saved_extra)[0]
+	town.hud.creator_scroll.ensure_control_visible(orange)
+	await process_frame
+	_tap(orange.get_global_rect().get_center())
+	_check(preview.accessory_mesh.has_node("Fruit") and _expression_matches(preview,"Happy")
+		and not pip.accessory_mesh.has_node("Fruit"), "An orange preview preserves the expression and leaves other residents alone")
+	_tap(town.hud.creator_categories["Fur"].get_global_rect().get_center())
+	await process_frame
+	town.hud.creator_sliders["Hue"].value = .42
+	var saved_coat := preview.coat_color
+	_tap(town.hud.creator_categories["Body"].get_global_rect().get_center())
+	await process_frame
+	town.hud.creator_sliders["Width"].value = 1.15
+	var saved_shape := preview.body_shape
+	_check(saved_coat != bean.coat_color and not saved_shape.is_equal_approx(bean.body_shape) and pip.coat_color == Resident.COATS["Honey"],
+		"Dress previews custom fur and proportions on the selected resident")
 	_tap(expression_category.get_global_rect().get_center())
 	await process_frame
-	for label in ["Angry", "Annoyed", "Sleepy", "Sad"]:
-		var index := Resident.EXPRESSIONS.find(label)
-		var choice: Button = expression_cards[index]
-		if label == "Sad":
-			_tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
-			await process_frame
-			_check(not expression_cards[0].is_visible_in_tree(), "More items opens the second Expression page")
-		_check(choice.is_visible_in_tree() and choice.icon != null, label + " has a face preview")
+	for label in ["Surprised","Angry","Annoyed","Sleepy","Sad","Winking","Worried","Laughing","Proud"]:
+		var choice: Button = expression_cards[Resident.EXPRESSIONS.find(label)]
 		_tap(choice.get_global_rect().get_center())
-		_check(bean.expression == index and bean.faces[index].visible and bean.faces[index].get_child_count() > 0
-			and choice.button_pressed and bean.clothes == 3 and bean.extra == saved_extra
-			and _expression_matches(bean, label),
+		_check(choice.icon != null and choice.button_pressed and preview.clothes == 3 and preview.extra == saved_extra
+			and preview.faces[preview.expression].get_child_count() > 0 and _expression_matches(preview,label),
 			label + " changes the face and preserves the outfit")
-	var saved_expression := bean.expression
-	var previous_angle := town.dress_angle
-	_tap(town.hud.turn.get_global_rect().get_center())
-	_check(town.dress_angle != previous_angle, "Turn around changes the preview angle")
+	var saved_expression := preview.expression
+	var camera := town.hud.creator_view.get_camera_3d()
+	var previous_position := camera.position
+	var preview_at := town.hud.creator_preview.get_global_rect().get_center()
+	_touch(0,preview_at,true)
+	_drag(0,preview_at+Vector2(80,35),Vector2(80,35))
+	_touch(0,preview_at+Vector2(80,35),false)
+	_check(not is_equal_approx(camera.position.x,previous_position.x) and not is_equal_approx(camera.position.y,previous_position.y),
+		"Dragging the preview by touch changes both viewing angles")
+	previous_position = camera.position
+	_mouse(preview_at,MOUSE_BUTTON_LEFT,true)
+	var motion := InputEventMouseMotion.new()
+	motion.position = preview_at + Vector2(-70,30)
+	motion.relative = Vector2(-70,30)
+	root.push_input(motion,true)
+	_mouse(motion.position,MOUSE_BUTTON_LEFT,false)
+	_check(not camera.position.is_equal_approx(previous_position) and not town.hud.creator_preview_mouse,
+		"Mouse dragging rotates the preview and releasing ends the gesture")
 	_tap(town.hud.done.get_global_rect().get_center())
-	_check(town.view == Town.View.TOWN and not town.hud.wardrobe.visible, "Done returns to the prior view")
+	_check(town.view == Town.View.TOWN and not town.hud.creator.visible and bean.coat_color == saved_coat
+		and bean.body_shape.is_equal_approx(saved_shape), "Save changes applies the look and returns to the prior view")
 	town.free()
 	town = load("res://scenes/town.tscn").instantiate()
 	town.wardrobe_save_path = wardrobe_path
@@ -264,11 +319,12 @@ func _run() -> void:
 	bean = town.residents[2]
 	pip = town.residents[0]
 	clover = town.residents[1]
-	_check(bean.clothes == 3 and bean.extra == saved_extra and bean.expression == saved_expression and bean.coat_color == Resident.COATS["Cocoa"],
+	_check(bean.clothes == 3 and bean.extra == saved_extra and bean.expression == saved_expression and bean.coat_color == saved_coat
+		and bean.body_shape.is_equal_approx(saved_shape),
 		"Bean’s coat, outfit and expression survive reopening the town")
 	_check(pip.clothes == 3 and pip.extra == 2 and pip.expression == 0 and clover.clothes == 4 and clover.extra == 3,
 		"The other residents retain their own outfits and supported extras")
-	_check(bean.accessory_mesh.has_node("Fruit") and _expression_matches(bean, "Sad")
+	_check(bean.accessory_mesh.has_node("Fruit") and _expression_matches(bean, "Proud")
 		and not pip.accessory_mesh.has_node("Fruit") and _expression_matches(pip, "Calm"),
 		"Reload restores each resident’s orange and expression")
 	DirAccess.remove_absolute(wardrobe_path)

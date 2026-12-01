@@ -41,6 +41,57 @@ func wait_for_reply() -> void:
 			break
 		await physics_frame
 
+func check_home_access() -> void:
+	open_town()
+	var editor := town.editor
+	var home := town.home
+	var guest := town.residents[2]
+	var routine: Routine = home.routines[guest]
+	editor.tool = "Road"
+	editor.start_road(editor.center(Vector2i(-4,7)))
+	editor.extend_road(editor.center(Vector2i(12,7)))
+	editor.commit()
+	var id := editor.structure_template(Vector2i(1,1),Town.Facilities.HOME)
+	var layout := editor.pieces.duplicate()
+	layout[Vector4i(0,3,1,3)] = ["Door",0]
+	layout[Vector4i(0,4,2,1)] = ["Bed",0,editor.new_piece_id()]
+	for x in range(0,4):
+		for z in [0,5]:
+			layout[Vector4i(0,x,z,0)] = ["Path",0]
+	for z in range(1,5):
+		layout[Vector4i(0,0,z,0)] = ["Path",0]
+	editor.apply(layout)
+	var room = home.graph.structure_rooms[id]
+	var south := editor.center(Vector2i(3,4))
+	var north := editor.center(Vector2i(3,0))
+	var inside := editor.center(Vector2i(3,3))
+	check(inside in home.graph.route(south,north),"the house provides a physical shortcut")
+	check(routine.route_between(south,inside).is_empty(),"a vacant house is private")
+	var beds: Array = room.beds.keys()
+	check(home.assign_bed(pip.resident,beds[0]) and home.assign_bed(clover.resident,beds[1]),"two residents move into the house")
+	check(not pip.route_between(south,inside).is_empty(),"residents can enter their own home without befriending roommates")
+	home.change_friendship(guest,pip.resident,3)
+	home.change_friendship(guest,clover.resident,2)
+	var detour := routine.route_between(south,north)
+	check(not detour.is_empty() and not detour.any(func(point): return room.cells.has(editor.cell_at(point))),
+		"a guest takes the outdoor detour when one roommate is below three hearts")
+	check(routine.route_between(south,inside).is_empty(),"being friends with one roommate does not grant entry")
+	town.select_index(2)
+	check(town.constrain_street_step(south,inside) == south,"direct control stops outside the door")
+	home.change_friendship(guest,clover.resident,1)
+	check(inside in routine.route_between(south,north) and town.constrain_street_step(south,inside) == inside,
+		"three hearts with every roommate opens the shortcut and the door")
+	guest.position = south
+	check(routine.route_to(north,"Taking a walk"),"a friend starts walking through the house")
+	home.change_friendship(guest,clover.resident,-1)
+	routine.walk_route(1.0/60.0)
+	check(guest.position == south and routine.waypoints == detour,"an active route detours when friendship drops")
+	check(not routine.route_between(inside,south).is_empty() and town.constrain_street_step(inside,south) == south,
+		"a capybara inside can still leave after losing access")
+	town.free()
+	for suffix in [".home",".plots",".wardrobe"]:
+		DirAccess.remove_absolute(save_prefix+suffix)
+
 func check_free_time_chats() -> void:
 	open_town()
 	town.home.controlled = town.residents[2]
@@ -276,6 +327,7 @@ func run() -> void:
 		await physics_frame
 	check(pip.resident.sitting and clover.resident.sitting,"both friends stay seated while they catch up")
 	check(pip.resident.position.distance_to(clover.resident.position) > .6,"friends sit in distinct seats")
+	check(town.home.amenity_uses.get(town.home.amenity_id(key),0) == 2,"a shared bench counts one use per seated friend")
 	check(not town.home.bench_seat_free(bench,0) and not town.home.bench_seat_free(bench,1),"both seats are claimed")
 	town.set_view(Town.View.PLAY)
 	check(town.interaction_label() == "Stand up","a controlled resident can leave a shared visit")
@@ -319,6 +371,9 @@ func run() -> void:
 	save_prefix += "-friend-list"
 	await check_friend_list()
 	save_prefix = save_prefix.trim_suffix("-friend-list")
+	save_prefix += "-home-access"
+	check_home_access()
+	save_prefix = save_prefix.trim_suffix("-home-access")
 	for suffix in [".home",".plots",".wardrobe"]:
 		DirAccess.remove_absolute(save_prefix+suffix)
 		DirAccess.remove_absolute(save_prefix+"-free-time"+suffix)

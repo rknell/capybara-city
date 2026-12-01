@@ -35,6 +35,7 @@ func run() -> void:
 	town._open_bed_picker(first_bed_key)
 	check(not town.hud.bed_create_button.is_visible_in_tree() and not town.hud.bed_status.text.is_empty(),
 		"a furnished home without road access explains why the bed is unavailable")
+	check(not shows_assignment_hint(town,first_bed_key),"an unreachable bed hides the assignment hint")
 	town.editor.tool = "Road"
 	town.editor.start_road(town.editor.center(Vector2i(-25,7)))
 	town.editor.extend_road(town.editor.center(Vector2i(24,7)))
@@ -44,6 +45,9 @@ func run() -> void:
 	var other_bed: String = town.home.free_beds()[0]
 	var bed_id: String = town.home.free_beds()[1]
 	var bed_key: Vector4i = town.home.bed_plot(bed_id).bed_locations[bed_id]
+	var other_key: Vector4i = town.home.bed_plot(other_bed).bed_locations[other_bed]
+	check(shows_assignment_hint(town,bed_key) and shows_assignment_hint(town,other_key),
+		"both assignable beds show the capybara plus hint")
 	await open_creator(town,bed_key)
 	check(town.hud.creator.visible and not town.hud.confirm_creation.disabled
 		and town.hud.creator_home.text.ends_with("%d, %d" % [bed_key.y,bed_key.z]),"the free bed opens the creator and identifies the chosen bed")
@@ -78,80 +82,251 @@ func run() -> void:
 	tap(town.hud.confirm_creation.get_global_rect().get_center())
 	check(town.residents.size() == 3 and not town.hud.creator_error.text.is_empty(),"reject duplicate name")
 	town.hud.creator_name.text = "  Maple  "
-	var coat_button := town.hud.creation_buttons[0]
-	for coat: String in ["Warm brown", "Cream", "Chestnut", "Cocoa", "Ash grey", "Charcoal", "Honey"]:
-		tap(coat_button.get_global_rect().get_center())
-		check(coat_button.text.begins_with(coat) and town.hud.creator_model.coat_color == town.Resident.COATS[coat],
-			"creator previews %s" % coat)
-	for step in 5:
-		tap(coat_button.get_global_rect().get_center())
-	for button in town.hud.creation_buttons.slice(1):
-		tap(button.get_global_rect().get_center())
-	var beanie := Town.Resident.extra_choices().find("Frog beanie")
-	var extra_button := town.hud.creation_buttons[2]
-	for step in range(1, town.hud._creation_choices(2).find("Frog beanie")):
-		tap(extra_button.get_global_rect().get_center())
-	var preview := town.hud.creator_model
-	check(preview.coat_color == "a5afb4" and preview.clothes == 1 and preview.extra == beanie and preview.is_child
-		and preview.accessory_mesh.get_child_count() > 0,"each appearance choice updates the child preview before Create")
-	var clothes_button := town.hud.creation_buttons[1]
+	var creator_clothes: Array = town.hud.creator_cards["Clothes"]
 	var default_clothes := Town.Resident.default_clothes()
-	var new_outfits := default_clothes.slice(6)
-	check(new_outfits.size() == 20, "the creator has twenty additional default outfits")
-	for label: String in default_clothes.slice(2):
-		tap(clothes_button.get_global_rect().get_center())
-		preview = town.hud.creator_model
-		check(clothes_button.text.begins_with(label) and preview.outfit_name.begins_with(label)
-			and preview.clothing_mesh.get_child_count() > 0, "the creator fits and previews " + label)
-	for step in 2:
-		tap(clothes_button.get_global_rect().get_center())
+	check("Blossom cardigan" in default_clothes and creator_clothes.size() == default_clothes.size(),
+		"the creator grid contains every default outfit")
+	var labels := creator_clothes.map(func(card): return card.text)
+	for styles: Dictionary in Town.Resident.Wardrobe.WORKWEAR.values():
+		for label: String in styles:
+			check(labels.count(label) == 1,"one Clothes card for " + label)
+	for label: String in Town.Resident.LEGACY_CLOTHES.slice(1, Town.Resident.CHRISTMAS_JUMPER):
+		check(labels.count(label) == 1,"one Clothes card for " + label)
+	for label: String in Town.Resident.Wardrobe.FORMAL:
+		check(labels.count(label) == 1,"one Clothes card for " + label)
+	var scroll_area := town.hud.creator_scroll
+	var final_creator_card: Button = creator_clothes.back()
+	var final_outfit := Town.Resident.CLOTHES.find("Midnight blue ball gown")
+	var clipped_card_at := final_creator_card.get_global_rect().get_center()
+	check(not scroll_area.get_global_rect().has_point(clipped_card_at) and town.hud.button_at(clipped_card_at) != final_creator_card,
+		"clipped creator cards cannot be tapped")
+	var press_scroll := InputEventScreenTouch.new()
+	press_scroll.position = creator_clothes[0].get_global_rect().get_center()
+	press_scroll.pressed = true
+	root.push_input(press_scroll,true)
+	var swipe_catalog := InputEventScreenDrag.new()
+	swipe_catalog.relative = Vector2(0,-scroll_area.get_v_scroll_bar().max_value)
+	swipe_catalog.position = press_scroll.position + swipe_catalog.relative
+	root.push_input(swipe_catalog,true)
+	var release_scroll := InputEventScreenTouch.new()
+	release_scroll.position = swipe_catalog.position
+	root.push_input(release_scroll,true)
+	await process_frame
+	check(scroll_area.scroll_vertical > 0 and town.hud.creator_model.clothes == 0
+		and scroll_area.get_global_rect().has_point(final_creator_card.get_global_rect().get_center()),
+		"swiping reveals later outfits without selecting one")
+	tap(final_creator_card.get_global_rect().get_center())
+	check(final_creator_card.button_pressed and final_creator_card.icon != null
+		and town.hud.creator_model.clothes == final_outfit
+		and town.hud.creator_model.clothing_mesh.get_child_count() > 0,
+		"a late outfit card has a thumbnail and updates the live preview")
+	tap(town.hud.creator_categories["Fur"].get_global_rect().get_center())
+	await process_frame
+	var cocoa := Town.Resident.COATS["Cocoa"] as String
+	var cocoa_chip := town.hud.creator_fur_presets["Cocoa"]
+	tap(cocoa_chip.get_global_rect().get_center())
+	check(town.hud.creator_model.coat_color == cocoa and cocoa_chip.button_pressed and town.hud.recent_fur.is_empty(),
+		"fur presets apply exactly and an unsaved choice does not enter recents")
+	var sliders: Dictionary = town.hud.creator_sliders
+	var custom_fur := Color.from_hsv(.6,.35,.7).to_html(false)
+	sliders["Saturation"].value = .35
+	sliders["Brightness"].value = .7
+	var hue_rect: Rect2 = sliders["Hue"].get_global_rect()
+	tap(hue_rect.position + hue_rect.size * Vector2(.6,.5))
+	check(town.hud.creator_model.coat_color == custom_fur and town.hud.creator_fur_swatch.color.to_html(false) == custom_fur,
+		"the fur sliders update the swatch and model")
+	var pattern_button := town.hud.creator_pattern_button
+	var patterns := town.hud.creator_pattern_buttons
+	var fur_slots := town.hud.creator_fur_slots
+	check(patterns.size() == 15 and not fur_slots[0].is_visible_in_tree(),
+		"the pattern menu has 14 patterns and Solid uses one colour")
+	tap(pattern_button.get_global_rect().get_center())
+	await process_frame
+	tap(patterns[1].get_global_rect().get_center())
+	check(town.hud.creator_model.fur_pattern == 1 and fur_slots[1].is_visible_in_tree()
+		and not fur_slots[2].is_visible_in_tree(), "Tiger stripes exposes two colours")
+	tap(pattern_button.get_global_rect().get_center())
+	await process_frame
+	tap(patterns[2].get_global_rect().get_center())
+	await process_frame
+	check(town.hud.creator_model.fur_pattern == 2 and fur_slots[2].is_visible_in_tree(),
+		"Leopard rosettes exposes a third colour")
+	tap(fur_slots[1].get_global_rect().get_center())
+	tap(town.hud.creator_fur_presets["Ash grey"].get_global_rect().get_center())
+	tap(fur_slots[2].get_global_rect().get_center())
+	sliders["Hue"].value = .37
+	sliders["Saturation"].value = .58
+	var custom_accents := PackedColorArray([Color(Town.Resident.COATS["Ash grey"]), town.hud.creator_fur_swatch.color])
+	var recent_accents := PackedStringArray([custom_accents[1].to_html(false),custom_accents[0].to_html(false)])
+	check(town.hud.creator_model.coat_color == custom_fur and town.hud.creator_model.fur_accents == custom_accents
+		and custom_accents[1] != Town.Resident.DEFAULT_FUR_ACCENTS[1], "each colour edits independently in the live preview")
+	tap(town.hud.creator_categories["Body"].get_global_rect().get_center())
+	await process_frame
+	tap(town.hud.creator_cards["Body"][1].get_global_rect().get_center())
+	sliders["Width"].value = 1.12
+	var height_rect: Rect2 = sliders["Height"].get_global_rect()
+	press_scroll.position = height_rect.get_center()
+	root.push_input(press_scroll,true)
+	swipe_catalog.relative = Vector2(height_rect.size.x,0)
+	swipe_catalog.position = press_scroll.position + swipe_catalog.relative
+	root.push_input(swipe_catalog,true)
+	release_scroll.position = swipe_catalog.position
+	root.push_input(release_scroll,true)
+	var custom_shape := Vector2(1.12,Town.Resident.BODY_SHAPE_MAX)
+	check(town.hud.creator_model.body_shape.is_equal_approx(custom_shape)
+		and scroll_area.scroll_vertical == 0,"dragging a body slider updates the model without scrolling")
+	tap(town.hud.creator_categories["Extras"].get_global_rect().get_center())
+	await process_frame
+	var beanie := Town.Resident.extra_choices().find("Frog beanie")
+	var beanie_card: Button = town.hud.creator_cards["Extras"].filter(func(choice): return choice.get_meta("choice_index") == beanie)[0]
+	scroll_area.ensure_control_visible(beanie_card)
+	await process_frame
+	tap(beanie_card.get_global_rect().get_center())
+	tap(town.hud.creator_categories["Clothes"].get_global_rect().get_center())
+	await process_frame
+	check(final_creator_card.button_pressed and scroll_area.scroll_vertical == 0,"returning to Clothes keeps the selected card")
+	tap(creator_clothes[1].get_global_rect().get_center())
+	var preview := town.hud.creator_model
+	check(preview.coat_color == custom_fur and preview.fur_pattern == 2 and preview.fur_accents == custom_accents
+		and preview.body_shape.is_equal_approx(custom_shape)
+		and preview.visual.scale.is_equal_approx(Vector3(custom_shape.x,custom_shape.y,custom_shape.x)*.77)
+		and preview.clothes == 1 and preview.extra == beanie and preview.is_child
+		and preview.accessory_mesh.get_child_count() > 0,"all selected appearance choices combine in the child preview")
+	tap(town.hud.creator_categories["Expression"].get_global_rect().get_center())
+	await process_frame
+	tap(town.hud.creator_cards["Expression"][1].get_global_rect().get_center())
+	var shoes := Town.Resident.Shoes
+	var shoe_cards: Array = town.hud.creator_cards["Shoes"]
+	tap(town.hud.creator_categories["Shoes"].get_global_rect().get_center())
+	await process_frame
+	tap(shoe_cards[shoes.CROCS].get_global_rect().get_center())
+	await process_frame
+	tap(town.hud.creator_charm_buttons[2].get_global_rect().get_center())
+	tap(town.hud.creator_charm_slots[2].get_global_rect().get_center())
+	tap(town.hud.creator_charm_buttons[5].get_global_rect().get_center())
+	var croc_charms := Vector3i(2,0,5)
+	check(shoe_cards.size() == 19 and town.hud.creator_charm_options.is_visible_in_tree()
+		and town.hud.creator_model.shoes == shoes.CROCS and town.hud.creator_model.croc_charms == croc_charms,
+		"the Shoes tab previews three configurable charm positions on Crocs")
+	for mount in town.hud.creator_model.shoe_mounts:
+		check(mount.get_parent().get_parent() in town.hud.creator_model.legs
+			and mount.has_node("Daisy") and mount.has_node("Frog"),
+			"both animated feet show the selected Croc charms")
 	town.wardrobe_save_path = path.path_join("missing-folder/wardrobe.cfg")
 	tap(town.hud.confirm_creation.get_global_rect().get_center())
 	var home_save := ConfigFile.new()
 	check(town.residents.size() == 3 and bed_id in town.home.free_beds()
+		and town.hud.recent_fur.is_empty()
 		and home_save.load(town.home.path) == OK and home_save.get_value("home","beds").is_empty(),
 		"a failed wardrobe save leaves the resident unpublished and the bed available")
 	town.wardrobe_save_path = path
 	tap(town.hud.confirm_creation.get_global_rect().get_center())
-	check(town.residents.size() == 4 and town.view == Town.View.DRESS and not town.building,
-		"creating from a bed in Build opens the wardrobe")
+	check(town.residents.size() == 4 and town.view == Town.View.TOWN and not town.building and not town.hud.creator.visible,
+		"creating from a bed in Build returns to town without reopening the editor")
 	if town.residents.size() == 4:
 		var maple := town.residents[3]
-		check(maple.resident_name == "Maple" and maple.clothes == 1 and maple.extra == beanie and maple.coat_color == "a5afb4" and maple.is_child,"custom name and previewed appearance applied")
+		check(maple.resident_name == "Maple" and maple.clothes == 1 and maple.extra == beanie
+			and maple.coat_color == custom_fur and maple.body_shape.is_equal_approx(custom_shape) and maple.is_child,
+			"custom name and previewed appearance applied")
+		check(maple.fur_pattern == 2 and maple.fur_accents == custom_accents and town.residents[0].fur_pattern == 0,
+			"creation applies the pattern and both accents, and older residents default to Solid")
+		check(maple.shoes == shoes.CROCS and maple.croc_charms == croc_charms
+			and town.residents[0].shoes == shoes.BARE,"creation saves footwear and older residents default to bare paws")
+		maple.wear_swimsuit(true)
+		check(not maple.shoe_mounts[0].visible and maple.shoes == shoes.CROCS,"swimwear temporarily hides the shoes")
+		maple.wear_swimsuit(false)
+		check(maple.shoe_mounts[0].visible,"the selected shoes return after swimming")
 		check(town.home.bed_owner(bed_id) == maple and town.home.has_reachable_bed(maple),"creation reserves the bed and moves the capybara in")
+		check(not shows_assignment_hint(town,bed_key) and shows_assignment_hint(town,other_key),
+			"creating a capybara hides the hint on the newly assigned bed")
 		town._create_resident(bed_id,"Peaches","ecc38e",0,0)
 		check(town.residents.size() == 4 and town.home.free_beds() == [other_bed],"creation never substitutes a different free bed")
+		town.set_view(Town.View.DRESS)
+		check(town.hud.creator.visible and town.hud.creator_model.coat_color == custom_fur and town.hud.creator_model.expression == 1
+			and town.hud.creator_model.fur_pattern == 2 and town.hud.creator_model.fur_accents == custom_accents
+			and town.hud.creator_model.body_shape.is_equal_approx(custom_shape) and not town.hud.creator_name.is_visible_in_tree(),
+			"Dress opens the same editor populated with the new resident")
+		town.hud.creator_categories["Shoes"].pressed.emit()
+		shoe_cards[shoes.BARE].pressed.emit()
+		check(not town.hud.creator_charm_options.visible and town.hud.creator_model.shoes == shoes.BARE
+			and maple.shoes == shoes.CROCS,"changing shoes in a draft leaves the resident wearing their saved pair")
 		await process_frame
-		tap(town.hud.wardrobe_categories["Coat"].get_global_rect().get_center())
+		tap(town.hud.creator_categories["Fur"].get_global_rect().get_center())
 		await process_frame
-		var coat_cards: Array = town.hud.wardrobe_cards["Coat"]
-		check(coat_cards[5].button_pressed and coat_cards[5].icon != null,"wardrobe shows the current coat with a preview")
+		sliders["Saturation"].value = .9
+		patterns[1].pressed.emit()
+		fur_slots[1].pressed.emit()
+		cocoa_chip.pressed.emit()
 		town.wardrobe_save_path = path.path_join("missing-folder/wardrobe.cfg")
-		tap(coat_cards[3].get_global_rect().get_center())
-		check(maple.coat_color == "a5afb4" and coat_cards[5].button_pressed and not coat_cards[3].button_pressed
-			and not town.hud.wardrobe_error.text.is_empty(),"failed coat save keeps the equipped coat and explains the error")
+		tap(town.hud.done.get_global_rect().get_center())
+		check(maple.coat_color == custom_fur and town.hud.creator_model.coat_color != custom_fur
+			and town.wardrobe.get_value(maple.resident_id,"coat") == custom_fur
+			and maple.fur_pattern == 2 and maple.fur_accents == custom_accents
+			and town.wardrobe.get_value(maple.resident_id,"fur_pattern") == 2
+			and town.wardrobe.get_value(maple.resident_id,"fur_accents") == custom_accents
+			and town.hud.recent_fur == PackedStringArray([custom_fur]) + recent_accents
+			and town.hud.creator.visible and not town.hud.creator_error.text.is_empty(),
+			"a failed save keeps the resident unchanged and leaves the draft open")
 		town.wardrobe_save_path = path
-		var clothes_mesh := maple.clothing_mesh
-		tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
+		root.push_input(escape,true)
+		check(not town.hud.creator.visible and maple.coat_color == custom_fur and town.view == Town.View.TOWN,
+			"Escape discards the draft and returns to the previous view")
+		town.set_view(Town.View.DRESS)
 		await process_frame
-		tap(coat_cards[6].get_global_rect().get_center())
-		check(maple.coat_color == "5c555d" and maple.coat_material.get_shader_parameter("coat_color") == Color("5c555d")
-			and coat_cards[6].button_pressed and maple.clothing_mesh == clothes_mesh and maple.extra == beanie
-			and town.hud.resident_coat_icons[3].self_modulate == Color("5c555d") and town.hud.wardrobe_error.text.is_empty(),
-			"changing an existing resident's coat updates the model and roster and keeps their clothes and extra")
-		tap(town.hud.wardrobe_categories["Clothes"].get_global_rect().get_center())
-		var clothes_cards: Array = town.hud.wardrobe_cards["Clothes"]
-		for page in 4:
-			tap(town.hud.wardrobe_arrows[1].get_global_rect().get_center())
-			await process_frame
-		var final_card: Button = clothes_cards.back()
-		var final_outfit := Town.Resident.CLOTHES.find(new_outfits.back())
-		check(final_card.is_visible_in_tree() and final_card.icon != null, "the final clothes page previews the last new outfit")
-		tap(final_card.get_global_rect().get_center())
-		check(maple.clothes == final_outfit and final_card.button_pressed and maple.extra == beanie,
-			"a wardrobe card equips the new outfit and keeps the extra")
+		await process_frame
+		var workwear_card: Button = creator_clothes.filter(func(card): return card.text == "Lilac clinic coat")[0]
+		workwear_card.pressed.emit()
+		check(town.hud.creator_model.outfit_name.begins_with("Lilac clinic coat")
+			and town.hud.creator_model.clothing_mesh.get_child_count() > 0 and maple.clothes == 1,
+			"an unassigned resident can preview a workwear variant from Clothes")
+		scroll_area.ensure_control_visible(final_creator_card)
+		await process_frame
+		tap(final_creator_card.get_global_rect().get_center())
+		check(town.hud.creator_model.clothes == final_outfit and final_creator_card.button_pressed
+			and town.hud.creator_model.extra == beanie and maple.clothes == 1,
+			"a Dress card previews the new outfit and keeps the extra until saved")
 		var boba_hat := Town.Resident.extra_choices().find("Boba tea hat")
-		town._wear_selected(true,boba_hat)
+		tap(town.hud.creator_categories["Extras"].get_global_rect().get_center())
+		await process_frame
+		await process_frame
+		var boba_card: Button = town.hud.creator_cards["Extras"].filter(func(choice): return choice.get_meta("choice_index") == boba_hat)[0]
+		scroll_area.ensure_control_visible(boba_card)
+		await process_frame
+		tap(boba_card.get_global_rect().get_center())
+		town.hud.creator_categories["Shoes"].pressed.emit()
+		shoe_cards[shoes.GUMBOOTS].pressed.emit()
+		tap(town.hud.done.get_global_rect().get_center())
+		check(maple.clothes == final_outfit and maple.extra == boba_hat and maple.coat_color == custom_fur
+			and maple.shoes == shoes.GUMBOOTS and maple.croc_charms == croc_charms
+			and not town.hud.creator.visible,"Save changes applies the outfit and keeps the Croc charms for later")
+		town.set_view(Town.View.DRESS)
+		town.hud.creator_categories["Fur"].pressed.emit()
+		cocoa_chip.pressed.emit()
+		town.hud.done.pressed.emit()
+		check(town.hud.recent_fur == PackedStringArray([cocoa,custom_fur]) + recent_accents,
+			"a saved preset goes to the front of recents")
+		town.set_view(Town.View.DRESS)
+		town.hud.creator_categories["Fur"].pressed.emit()
+		await process_frame
+		tap(town.hud.creator_recent_buttons[1].get_global_rect().get_center())
+		tap(town.hud.done.get_global_rect().get_center())
+		check(maple.coat_color == custom_fur and town.hud.recent_fur == PackedStringArray([custom_fur,cocoa]) + recent_accents,
+			"choosing a recent colour reuses it and moves it to the front without duplication")
+		var portrait := town.hud.resident_portrait(maple)
+		town.set_view(Town.View.DRESS)
+		town.hud.creator_categories["Fur"].pressed.emit()
+		patterns[1].pressed.emit()
+		town.hud.done.pressed.emit()
+		check(maple.fur_pattern == 1 and maple.fur_accents == custom_accents and town.hud.resident_portrait(maple) != portrait,
+			"a pattern-only edit saves and refreshes the portrait")
+		town.set_view(Town.View.DRESS)
+		town.hud.creator_categories["Fur"].pressed.emit()
+		fur_slots[1].pressed.emit()
+		cocoa_chip.pressed.emit()
+		town.hud.done.pressed.emit()
+		custom_accents[0] = Color(cocoa)
+		check(maple.fur_pattern == 1 and maple.coat_color == custom_fur and maple.fur_accents == custom_accents,
+			"an accent-only edit saves and keeps the other colours")
 		var id := maple.resident_id
 		town.set_view(Town.View.TOWN)
 		town._open_bed_picker(bed_key)
@@ -165,10 +340,19 @@ func run() -> void:
 		reloaded.editor.path = path+".plot"
 		root.add_child(reloaded)
 		check(reloaded.residents.size() == 4,"custom resident reloads")
+		check(not shows_assignment_hint(reloaded,bed_key) and shows_assignment_hint(reloaded,other_key),
+			"bed assignment hints reflect saved owners")
+		check(reloaded.hud.recent_fur == PackedStringArray([cocoa,custom_fur]) + recent_accents,
+			"recent fur colours survive reopening the town")
 		if reloaded.residents.size() == 4:
 			var restored := reloaded.residents[3]
 			check(restored.resident_id == id and restored.resident_name == "Maple" and restored.clothes == final_outfit
-				and restored.extra == boba_hat and restored.coat_color == "5c555d","stable ID and edited appearance reload")
+				and restored.extra == boba_hat and restored.coat_color == custom_fur and restored.expression == 1
+				and restored.body_shape.is_equal_approx(custom_shape),"stable ID, custom fur, body shape and edited outfit reload")
+			check(restored.fur_pattern == 1 and restored.fur_accents == custom_accents,
+				"the pattern and its palette survive reopening the town")
+			check(restored.shoes == shoes.GUMBOOTS and restored.croc_charms == croc_charms
+				and restored.shoe_mounts[0].get_child_count() > 0,"the chosen shoes and saved charm arrangement reload")
 			check(reloaded.home.bed_owner(bed_id) == restored,"bed assignment reloads for custom resident")
 		for x in [-23,-17,-11,-5,13,19]:
 			reloaded.editor.home_template(Vector2i(x,1))
@@ -226,6 +410,10 @@ func run() -> void:
 		DirAccess.remove_absolute(file)
 	print("Creator failures: ",failed)
 	quit(int(failed != 0))
+
+func shows_assignment_hint(town: Town, bed: Vector4i) -> bool:
+	var hint := town.editor.nodes[bed].get_node_or_null("BedAssignmentHint") as Sprite3D
+	return hint != null and hint.visible
 
 func open_creator(town: Town, bed: Vector4i) -> void:
 	town._open_bed_picker(bed)

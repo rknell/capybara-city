@@ -1,27 +1,324 @@
 extends RefCounted
 
+const Landscape = preload("res://scripts/landscape_art.gd")
 const Art = preload("res://scripts/toy_art.gd")
 const Facilities = preload("res://scripts/facilities.gd")
 const FacilityArt = preload("res://scripts/facility_art.gd")
 const Kitchen = preload("res://scripts/kitchen_art.gd")
 const COUNTER_HEIGHT := .61
+const PLAIN_SHEETS := ["Ivory","Sage","Sky blue","Blush","Lilac"]
+const BEDSPREADS := ["Space","Superhero capybara","Princess capybara","Dugong","Dragon","Flowers"]
+const BEDDING_COLORS := {
+	"Ivory":"f0e4ce","Sage":"93ab8b","Sky blue":"8dbacf","Blush":"dda8ad","Lilac":"b4a0ce",
+	"Space":"455184","Superhero capybara":"43859d","Princess capybara":"d88db2",
+	"Dugong":"70bdbf","Dragon":"8ca286","Flowers":"88a483",
+}
+const BEDSPREAD_PRINTS = preload("res://assets/plot/bedspread-prints.svg")
+const BED_PALETTES := {
+	"Oak spindle bed": ["bb8e62","a8b786"],
+	"Rose upholstered bed": ["bc828a","e2a4a4"],
+	Facilities.BLUE_IRON_BED: ["57738a","8dadc7"],
+	"Lavender quilt bed": ["e4d4ba","b8a2d3"],
+	Facilities.FOUR_POSTER: ["765447","c27e68"],
+	Facilities.PRINCESS_BED: ["ebbc9a","e596ba"],
+	Facilities.RACECAR_BED: ["ce5245","506c89"],
+	Facilities.BUNK_BED: ["729688","e7b370"],
+	Facilities.CLOUD_BED: ["e0e5f7","a5b6e6"],
+	Facilities.TREEHOUSE_BED: ["ac7b54","a6b77d"],
+	Facilities.BOAT_BED: ["507f85","80c3b9"],
+}
 
 static var cylinder := CylinderMesh.new()
+static var pennant := PrismMesh.new()
+static var furniture_leg := CylinderMesh.new()
+static var bedding_swatches: Dictionary[String, Texture2D] = {}
+static var bedspread_materials: Dictionary[String, StandardMaterial3D] = {}
+static var bedspread_top := QuadMesh.new()
 
 static func _static_init() -> void:
 	cylinder.height = 1.0
 	cylinder.radial_segments = 24
 	cylinder.rings = 1
+	furniture_leg.height = 1.0
+	furniture_leg.top_radius = .5
+	furniture_leg.bottom_radius = .32
+	furniture_leg.radial_segments = 16
+	furniture_leg.rings = 0
+	bedspread_top.size = Vector2(.716,1.026)
 
 static func disc(parent: Node3D, at: Vector3, size: Vector3, color: String) -> MeshInstance3D:
 	return Art.piece(parent,cylinder,at,size,color)
 
+static func bedding_swatch(bedding: String) -> Texture2D:
+	if not bedding_swatches.has(bedding):
+		var index := BEDSPREADS.find(bedding)
+		var image: Image
+		if index < 0:
+			image = Image.create_empty(24,24,false,Image.FORMAT_RGB8)
+			image.fill(Color(BEDDING_COLORS[bedding]))
+		else:
+			var tile := Vector2i(240,360)
+			image = BEDSPREAD_PRINTS.get_image().get_region(Rect2i(Vector2i(index%3,index/3)*tile,tile))
+			image.generate_mipmaps()
+		bedding_swatches[bedding] = ImageTexture.create_from_image(image)
+	return bedding_swatches[bedding]
+
+static func draw_bedding(parent: Node3D, bedding: String) -> void:
+	var color := Color(BEDDING_COLORS[bedding])
+	Art.box(parent,Vector3(0,.407,.58),Vector3(.73,.055,1.10),color.to_html(false))
+	var trim := color.lightened(.36).to_html(false)
+	Art.box(parent,Vector3(0,.433,.083),Vector3(.735,.025,.11),trim)
+	Art.oval(parent,Vector3(0,.438,-.12),Vector3(.54,.14,.31),trim)
+	if bedding in BEDSPREADS:
+		if not bedspread_materials.has(bedding):
+			var cloth := StandardMaterial3D.new()
+			cloth.albedo_texture = bedding_swatch(bedding)
+			cloth.roughness = .96
+			bedspread_materials[bedding] = cloth
+		var print_face := MeshInstance3D.new()
+		print_face.mesh = bedspread_top
+		print_face.rotation.x = -PI/2
+		print_face.position = Vector3(0,.436,.615)
+		print_face.material_override = bedspread_materials[bedding]
+		parent.add_child(print_face)
+
+static func draw_decor(parent: Node3D, item: String) -> void:
+	match item:
+		Facilities.VENUS:
+			var marble := "f0e6d6"
+			Art.box(parent,Vector3(0,.05,0),Vector3(.49,.10,.43),"a19b9d")
+			Art.box(parent,Vector3(0,.19,0),Vector3(.36,.18,.33),"d4c8ba")
+			Art.box(parent,Vector3(0,.29,0),Vector3(.45,.06,.39),marble)
+			Art.oval(parent,Vector3(.012,.54,0),Vector3(.30,.56,.24),"dcd0c2").rotation.z = -.12
+			for fold in range(4):
+				Art.oval(parent,Vector3(-.10+fold*.062,.52,.082),Vector3(.083,.43,.10),marble).rotation.z = -.15+fold*.075
+			Art.oval(parent,Vector3(0,.698,.034),Vector3(.31,.09,.245),"e8ddce").rotation.z = -.33
+			Art.oval(parent,Vector3(-.036,.787,-.01),Vector3(.24,.26,.21),marble).rotation.z = .13
+			Art.oval(parent,Vector3(-.048,.908,0),Vector3(.13,.16,.145),marble)
+			var head := Node3D.new()
+			head.position = Vector3(-.055,1.018,0)
+			head.rotation.y = .24
+			parent.add_child(head)
+			Art.oval(head,Vector3.ZERO,Vector3(.28,.235,.30),marble)
+			Art.oval(head,Vector3(0,-.034,.10),Vector3(.218,.148,.188),"e7dbca")
+			Art.oval(head,Vector3(0,-.059,.183),Vector3(.101,.049,.029),"b9aa9b")
+			for side in [-1,1]:
+				Art.oval(head,Vector3(side*.104,.108,-.046),Vector3(.065,.082,.060),marble)
+				Art.oval(head,Vector3(side*.113,.032,.078),Vector3(.030,.023,.024),"9b8d80")
+		"Grandfather clock":
+			Art.box(parent,Vector3(0,.57,0),Vector3(.31,1.06,.22),"805648")
+			Art.box(parent,Vector3(0,.06,0),Vector3(.41,.12,.30),"5c403a")
+			Art.oval(parent,Vector3(0,1.051,0),Vector3(.38,.30,.226),"805648")
+			disc(parent,Vector3(0,.968,.117),Vector3(.27,.024,.27),"e2b775").rotation.x = PI/2
+			disc(parent,Vector3(0,.968,.132),Vector3(.226,.012,.226),"f7e5ba").rotation.x = PI/2
+			Art.box(parent,Vector3(0,1.001,.145),Vector3(.013,.073,.01),"5c403a")
+			Art.box(parent,Vector3(.026,.953,.145),Vector3(.064,.013,.01),"5c403a").rotation.z = -.53
+			Art.box(parent,Vector3(0,.47,.115),Vector3(.211,.55,.02),"584842")
+			Art.box(parent,Vector3(0,.51,.131),Vector3(.017,.41,.016),"d8aa68")
+			Art.oval(parent,Vector3(0,.34,.137),Vector3(.117,.117,.038),"e2b775")
+		"Folding screen":
+			for side in [-1,0,1]:
+				var panel := Node3D.new()
+				panel.position = Vector3(side*.228,0,.062*absf(side))
+				panel.rotation.y = -side*.48
+				parent.add_child(panel)
+				Art.box(panel,Vector3(0,.60,0),Vector3(.246,.99,.041),"966658")
+				Art.box(panel,Vector3(0,.60,.022),Vector3(.205,.90,.015),"e6c8ae")
+				for x in [-.11,.11]:
+					Art.box(panel,Vector3(x,.55,0),Vector3(.026,1.1,.046),"966658")
+				for y in [.33,.59,.85]:
+					Art.oval(panel,Vector3(0,y,.033),Vector3(.107,.16,.014),"81a6a0").rotation.z = .50
+		"Blue porcelain vase":
+			Art.oval(parent,Vector3(0,.245,0),Vector3(.39,.48,.39),"f8edd8")
+			disc(parent,Vector3(0,.039,0),Vector3(.23,.078,.23),"4566a3")
+			disc(parent,Vector3(0,.475,0),Vector3(.192,.17,.192),"f8edd8")
+			disc(parent,Vector3(0,.563,0),Vector3(.24,.037,.24),"4566a3")
+			disc(parent,Vector3(0,.583,0),Vector3(.16,.006,.16),"35496b")
+			for index in 8:
+				var angle := index*TAU/8
+				var motif := Art.oval(parent,Vector3(sin(angle)*.19,.265,cos(angle)*.19),Vector3(.074,.12,.02),"6389ba")
+				motif.rotation.y = angle
+		"Blanket basket":
+			disc(parent,Vector3(0,.132,0),Vector3(.46,.264,.38),"b77e53")
+			for y in [.04,.10,.16,.22,.27]:
+				disc(parent,Vector3(0,y,0),Vector3(.48,.027,.398),"d8aa73")
+			for x in [-.12,0,.12]:
+				var color := "b7a1c7" if x == 0 else "719c91"
+				Art.oval(parent,Vector3(x,.279,0),Vector3(.145,.151,.29),color).rotation.z = -.24
+			Art.box(parent,Vector3(.088,.261,.161),Vector3(.137,.055,.17),"719c91").rotation.x = .57
+		"Bonsai stand":
+			Art.box(parent,Vector3(0,.342,0),Vector3(.45,.055,.34),"875a4a")
+			for x in [-.17,.17]:
+				for z in [-.13,.13]:
+					Art.box(parent,Vector3(x,.17,z),Vector3(.058,.34,.058),"875a4a")
+			Art.box(parent,Vector3(0,.407,0),Vector3(.36,.083,.25),"597b76")
+			Art.box(parent,Vector3(0,.446,0),Vector3(.30,.014,.20),"78634f")
+			Art.oval(parent,Vector3(-.036,.552,0),Vector3(.085,.24,.076),"7a5b46").rotation.z = -.32
+			Art.oval(parent,Vector3(.048,.626,0),Vector3(.22,.06,.063),"7a5b46").rotation.z = .42
+			Art.oval(parent,Vector3(-.109,.683,0),Vector3(.25,.12,.21),"658c72")
+			Art.oval(parent,Vector3(.147,.686,.015),Vector3(.21,.105,.20),"7c9c6b")
+			Art.oval(parent,Vector3(.021,.761,-.047),Vector3(.23,.13,.21),"96ac77")
+		"Record cabinet":
+			for x in [-.23,.23]:
+				for z in [-.13,.13]:
+					Art.box(parent,Vector3(x,.071,z),Vector3(.057,.142,.057),"7e5349")
+			Art.box(parent,Vector3(0,.337,0),Vector3(.62,.409,.355),"a46c52")
+			Art.box(parent,Vector3(.122,.33,.181),Vector3(.294,.276,.016),"6f4a42")
+			for index in 6:
+				var color: String = ["c98569","87aaa1","efcd8c"][index%3]
+				Art.box(parent,Vector3(.032+index*.04,.33,.196),Vector3(.027,.231,.026),color).rotation.z = -.13
+			Art.box(parent,Vector3(-.16,.33,.185),Vector3(.225,.309,.03),"d0986c")
+			Art.oval(parent,Vector3(-.078,.33,.205),Vector3(.033,.033,.029),"e9c08a")
+			Art.box(parent,Vector3(0,.566,0),Vector3(.349,.054,.275),"be8b6b")
+			disc(parent,Vector3(-.045,.605,0),Vector3(.225,.024,.225),"3b3540")
+			disc(parent,Vector3(-.045,.619,0),Vector3(.07,.007,.07),"d6857a")
+			Art.box(parent,Vector3(.113,.618,.008),Vector3(.016,.018,.155),"e1bd9a").rotation.y = -.37
+
+static func draw_bed(parent: Node3D, item: String, bedding: String) -> void:
+	if item == "Bed":
+		Art.box(parent,Vector3(0,.17,.40),Vector3(.74,.26,1.53),"b88a65")
+		if bedding.is_empty():
+			Art.box(parent,Vector3(0,.35,.46),Vector3(.72,.16,1.38),"88b7a4")
+			Art.oval(parent,Vector3(0,.43,-.12),Vector3(.57,.16,.33),"fff1d4")
+		else:
+			Art.box(parent,Vector3(0,.35,.40),Vector3(.71,.14,1.43),"fff0df")
+			draw_bedding(parent,bedding)
+		return
+	var frame: String = BED_PALETTES[item][0]
+	var duvet: String = BED_PALETTES[item][1]
+	for x in [-.29,.29]:
+		for z in [-.26,1.04]:
+			Art.box(parent,Vector3(x,.08,z),Vector3(.075,.16,.075),frame)
+	Art.box(parent,Vector3(0,.20,.40),Vector3(.73,.17,1.50),frame)
+	Art.box(parent,Vector3(0,.35,.40),Vector3(.71,.14,1.43),"fff0df")
+	if bedding.is_empty():
+		Art.box(parent,Vector3(0,.407,.58),Vector3(.73,.055,1.10),duvet)
+		Art.box(parent,Vector3(0,.433,.14),Vector3(.735,.025,.12),Color(duvet).lightened(.22).to_html(false))
+		Art.oval(parent,Vector3(0,.437,-.12),Vector3(.54,.14,.31),"fff8e9")
+	else:
+		draw_bedding(parent,bedding)
+
+	match item:
+		"Oak spindle bed":
+			Art.box(parent,Vector3(0,.69,-.32),Vector3(.74,.075,.085),frame)
+			for x in [-.32,-.18,0.0,.18,.32]:
+				Art.disc(parent,Vector3(x,.46,-.32),Vector3(.050,.46,.050),frame)
+		"Rose upholstered bed":
+			for x in [-.24,-.12,0.0,.12,.24]:
+				Art.box(parent,Vector3(x,.45,-.32),Vector3(.115,.52,.12),frame)
+				Art.oval(parent,Vector3(x,.71,-.32),Vector3(.115,.13,.12),frame)
+		Facilities.BLUE_IRON_BED:
+			for end in [Vector2(-.32,.72),Vector2(1.12,.41)]:
+				Art.box(parent,Vector3(0,end.y-.065,end.x),Vector3(.68,.026,.029),frame)
+				for x in [-.33,-.16,0.0,.16,.33]:
+					Art.disc(parent,Vector3(x,end.y*.48,end.x),Vector3(.038,end.y*.96,.038),frame)
+				for x in [-.33,.33]:
+					Art.oval(parent,Vector3(x,end.y,end.x),Vector3(.073,.075,.073),"c7b58c")
+		"Lavender quilt bed":
+			if bedding.is_empty():
+				for row in range(4):
+					for column in range(4):
+						var patch: String = ["c8b1e0","d9bfde","aa94c9","e4cbd9"][(row+column*3)%4]
+						Art.box(parent,Vector3(-.255+column*.17,.435,.27+row*.22),Vector3(.16,.014,.21),patch)
+		Facilities.FOUR_POSTER:
+			Art.box(parent,Vector3(0,.54,-.32),Vector3(.65,.26,.065),frame)
+			for x in [-.33,.33]:
+				Art.box(parent,Vector3(x,1.24,.40),Vector3(.045,.055,1.44),frame)
+				for z in [-.32,1.12]:
+					Art.box(parent,Vector3(x,.63,z),Vector3(.064,1.26,.064),frame)
+					Art.oval(parent,Vector3(x,1.29,z),Vector3(.095,.10,.095),frame)
+			for z in [-.32,1.12]:
+				Art.box(parent,Vector3(0,1.24,z),Vector3(.67,.055,.045),frame)
+		Facilities.PRINCESS_BED:
+			Art.oval(parent,Vector3(0,.58,-.32),Vector3(.74,.75,.15),frame)
+			Art.oval(parent,Vector3(0,.58,-.25),Vector3(.64,.62,.10),"cb759e")
+			for point in [Vector2(-.18,.55),Vector2(0,.48),Vector2(.18,.55),Vector2(0,.70)]:
+				Art.oval(parent,Vector3(point.x,point.y,-.20),Vector3(.045,.045,.025),"f9dbae")
+			Art.box(parent,Vector3(0,.915,-.28),Vector3(.22,.045,.08),frame)
+			for x in [-.09,0.0,.09]:
+				var height := .13-absf(x)*.65
+				Art.box(parent,Vector3(x,.91+height/2,-.28),Vector3(.033,height,.06),frame).rotation.z = -x*3
+				Art.oval(parent,Vector3(x*1.15,.91+height,-.28),Vector3(.059,.06,.059),frame)
+			Art.oval(parent,Vector3(0,.30,1.105),Vector3(.72,.30,.13),frame)
+		Facilities.RACECAR_BED:
+			Art.oval(parent,Vector3(0,.21,.42),Vector3(.80,.36,1.55),frame)
+			Art.box(parent,Vector3(0,.24,1.11),Vector3(.60,.20,.137),frame)
+			Art.box(parent,Vector3(0,.12,1.15),Vector3(.62,.05,.075),"f3b479")
+			Art.box(parent,Vector3(0,.23,1.181),Vector3(.23,.065,.022),"413a42")
+			for x in [-.32,.32]:
+				Art.box(parent,Vector3(x,.34,.39),Vector3(.11,.105,1.45),frame)
+				Art.box(parent,Vector3(x,.385,-.27),Vector3(.09,.22,.12),frame)
+				Art.oval(parent,Vector3(x*.73,.275,1.167),Vector3(.124,.087,.048),"fff0bc")
+				for z in [-.19,.98]:
+					Art.disc(parent,Vector3(x*1.1,.14,z),Vector3(.27,.084,.27),"413a42").rotation.z = PI/2
+					Art.disc(parent,Vector3(x*1.2,.14,z),Vector3(.133,.025,.133),"ded2bf").rotation.z = PI/2
+			Art.box(parent,Vector3(0,.51,-.30),Vector3(.73,.063,.19),frame)
+			Art.box(parent,Vector3(0,.328,1.157),Vector3(.094,.035,.08),"fff0bc")
+		Facilities.BUNK_BED:
+			for x in [-.33,.33]:
+				for z in [-.32,1.11]:
+					Art.box(parent,Vector3(x,.66,z),Vector3(.07,1.32,.07),frame)
+				Art.box(parent,Vector3(x,1.275,.39),Vector3(.045,.066,1.42),frame)
+				Art.box(parent,Vector3(x,1.13,.39),Vector3(.045,.049,1.42),frame)
+			for z in [-.32,1.11]:
+				Art.box(parent,Vector3(0,1.20,z),Vector3(.66,.17,.052),frame)
+			Art.box(parent,Vector3(0,.97,.40),Vector3(.73,.11,1.50),frame)
+			Art.box(parent,Vector3(0,1.06,.40),Vector3(.65,.11,1.39),"fff0df")
+			Art.box(parent,Vector3(0,1.113,.57),Vector3(.63,.055,1.02),"b2c4dc")
+			Art.oval(parent,Vector3(0,1.128,-.17),Vector3(.49,.10,.28),"fff8e9")
+			for x in [.02,.29]:
+				Art.box(parent,Vector3(x,.62,1.144),Vector3(.039,1.24,.051),"d0aa7b")
+			for height in [.23,.43,.63,.83,1.03]:
+				Art.box(parent,Vector3(.155,height,1.15),Vector3(.27,.041,.053),"d0aa7b")
+		Facilities.CLOUD_BED:
+			Art.oval(parent,Vector3(0,.65,-.31),Vector3(.73,.72,.15),"b3c0ec")
+			for puff in [Vector3(-.23,.63,.28),Vector3(.21,.65,.32),Vector3(0,.51,.42)]:
+				Art.oval(parent,Vector3(puff.x,puff.y,-.24),Vector3(puff.z,puff.z*.75,.17),"f7f4fa")
+			disc(parent,Vector3(-.055,.82,-.235),Vector3(.265,.013,.265),"f8d692").rotation.x = PI/2
+			disc(parent,Vector3(.023,.866,-.225),Vector3(.215,.009,.215),"b3c0ec").rotation.x = PI/2
+			for x in [-.28,.0,.28]:
+				Art.oval(parent,Vector3(x,.18,1.06),Vector3(.25,.25,.24),"f7f4fa")
+			for x in [-.31,.31]:
+				for z in [.10,.44,.78]:
+					Art.oval(parent,Vector3(x,.17,z),Vector3(.18,.23,.43),"f7f4fa")
+		Facilities.TREEHOUSE_BED:
+			for x in [-.325,.325]:
+				Art.box(parent,Vector3(x,.48,-.32),Vector3(.075,.96,.086),frame)
+				Art.box(parent,Vector3(x*.56,1.076,-.13),Vector3(.46,.065,.48),"738f61").rotation.z = -signf(x)*.55
+			Art.box(parent,Vector3(0,.67,-.35),Vector3(.64,.47,.07),"ce9b6a")
+			Art.box(parent,Vector3(0,.75,-.303),Vector3(.25,.24,.026),"f1d29a")
+			Art.box(parent,Vector3(0,.75,-.283),Vector3(.187,.176,.022),"7c9a80")
+			Art.box(parent,Vector3(0,.75,-.267),Vector3(.023,.176,.025),frame)
+			Art.box(parent,Vector3(0,.75,-.267),Vector3(.187,.022,.025),frame)
+			Art.box(parent,Vector3(0,.29,1.07),Vector3(.66,.18,.09),frame)
+			for x in [-.31,.31]:
+				for z in [.77,.94,1.09]:
+					Art.oval(parent,Vector3(x,.32,z),Vector3(.10,.058,.15),"96ad68").rotation.y = z*2.2
+			for leaf in [Vector2(-.30,.92),Vector2(-.25,.83),Vector2(-.31,.75),Vector2(.31,1.01)]:
+				Art.oval(parent,Vector3(leaf.x,leaf.y,-.076),Vector3(.12,.055,.083),"9cb778").rotation.z = -leaf.x*2
+		Facilities.BOAT_BED:
+			Art.oval(parent,Vector3(0,.21,.42),Vector3(.79,.38,1.56),frame)
+			Art.oval(parent,Vector3(0,.31,1.058),Vector3(.71,.21,.285),"bf9261")
+			Art.oval(parent,Vector3(0,.56,-.30),Vector3(.65,.40,.14),"bf9261")
+			for x in [-.36,.36]:
+				Art.box(parent,Vector3(x,.335,.40),Vector3(.068,.06,1.39),"ddbb86")
+				for z in [.25,.69]:
+					disc(parent,Vector3(x,.23,z),Vector3(.100,.067,.100),"e8ba71").rotation.z = PI/2
+					disc(parent,Vector3(x*1.10,.23,z),Vector3(.062,.018,.062),"34575f").rotation.z = PI/2
+			disc(parent,Vector3(-.25,.67,-.32),Vector3(.041,.57,.041),"c59a67")
+			Art.oval(parent,Vector3(-.25,.96,-.32),Vector3(.059,.065,.059),"ebc484")
+			Art.piece(parent,pennant,Vector3(-.12,.87,-.32),Vector3(.118,.24,.023),"d97963").rotation.z = -PI/2
+
 static func draw(parent: Node3D, item: String, placed: bool, connections := []) -> void:
 	match item:
+		var decor when decor in Facilities.HOME_DECOR:
+			draw_decor(parent,decor)
 		var table when table in Facilities.TABLE_VARIANTS:
 			draw_table(parent,table)
 		var chair when chair in Facilities.CHAIR_VARIANTS:
 			draw_chair(parent,chair)
+		Facilities.SPA_TUB:
+			draw_spa_tub(parent)
 		var tub when tub in Facilities.BATHTUBS:
 			draw_tub(parent,Facilities.BATHTUBS.find(tub))
 		var counter when counter in Facilities.COUNTERS:
@@ -34,6 +331,8 @@ static func draw(parent: Node3D, item: String, placed: bool, connections := []) 
 			Kitchen.draw(parent,appliance)
 		Facilities.WASHER, Facilities.DRYER:
 			draw_laundry_appliance(parent,item == Facilities.DRYER)
+		Facilities.LAUNDRY_BASKET:
+			draw_laundry_basket(parent,placed)
 		var wardrobe when wardrobe in Facilities.WARDROBES:
 			draw_wardrobe(parent,Facilities.WARDROBES.find(wardrobe))
 		var tv when tv in Facilities.TVS:
@@ -41,38 +340,79 @@ static func draw(parent: Node3D, item: String, placed: bool, connections := []) 
 		"Retro fridge":
 			Art.box(parent,Vector3(0,.57,-.025),Vector3(.62,1.06,.52),"a34b42")
 			disc(parent,Vector3(0,1.09,-.025),Vector3(.62,.15,.52),"a34b42")
-			Art.box(parent,Vector3(0,.47,.24),Vector3(.59,.78,.10),"e47e68")
-			Art.box(parent,Vector3(0,.99,.24),Vector3(.59,.22,.10),"e47e68")
+			var front := fridge_front(parent)
+			Art.box(front,Vector3(0,.47,.24),Vector3(.59,.78,.10),"e47e68")
+			Art.box(front,Vector3(0,.99,.24),Vector3(.59,.22,.10),"e47e68")
 			for y in [.76,.96]:
-				Art.oval(parent,Vector3(.10,y,.30),Vector3(.28,.065,.075),"fff2d6")
+				Art.oval(front,Vector3(.10,y,.30),Vector3(.28,.065,.075),"fff2d6")
 			Art.box(parent,Vector3(0,.047,0),Vector3(.56,.085,.48),"665255")
 		"Futuristic fridge":
 			Art.box(parent,Vector3(0,.59,-.02),Vector3(.64,1.18,.54),"434763")
+			var front := fridge_front(parent)
 			for x in [-.151,.151]:
-				Art.box(parent,Vector3(x,.62,.255),Vector3(.275,1.02,.085),"75829e")
-			Art.box(parent,Vector3(0,.60,.299),Vector3(.015,1.0,.01),"a4eced")
-			Art.box(parent,Vector3(.14,.79,.302),Vector3(.16,.23,.016),"293246")
+				Art.box(front,Vector3(x,.62,.255),Vector3(.275,1.02,.085),"75829e")
+			Art.box(front,Vector3(0,.60,.299),Vector3(.015,1.0,.01),"a4eced")
+			Art.box(front,Vector3(.14,.79,.302),Vector3(.16,.23,.016),"293246")
 			for y in [.76,.81,.86]:
-				Art.box(parent,Vector3(.14,y,.313),Vector3(.095,.018,.008),"8ce5e6")
-		"Glass-door fridge":
-			Art.box(parent,Vector3(0,.57,0),Vector3(.64,1.14,.59),"33585f")
-			Art.box(parent,Vector3(0,.64,.303),Vector3(.53,.86,.016),"579497")
-			for y in [.34,.57,.80]:
-				Art.box(parent,Vector3(0,y,.319),Vector3(.48,.025,.018),"afe1d9")
-				for x in [-.16,0,.16]:
-					Art.box(parent,Vector3(x,y+.075,.328),Vector3(.085,.12,.018),"b7d6ae" if x == 0 else "ddad83")
+				Art.box(front,Vector3(.14,y,.313),Vector3(.095,.018,.008),"8ce5e6")
+		Facilities.GLASS_DOOR_FRIDGE:
+			Art.box(parent,Vector3(0,.57,-.251),Vector3(.64,1.14,.088),"33585f")
+			Art.box(parent,Vector3(0,.58,-.199),Vector3(.53,.93,.025),"8bb5ae")
+			for x in [-.295,.295]:
+				Art.box(parent,Vector3(x,.57,0),Vector3(.05,1.14,.59),"33585f")
+			Art.box(parent,Vector3(0,.070,0),Vector3(.58,.14,.59),"33585f")
+			Art.box(parent,Vector3(0,1.10,0),Vector3(.58,.08,.59),"33585f")
+			Art.box(parent,Vector3(0,1.051,.02),Vector3(.50,.012,.40),"d1ece2")
+			for row in 3:
+				var shelf := .26+.245*row
+				Art.box(parent,Vector3(0,shelf,0),Vector3(.55,.025,.48),"bad8ce")
+				for column in 3:
+					var x := -.16+.16*column
+					var height := .091+.024*((row+column)%3)
+					var color: String = ["c39a66","eee4c9","8cad79"][(row+column)%3]
+					Art.box(parent,Vector3(x,shelf+.013+height/2,.10),Vector3(.076,height,.064),color)
+			var front := fridge_front(parent)
+			for x in [-.28,.28]:
+				Art.box(front,Vector3(x,.60,.306),Vector3(.04,.99,.036),"527477")
+			for y in [.122,1.075]:
+				Art.box(front,Vector3(0,y,.306),Vector3(.56,.038,.036),"527477")
+			var pane := Art.box(front,Vector3(0,.60,.308),Vector3(.52,.92,.012),"a0d4cf")
+			var glass := Art.material("a0d4cf").duplicate() as StandardMaterial3D
+			glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			glass.albedo_color.a = .25
+			glass.roughness = .22
+			pane.material_override = glass
+			Art.box(front,Vector3(.255,.63,.347),Vector3(.026,.24,.032),"d1c59e")
 		"Country fridge":
 			Art.box(parent,Vector3(0,.56,0),Vector3(.65,1.12,.59),"738466")
+			var front := fridge_front(parent)
 			for y in [.33,.83]:
-				Art.box(parent,Vector3(0,y,.305),Vector3(.54,.44,.038),"9aa780")
-				Art.box(parent,Vector3(0,y,.328),Vector3(.44,.34,.018),"859778")
-				Art.oval(parent,Vector3(.18,y+.12,.357),Vector3(.065,.065,.057),"e6bb7d")
+				Art.box(front,Vector3(0,y,.305),Vector3(.54,.44,.038),"9aa780")
+				Art.box(front,Vector3(0,y,.328),Vector3(.44,.34,.018),"859778")
+				Art.oval(front,Vector3(.18,y+.12,.357),Vector3(.065,.065,.057),"e6bb7d")
 		var light when light in Facilities.LAMPS + Facilities.LIGHTS:
 			draw_light(parent,light,placed)
+		var light when light in Facilities.CEILING_LIGHTS:
+			draw_ceiling_light(parent,light,placed)
+
+static func fridge_front(parent: Node3D) -> Node3D:
+	var pivot := FacilityArt.hinge(parent,Vector3(-.30,0,.25),"FridgeDoor")
+	return FacilityArt.hinge(pivot,-pivot.position,"Front")
 
 static func draw_table(parent: Node3D, item: String) -> void:
 	var top: float = Facilities.TABLETOP_HEIGHTS["Table"]
 	match item:
+		"Table":
+			for x in [-.25,.25]:
+				for z in [-.22,.22]:
+					Art.piece(parent,furniture_leg,Vector3(x,(top-.06)/2,z),Vector3(.088,top-.06,.088),"bb8e62")
+				Art.box(parent,Vector3(x,top-.099,0),Vector3(.05,.081,.46),"c39669")
+			for z in [-.22,.22]:
+				Art.box(parent,Vector3(0,top-.099,z),Vector3(.52,.081,.05),"c39669")
+			Art.box(parent,Vector3(0,top-.048,0),Vector3(.68,.034,.64),"cfa476")
+			Art.box(parent,Vector3(0,top-.016,0),Vector3(.672,.032,.206),"e5bc8f")
+			for z in [-.207,.207]:
+				Art.box(parent,Vector3(0,top-.016,z),Vector3(.672,.032,.206),"e2b688")
 		"Round oak table":
 			disc(parent,Vector3(0,.041,0),Vector3(.42,.082,.42),"9c6446")
 			disc(parent,Vector3(0,.29,0),Vector3(.13,.55,.13),"ad7651")
@@ -113,6 +453,18 @@ static func draw_table(parent: Node3D, item: String) -> void:
 			glass.material_override = material
 
 static func draw_chair(parent: Node3D, item: String) -> void:
+	if item == "Chair":
+		for x in [-.196,.196]:
+			for z in [-.193,.166]:
+				Art.piece(parent,furniture_leg,Vector3(x,.155,z),Vector3(.074,.31,.074),"bb8e62")
+			Art.box(parent,Vector3(x,.185,-.014),Vector3(.038,.034,.36),"c39669")
+			Art.piece(parent,cylinder,Vector3(x,.515,-.248),Vector3(.061,.40,.061),"bb8e62").rotation.x = -.27
+		Art.box(parent,Vector3(0,.317,-.012),Vector3(.52,.066,.46),"d5aa7e")
+		Art.oval(parent,Vector3(0,.353,-.012),Vector3(.50,.054,.446),"b4bea2")
+		Art.oval(parent,Vector3(0,.700,-.286),Vector3(.55,.16,.116),"ddb185")
+		for x in [-.164,.164]:
+			Art.oval(parent,Vector3(x,.700,-.241),Vector3(.042,.042,.024),"efce9f")
+		return
 	var style := Facilities.CHAIR_VARIANTS.find(item)
 	var frame: String = ["a97249","b58757","825953","435e54","a68a65"][style]
 	var seat: String = ["d6a473","e4c389","c8849e","7da28f","e7d5af"][style]
@@ -145,6 +497,25 @@ static func draw_chair(parent: Node3D, item: String) -> void:
 		"Ladderback chair":
 			for y in [.49,.62,.75]:
 				Art.box(parent,Vector3(0,y,-.196),Vector3(.43,.063,.055),frame)
+
+static func draw_laundry_basket(parent: Node3D, placed: bool) -> void:
+	Art.box(parent,Vector3(0,.047,0),Vector3(.43,.08,.34),"a66e50")
+	for side in [-1,1]:
+		Art.box(parent,Vector3(side*.218,.22,0),Vector3(.042,.36,.37),"c48e62")
+		Art.box(parent,Vector3(0,.22,side*.174),Vector3(.44,.36,.042),"c48e62")
+		Art.box(parent,Vector3(side*.218,.40,0),Vector3(.058,.046,.404),"e4b88b")
+		Art.box(parent,Vector3(0,.40,side*.174),Vector3(.48,.046,.058),"e4b88b")
+		for y in [.11,.18,.25,.32]:
+			Art.box(parent,Vector3(0,y,side*.197),Vector3(.44,.018,.012),"ddb082")
+			Art.box(parent,Vector3(side*.241,y,0),Vector3(.012,.018,.37),"ddb082")
+		Art.box(parent,Vector3(side*.25,.35,0),Vector3(.014,.047,.13),"936247")
+	var clothes := Node3D.new()
+	clothes.name = "BasketClothes"
+	parent.add_child(clothes)
+	for i in Facilities.LAUNDRY_CAPACITY:
+		var garment := Art.oval(clothes,Vector3((i-1)*.10,.35+i*.036,(i%2)*.09-.04),
+			Vector3(.24,.115,.20),["b3c7df","daa1ad","f1d2a0"][i])
+		garment.visible = not placed
 
 static func draw_laundry_appliance(parent: Node3D, dryer: bool) -> void:
 	var accent := "e6ae86" if dryer else "91bfb7"
@@ -200,28 +571,28 @@ static func draw_wardrobe(parent: Node3D, style: int) -> void:
 		Art.box(hinge,Vector3(-side*.143,.895,.035),Vector3(.215,.51,.018),panel)
 		Art.oval(hinge,Vector3(-side*.244,.72,.059),Vector3(.048,.05,.038),"f2ce98")
 
-static func laundry_shirt(parent: Node3D, at: Vector3) -> Node3D:
+static func laundry_shirt(parent: Node3D, at: Vector3, color := "d68fa6") -> Node3D:
 	var shirt := Node3D.new()
 	parent.add_child(shirt)
 	shirt.position = at
-	Art.box(shirt,Vector3(0,-.155,0),Vector3(.23,.20,.045),"d68fa6")
+	Art.box(shirt,Vector3(0,-.155,0),Vector3(.23,.20,.045),color)
 	Art.box(shirt,Vector3(0,-.065,0),Vector3(.145,.023,.05),"efbdc9")
 	Art.box(shirt,Vector3(0,-.024,0),Vector3(.024,.065,.024),"e5c79f")
 	Art.box(shirt,Vector3(.018,.009,0),Vector3(.058,.017,.024),"e5c79f")
 	for side in [-1,1]:
-		var sleeve := Art.box(shirt,Vector3(side*.137,-.105,0),Vector3(.102,.075,.048),"d68fa6")
+		var sleeve := Art.box(shirt,Vector3(side*.137,-.105,0),Vector3(.102,.075,.048),color)
 		sleeve.rotation.z = -side*.42
 		var hanger := Art.box(shirt,Vector3(side*.060,-.046,0),Vector3(.132,.016,.020),"e5c79f")
 		hanger.rotation.z = -side*.34
 	return shirt
 
-static func folded_clothes(parent: Node3D, at: Vector3) -> Node3D:
+static func folded_clothes(parent: Node3D, at: Vector3, colors := ["9da7cf","e5b38c","d68fa6"]) -> Node3D:
 	var pile := Node3D.new()
 	parent.add_child(pile)
 	pile.position = at
 	for layer in 3:
 		var cloth := Art.box(pile,Vector3(.022*(layer-1),.032+.051*layer,0),Vector3(.32-.03*layer,.053,.25-.025*layer),
-			["9da7cf","e5b38c","d68fa6"][layer])
+			colors[layer])
 		cloth.rotation.y = .13*(layer-1)
 	return pile
 
@@ -330,6 +701,71 @@ static func draw_rug(parent: Node3D, item: String, size: Vector2) -> void:
 				var width := size.x*.81*sqrt(1.0-fraction*fraction)
 				Art.box(parent,Vector3(0,.044,fraction*size.y*.42),Vector3(width,.006,.105 if i%2 == 0 else .057),accent)
 
+static func draw_shag_rug(parent: Node3D, size: Vector2, colour: Color, ghost: bool) -> void:
+	Art.box(parent,Vector3.UP*.040,Vector3(size.x,.058,size.y),colour.darkened(.15).to_html(false))
+	if ghost:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var grid := Vector2i((size/.035).floor()).clamp(Vector2i.ONE,Vector2i(72,72))
+	var tuft := SphereMesh.new()
+	tuft.radial_segments = 5
+	tuft.rings = 3
+	var fibres := MultiMesh.new()
+	fibres.transform_format = MultiMesh.TRANSFORM_3D
+	fibres.use_colors = true
+	fibres.mesh = tuft
+	fibres.instance_count = grid.x*grid.y
+	for z in grid.y:
+		for x in grid.x:
+			var offset := (Vector2(x+rng.randf_range(.20,.80),z+rng.randf_range(.20,.80))/Vector2(grid)-Vector2(.5,.5)) * size
+			var height := rng.randf_range(.055,.100)
+			var lean := Basis.from_euler(Vector3(rng.randf_range(-.90,.90),0,rng.randf_range(-.90,.90)))
+			var shape := Basis.from_scale(Vector3(.031,height,.027))
+			var index := z*grid.x+x
+			fibres.set_instance_transform(index,Transform3D(lean*shape,Vector3(offset.x,.067+height*.16,offset.y)))
+			fibres.set_instance_color(index,colour.lerp(Color.WHITE,rng.randf_range(.02,.15)).darkened(rng.randf_range(0,.18)))
+	var pile := MultiMeshInstance3D.new()
+	var wool := StandardMaterial3D.new()
+	wool.vertex_color_use_as_albedo = true
+	pile.material_override = wool
+	pile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pile.multimesh = fibres
+	parent.add_child(pile)
+
+static func draw_runner(parent: Node3D, item: String, size: Vector2) -> void:
+	var style := Facilities.RUNNERS.find(item)
+	var edge: String = ["866449","a34d36","2b415d","4d624a","8f4a62"][style]
+	var field: String = ["c5a582","cb745a","4f7394","a9b78a","bf748c"][style]
+	var accent: String = ["ecd8b4","f2bf8d","f2d8a5","e3e3b7","f6d6cf"][style]
+	Art.box(parent,Vector3.UP*.027,Vector3(size.x,.010,size.y),edge)
+	Art.box(parent,Vector3.UP*.034,Vector3(size.x*.93,.006,size.y*.96),accent)
+	Art.box(parent,Vector3.UP*.039,Vector3(size.x*.87,.006,size.y*.92),field)
+	var rows := clampi(roundi(size.y/size.x*2),3,12)
+	var motif := minf(size.x,size.y/rows)
+	for row in rows:
+		var z := ((row+.5)/rows-.5)*size.y*.86
+		match style:
+			0:
+				for side in [-1,1]:
+					Art.box(parent,Vector3(side*size.x*.15,.044,z),Vector3(motif*.40,.005,motif*.07),accent).rotation.y = side*PI/4
+			1:
+				for offset in [-.12,.12]:
+					Art.box(parent,Vector3(0,.044,z+offset*motif),Vector3(size.x*.87,.005,motif*.075),accent)
+			2:
+				Art.box(parent,Vector3(0,.044,z),Vector3(motif*.44,.005,motif*.44),accent).rotation.y = PI/4
+				Art.box(parent,Vector3(0,.048,z),Vector3(motif*.24,.005,motif*.24),edge).rotation.y = PI/4
+			3:
+				for column in 4:
+					if (row+column)%2 == 0:
+						Art.box(parent,Vector3((column-1.5)*size.x*.21,.044,z),Vector3(size.x*.21,.005,size.y*.86/rows),accent)
+			4:
+				for petal in 5:
+					var angle := TAU*petal/5
+					var offset := Vector3(cos(angle),0,sin(angle))*motif*.17
+					disc(parent,Vector3(0,.044,z)+offset,Vector3(motif*.17,.005,motif*.17),accent)
+				disc(parent,Vector3(0,.048,z),Vector3(motif*.14,.005,motif*.14),"e6b682")
+
 static func draw_tub(parent: Node3D, style: int) -> void:
 	match style:
 		0:
@@ -374,11 +810,38 @@ static func draw_tub(parent: Node3D, style: int) -> void:
 	for x in [-.11,.11]:
 		Art.oval(parent,Vector3(x,rim+.026,-.29),Vector3(.064,.058,.066),"ba965d")
 
-static func start_bath_steam(tub: Node3D) -> CPUParticles3D:
-	var steam := tub.get_node_or_null("BathSteam") as CPUParticles3D
+const SPA_SEATS := [Vector3(-.35,0,-.35),Vector3(.35,0,-.35),Vector3(-.35,0,.35),Vector3(.35,0,.35)]
+
+static func draw_spa_tub(parent: Node3D) -> void:
+	disc(parent,Vector3.UP*.055,Vector3(1.44,.11,1.44),"604946")
+	disc(parent,Vector3.UP*.245,Vector3(1.51,.40,1.51),"94654f")
+	for index in 24:
+		var angle := index*TAU/24
+		var slat := Art.box(parent,Vector3(.751*sin(angle),.233,.751*cos(angle)),Vector3(.022,.30,.012),"805344")
+		slat.rotation.y = angle
+	disc(parent,Vector3.UP*.439,Vector3(1.33,.020,1.33),"79c9cd")
+	var rim := TorusMesh.new()
+	rim.inner_radius = .625
+	rim.outer_radius = .784
+	rim.rings = 36
+	rim.ring_segments = 12
+	Art.piece(parent,rim,Vector3.UP*.455,Vector3(1,.50,1),"f5e5d7")
+	for seat: Vector3 in SPA_SEATS:
+		Art.oval(parent,seat*1.18+Vector3.UP*.447,Vector3(.27,.055,.23),"acd6d5")
+		for side in [-1,1]:
+			var ripple := Art.disc(parent,seat*.58+Vector3(side*.061,.451,.027*side),Vector3(.071,.005,.052),"b8e1e0")
+			ripple.scale.x *= absf(side+.22)
+	Art.box(parent,Vector3(0,.475,-.697),Vector3(.21,.025,.073),"504653")
+	for x in [-.048,0.0,.048]:
+		Art.oval(parent,Vector3(x,.491,-.697),Vector3(.021,.012,.017),"f5bb86")
+
+static func start_bath_steam(tub: Node3D, spa_seat := -1) -> CPUParticles3D:
+	var steam_name := "BathSteam" if spa_seat < 0 else "BathSteam%d" % spa_seat
+	var steam := tub.get_node_or_null(steam_name) as CPUParticles3D
 	if steam == null:
-		steam = FacilityArt.puff_particles(Vector3(0,.43,.08),Vector2(.17,.19),1.6,14)
-		steam.name = "BathSteam"
+		var at: Vector3 = Vector3(0,.43,.08) if spa_seat < 0 else SPA_SEATS[spa_seat]*.8+Vector3.UP*.49
+		steam = FacilityArt.puff_particles(at,Vector2(.17,.19),1.6,14 if spa_seat < 0 else 8)
+		steam.name = steam_name
 		steam.emission_sphere_radius = .15
 		steam.direction = Vector3.UP
 		steam.spread = 19.0
@@ -447,13 +910,17 @@ static func draw_couch(parent: Node3D, style: int) -> void:
 
 static func draw_window(parent: Node3D, style: String, ghost: bool) -> void:
 	var frame: String = "41e2ff" if ghost else {
+		"Window":"b88a65",
 		"Circle window":"aa7650","Square window":"849b82","Arch window":"b48b64",
-		"Picture window":"ddbf96","Diamond window":"927994"
+		"Picture window":"ddbf96","Diamond window":"927994",
+		"Linen drape window":"a77c60","Rose drape window":"926779","Frosted privacy window":"8da7a4"
 	}[style]
 	var glass := "add4d5"
-	Art.box(parent,Vector3(0,.58,0),Vector3(.8,1.16,.09),"edbc99").transparency = .55 if ghost else 0.0
 	var at := Vector3(0,.75,0)
 	match style:
+		"Window":
+			Art.box(parent,Vector3(0,.68,0),Vector3(.76,.85,.13),frame)
+			Art.box(parent,Vector3(0,.68,0),Vector3(.69,.78,.146),glass)
 		"Circle window":
 			disc(parent,at,Vector3(.65,.126,.65),frame).rotation.x = PI/2
 			disc(parent,at,Vector3(.53,.142,.53),glass).rotation.x = PI/2
@@ -480,6 +947,28 @@ static func draw_window(parent: Node3D, style: String, ghost: bool) -> void:
 			Art.box(parent,at,Vector3(.47,.47,.13),frame).rotation.z = PI/4
 			Art.box(parent,at,Vector3(.38,.38,.146),glass).rotation.z = PI/4
 			Art.box(parent,at,Vector3(.52,.028,.16),frame)
+		"Linen drape window","Rose drape window":
+			var linen := style == "Linen drape window"
+			var folds := ["d0ac82","e9d2ad","f8e8cd"] if linen else ["ac687c","cb8598","e6a9b7"]
+			Art.box(parent,at,Vector3(.70,.67,.13),frame)
+			Art.box(parent,at,Vector3(.60,.57,.146),glass)
+			Art.box(parent,at,Vector3(.028,.57,.16),frame)
+			for side in [-1,1]:
+				Art.box(parent,at+Vector3(0,.245,side*.082),Vector3(.63,.026,.028),frame)
+				for panel in [-1,1]:
+					for fold in folds.size():
+						var x: float = panel*(.248-fold*.047)
+						var drape := Art.box(parent,at+Vector3(x,-.016,side*(.091+fold*.006)),
+							Vector3(.057,.49,.026),folds[fold])
+						drape.rotation.z = panel*(.02+fold*.09)
+					Art.box(parent,at+Vector3(panel*.227,-.075,side*.114),
+						Vector3(.148,.030,.025),"b38d63" if linen else "f0c894").rotation.z = panel*.10
+		"Frosted privacy window":
+			Art.box(parent,at,Vector3(.54,.60,.13),frame)
+			Art.box(parent,at,Vector3(.44,.50,.146),"dcebe8")
+			for band in range(7):
+				Art.box(parent,at+Vector3(0,(band-3)*.067,0),Vector3(.44,.016,.150),"c6dbda")
+			Art.box(parent,at,Vector3(.46,.027,.167),frame)
 
 static func draw_light(parent: Node3D, item: String, placed: bool) -> void:
 	var bulb := Vector3(0,.35,0)
@@ -523,8 +1012,20 @@ static func draw_light(parent: Node3D, item: String, placed: bool) -> void:
 				var width: float = .51 * sqrt(1.0-pow(y/.265,2)) + .013
 				disc(parent,bulb+Vector3.UP*y,Vector3(width,.014,width),"deab82")
 			disc(parent,Vector3(0,.619,0),Vector3(.16,.046,.16),"8b6a65")
-		"Tripod lamp","Mushroom lamp","Reading lamp":
-			bulb.y = .99 if item != "Mushroom lamp" else .78
+		"Mushroom lamp":
+			bulb.y = .78
+			disc(parent,Vector3.UP*.040,Vector3(.35,.080,.35),"b48766")
+			Art.piece(parent,Landscape.foliage,Vector3.UP*.377,Vector3(.16,.71,.16),"dec4a0")
+			Art.oval(parent,bulb,Vector3(.45,.12,.45),warm)
+			var cap := bulb+Vector3.UP*.068
+			Art.piece(parent,Landscape.foliage,cap,Vector3(.55,.243,.52),"c7745d")
+			for i in 5:
+				var angle := i*TAU/5+.25
+				var at := cap+Vector3(.16,.087+float(i%2)*.014,0).rotated(Vector3.UP,angle)
+				Art.oval(parent,at,Vector3(.093-float(i%2)*.024,.028,.064),"f1d6a5").rotation = Vector3(0,angle,-.30)
+			Art.oval(parent,cap+Vector3(-.034,.115,-.021),Vector3(.091,.022,.070),"f1d6a5")
+		"Tripod lamp","Reading lamp":
+			bulb.y = .99
 			if item == "Tripod lamp":
 				for i in 3:
 					var angle := i*TAU/3
@@ -534,7 +1035,7 @@ static func draw_light(parent: Node3D, item: String, placed: bool) -> void:
 				disc(parent,Vector3(0,.033,0),Vector3(.38,.066,.38),"66645f")
 				disc(parent,Vector3(0,bulb.y*.50,0),Vector3(.075,bulb.y,.075),"7c756f")
 			Art.oval(parent,bulb,Vector3(.43,.14,.43),warm)
-			Art.oval(parent,bulb+Vector3.UP*.053,Vector3(.53,.22,.51),"bc8771" if item == "Mushroom lamp" else ("d8b794" if item == "Tripod lamp" else "718eac"))
+			Art.oval(parent,bulb+Vector3.UP*.053,Vector3(.53,.22,.51),"d8b794" if item == "Tripod lamp" else "718eac")
 		"Glass lantern","Star light","Bamboo light":
 			disc(parent,Vector3(0,.047,0),Vector3(.45,.094,.45),"8b6952")
 			if item == "Star light":
@@ -551,11 +1052,34 @@ static func draw_light(parent: Node3D, item: String, placed: bool) -> void:
 					Art.box(parent,Vector3(cos(angle)*.19,.34,sin(angle)*.19),Vector3(.035,.53,.035),"766360" if item == "Glass lantern" else "cc9862")
 				disc(parent,Vector3(0,.607,0),Vector3(.43,.054,.43),"927653")
 	if placed:
-		var glow := OmniLight3D.new()
-		glow.name = &"LampGlow"
-		glow.position = bulb + Vector3.UP*.13
-		glow.light_color = Color(warm)
-		glow.light_energy = 1.55
-		glow.omni_range = 3.0
-		glow.omni_attenuation = 1.5
-		parent.add_child(glow)
+		add_light_glow(parent,bulb + Vector3.UP*.13,warm)
+
+static func draw_ceiling_light(parent: Node3D, item: String, placed: bool) -> void:
+	var warm := "fff0bd"
+	match item:
+		"Flush mount":
+			disc(parent,Vector3(0,-.035,0),Vector3(.49,.07,.49),"bc9466")
+			Art.oval(parent,Vector3(0,-.086,0),Vector3(.41,.14,.41),warm)
+		"Pendant light":
+			disc(parent,Vector3(0,-.025,0),Vector3(.18,.05,.18),"84614d")
+			disc(parent,Vector3(0,-.11,0),Vector3(.035,.18,.035),"84614d")
+			Art.oval(parent,Vector3(0,-.235,0),Vector3(.44,.16,.44),"789b90")
+			Art.oval(parent,Vector3(0,-.302,0),Vector3(.36,.065,.36),warm)
+		"Track lights":
+			Art.box(parent,Vector3(0,-.031,0),Vector3(.63,.062,.11),"58636b")
+			for i in [-1,0,1]:
+				var head := Vector3(i*.20,-.113,0)
+				disc(parent,head,Vector3(.13,.11,.13),"74838a").rotation.z = i*.26
+				disc(parent,head + Vector3(i*.014,-.052,0),Vector3(.105,.025,.105),warm).rotation.z = i*.26
+	if placed:
+		add_light_glow(parent,Vector3.DOWN*.38,warm)
+
+static func add_light_glow(parent: Node3D, at: Vector3, tint: String) -> void:
+	var glow := OmniLight3D.new()
+	glow.name = &"LampGlow"
+	glow.position = at
+	glow.light_color = Color(tint)
+	glow.light_energy = 1.55
+	glow.omni_range = 3.0
+	glow.omni_attenuation = 1.5
+	parent.add_child(glow)

@@ -43,14 +43,16 @@ func run() -> void:
 	var map_entry: Dictionary = town.workplace_signs[id]
 	map_entry.sign.pressed.emit()
 	check(town.stand_id == id and town.hud.stand_panel.visible,"the closed marker opens the stand's assignment panel")
-	check("Visitors today · 0" in town.hud.stand_status.text,"an unvisited stand shows zero visitors")
-	check(town.hud.stand_visit.disabled and not town.home.workplace_ready(id),"unassigned stand stays closed")
+	check("No operator assigned" in town.hud.stand_status.text and "Visitors today" not in town.hud.stand_status.text,
+		"an unstaffed stand shows staffing status")
+	check(not town.hud.stand_visit.visible and not town.hud.stand_change_visitor.visible
+		and not town.home.workplace_ready(id),"unassigned stand stays closed")
 	var mesh: MeshInstance3D = map_entry.meshes.keys()[0]
 	check(map_entry.sign.visible and mesh.material_override != map_entry.meshes[mesh],"closed stand is dark and has a closed icon")
 	check(town.hud.stand_staff.menu.visible,"an unstaffed cart opens with the operator picker visible")
 	var operator_row := town.hud.stand_picker.rows[1]
-	check(operator_row.text == worker.resident_name+"\nUnassigned · No bed assigned."
-		and not town.hud.stand_picker.rows[2].visible,"the picker shows adult operators and excludes children")
+	check(operator_row.text == worker.resident_name+"\nNeeds a bed"
+		and town.hud.stand_picker.rows.size() == town.residents.size(),"the picker shows every resident and explains blockers")
 	operator_row.pressed.emit()
 	check(operator_row.disabled and town.home.stand_worker(id) == null,"a capybara without an assigned bed cannot operate a stand")
 	town.editor.home_template(Vector2i(1,1))
@@ -60,7 +62,9 @@ func run() -> void:
 	town._update_stand()
 	operator_row.pressed.emit()
 	check(town.home.stand_worker(id) == worker,"one click assigns the operator")
-	check(operator_row.disabled and operator_row.text.ends_with("Assigned here · Operator"),"assignment appears immediately beside its operator")
+	check(not town.hud.stand_picker.is_visible_in_tree() and town.hud.stand_visit.visible
+		and town.hud.stand_change_visitor.visible and "Visitors today · 0" in town.hud.stand_status.text,
+		"assigning the first operator reveals visitor actions and the count")
 	town.home.game_time = 23.0*town.home.HOUR
 	var worker_routine = town.home.routines[worker]
 	var guest_routine = town.home.routines[visitor]
@@ -95,12 +99,25 @@ func run() -> void:
 
 	town.select_index(1)
 	town.set_view(Town.View.DRESS)
-	town.hud.wardrobe_categories["Workwear"].pressed.emit()
-	var workwear: Array = town.hud.wardrobe_cards["Workwear"]
+	town.hud.creator_categories["Workwear"].pressed.emit()
+	var workwear: Array = town.hud.creator_cards["Workwear"]
 	check(workwear.size() == 3,"stand operators have three uniforms")
 	workwear[2].pressed.emit()
 	var stand_style: String = workwear[2].text
+	town.hud.done.pressed.emit()
 	town.set_view(Town.View.TOWN)
+	town.home.game_time = town.home.CLOSING
+	town.home.decide(0.0)
+	check(worker.wearing_casual and worker.uniform_style == stand_style and stand_style not in worker.outfit_name,
+		"the operator changes into their casual outfit at closing and keeps their workwear choice")
+	town.set_view(Town.View.DRESS)
+	town.hud.creator_categories["Workwear"].pressed.emit()
+	check(stand_style in town.hud.creator_model.outfit_name and worker.wearing_casual,
+		"Dress previews workwear after hours without changing the resident")
+	town.hud.close_appearance()
+	town.home.game_time = town.home.MORNING
+	town.home.decide(0.0)
+	check(not worker.wearing_casual and stand_style in worker.outfit_name,"the operator dons their chosen workwear when the stand reopens")
 	town.editor.grab(key)
 	var moved := Vector4i(0,8,9,1)
 	town.editor.aim(town.editor.center(Vector2i(moved.y,moved.z)))
@@ -145,13 +162,16 @@ func run() -> void:
 	town.home.game_time = town.home.DAY+town.home.MORNING+town.home.Routine.MORNING_WINDOW
 	var picker := town.hud.stand_picker
 	town.hud.stand_staff.toggle.pressed.emit()
-	check(picker.rows[2].visible and picker.rows[2].text.begins_with("Sandy · Assign as operator") and not picker.next.visible,
-		"the third adult fits on the first page")
-	picker.rows[2].pressed.emit()
-	check(town.home.stand_worker(id) == town.residents[3],"clicking Sandy replaces the selected operator")
+	var sandy := town.residents[3]
+	check(picker.buttons_by_target[sandy].is_visible_in_tree() and picker.rows.size() == town.residents.size(),
+		"the operator roster lists every resident")
+	picker.buttons_by_target[sandy].pressed.emit()
+	check(town.home.stand_worker(id) == town.residents[1] and town.hud.resident_dialog.visible,"replacing an operator requires confirmation")
+	town.hud.resident_confirm.pressed.emit()
+	check(town.home.stand_worker(id) == sandy,"confirming replaces the selected operator")
 	town.hud.stand_staff.staff_add.pressed.emit()
-	picker.rows[0].pressed.emit()
-	check(town.home.workplace_staff(id) == [town.residents[3],town.residents[0]],"adding a backup operator keeps the earlier operator")
+	picker.buttons_by_target[town.residents[0]].pressed.emit()
+	check(town.home.workplace_staff(id) == [sandy,town.residents[0]],"adding a backup operator keeps the earlier operator")
 	check(town.home.called_worker(id) == null,"two assigned workers are free when the cart has no customers")
 	var child := town.residents[2]
 	var clover_bed: String = town.home.routines[town.residents[1]].bed_id
@@ -200,6 +220,22 @@ func run() -> void:
 			break
 	check(visitor.sitting and guest_routine.slot.get("key") == bench_key and is_instance_valid(guest_routine.takeaway_bite),
 		"after reload the customer sits on the bench and eats")
+	var bench_id := town.home.amenity_id(bench_key)
+	check(town.home.amenity_uses.get(bench_id,0) == 1,"a takeaway counts when the customer sits")
+	check(town.home.save_state(),"save while the takeaway customer is seated")
+	town.free()
+	town = Town.new()
+	town.editor.path = path+".world"
+	town.home.path = path+".home"
+	town.wardrobe_save_path = path+".wardrobe"
+	root.add_child(town)
+	visitor = town.residents[0]
+	guest_routine = town.home.routines[visitor]
+	for frame in 600:
+		await physics_frame
+		if visitor.sitting:
+			break
+	check(visitor.sitting and town.home.amenity_uses.get(bench_id,0) == 1,"resuming the same takeaway on the same bench does not add a use")
 	for frame in 300:
 		await physics_frame
 		if guest_routine.needs.Hunger >= 99.0:

@@ -46,6 +46,8 @@ func run() -> void:
 	var lamp := Vector4i(0,3,2,1)
 	var table := Vector4i(0,3,3,1)
 	var lantern := table+editor.COUNTERTOP_OFFSET
+	var ceiling := Vector4i(0,2,3,editor.CEILING_LAYER)
+	var ceiling_styles := Town.Facilities.CEILING_LIGHTS
 	var lit_tile := editor.center(tile)
 	town.camera.size = 7.0
 	town.camera.look_at_from_position(lit_tile+Vector3(0,9,2),lit_tile)
@@ -61,6 +63,7 @@ func run() -> void:
 
 	var next := editor.pieces.duplicate()
 	next[window] = ["Wall",0]
+	next[Vector4i(0,4,4,3)] = ["Wall",0]
 	editor.apply(next)
 	check(floor_mesh.layers & editor.DAYLIT_ROOM_LAYER == 0,"replacing the window removes its daylight")
 	check(floor_mesh.layers & town.neighborhood.sun.light_cull_mask == 0,"enclosed floors are out of direct sun")
@@ -84,6 +87,15 @@ func run() -> void:
 	town._update_daylight()
 	check(not editor.window_light.visible,"the window stops lighting the room at midnight")
 	var night := await floor_brightness(town,tile)
+	editor.tool = ceiling_styles[0]
+	editor.aim(editor.center(Vector2i(8,5)))
+	check(editor.target == editor.NONE,"ceiling lights need an enclosed room")
+	editor.aim(lit_tile)
+	editor.commit()
+	check(not editor.occupied_cells.has(tile),"a ceiling light leaves the floor clear for walking")
+	if DisplayServer.get_name() != "headless":
+		check(await floor_brightness(town,tile) > night+.05,"a ceiling light brightens the floor underneath it")
+	editor.undo()
 	editor.tool = Town.Facilities.LAMPS[0]
 	editor.aim(editor.center(Vector2i(lamp.y,lamp.z)))
 	editor.commit()
@@ -143,14 +155,42 @@ func run() -> void:
 
 	next = editor.pieces.duplicate()
 	next.erase(Vector4i(0,1,2,2))
+	var history_size := editor.history.size()
 	editor.apply(next)
-	check(glow.light_cull_mask == editor.OUTDOOR_LIGHT_LAYER,"opening the enclosure exposes the floor and lamp to outdoor lighting")
-	check(floor_mesh.layers & town.neighborhood.sun.light_cull_mask != 0,"the exposed floor receives direct sun")
-	editor.undo()
+	check(editor.history.size() == history_size and editor.pieces.has(Vector4i(0,1,2,2)),
+		"removing a perimeter wall keeps the enclosure and undo history intact")
+	check(glow.light_cull_mask == editor.INDOOR_LIGHT_LAYER and floor_mesh.layers & town.neighborhood.sun.light_cull_mask == 0,
+		"the protected floor and lamp stay indoors")
 	next = editor.pieces.duplicate()
 	next[window] = ["Arch window",0]
 	editor.apply(next)
 	check(editor.update_fixture_light(lantern,60,rose),"a tabletop light can save a custom intensity and colour")
+	var above_table := Vector4i(0,table.y,table.z,editor.CEILING_LAYER)
+	editor.tool = ceiling_styles[1]
+	town._aim_build(town.camera.unproject_position(editor.center(Vector2i(table.y,table.z))))
+	editor.commit()
+	check(editor.pieces.has(above_table) and editor.pieces.has(lantern)
+		and editor.occupied_cells[Vector2i(table.y,table.z)] == table,"ceiling, tabletop and floor fixtures share a tile")
+	editor.aim(editor.center(Vector2i(table.y,table.z)))
+	check(editor.target == editor.NONE,"only one ceiling fixture fits per tile")
+	editor.grab(above_table)
+	editor.aim(editor.center(Vector2i(ceiling.y,ceiling.z)))
+	editor.commit()
+	check(editor.pieces.has(ceiling) and not editor.pieces.has(above_table),"ceiling lights can move independently")
+	editor.replace_style(ceiling,ceiling_styles[2])
+	editor.grab(ceiling)
+	editor.rotate_in_place()
+	editor.cancel()
+	check(editor.pieces[ceiling] == [ceiling_styles[2],1],"track lights can replace and rotate a ceiling fixture")
+	editor.demolish(ceiling)
+	check(not editor.pieces.has(ceiling),"ceiling fixtures can be demolished")
+	editor.undo()
+	var ceiling_spot := town.camera.unproject_position(editor.nodes[ceiling].position+Vector3.DOWN*.031)
+	town.hud.show()
+	tap(ceiling_spot)
+	check(town.hud.light_panel.visible and town.light_key == ceiling,"tapping a ceiling light opens its controls")
+	town._close_light()
+	check(editor.update_fixture_light(ceiling,70,rose),"ceiling light settings can be saved")
 	editor.toggle_room_lights(town.home.graph.enclosed[Vector2i(lamp.y,lamp.z)])
 	town.free()
 
@@ -166,6 +206,16 @@ func run() -> void:
 	var reloaded_lantern: OmniLight3D = town.editor.nodes[lantern].get_node("LampGlow")
 	check(not reloaded_lantern.visible and is_equal_approx(reloaded_lantern.light_energy,town.editor.MAX_LAMP_ENERGY*.6)
 		and reloaded_lantern.light_color.is_equal_approx(rose),"tabletop lighting settings survive reload")
+	var reloaded_ceiling: OmniLight3D = town.editor.nodes[ceiling].get_node("LampGlow")
+	check(not reloaded_ceiling.visible and is_equal_approx(reloaded_ceiling.light_energy,town.editor.MAX_LAMP_ENERGY*.7)
+		and reloaded_ceiling.light_color.is_equal_approx(rose),"ceiling lighting settings and power survive reload")
+	town.selected = town.residents[0]
+	town.selected.position = town.editor.center(Vector2i(ceiling.y,ceiling.z))
+	town.view = Town.View.PLAY
+	check(town.interaction_target().get("action") == "Room lights","Play as offers the switch underneath a ceiling fixture")
+	town.interact()
+	check(reloaded_ceiling.visible and reloaded_lantern.visible,"the room switch powers ceiling and tabletop lights together")
+	town.view = Town.View.TOWN
 	town.home.game_time = town.home.CLOSING
 	town._update_daylight()
 	var outside := town.editor.center(Vector2i(8,5))
@@ -174,13 +224,15 @@ func run() -> void:
 	town.residents[0].position = lit_tile
 	town.residents[1].position = lit_tile
 	town._update_automatic_room_lights()
-	check(reloaded_glow.visible and reloaded_lantern.visible,"residents arriving in a dark room turn its lights on together")
+	check(reloaded_glow.visible and reloaded_lantern.visible and reloaded_ceiling.visible,
+		"residents arriving in a dark room turn its lights on together")
 	town.residents[0].position = outside
 	town._update_automatic_room_lights()
 	check(reloaded_glow.visible,"the lights stay on while a resident is still in the room")
 	town.residents[1].position = outside
 	town._update_automatic_room_lights()
-	check(not reloaded_glow.visible and not reloaded_lantern.visible,"the last resident to leave turns both lights off")
+	check(not reloaded_glow.visible and not reloaded_lantern.visible and not reloaded_ceiling.visible,
+		"the last resident to leave turns all lights off")
 	town.residents[0].position = lit_tile
 	town._update_automatic_room_lights()
 	town.home.game_time = town.home.DAY+town.home.MORNING
@@ -203,11 +255,74 @@ func run() -> void:
 	check_bench_light(town)
 	await check_lit_path(town)
 	check_bird_schedule(town)
+	check_upper_story_light(town,tile)
+	await check_venue_lighting_preview(town,tile)
 	town.free()
 	for suffix in [".plots",".home",".wardrobe"]:
 		DirAccess.remove_absolute(prefix+suffix)
 	print("Lighting failures: ",failures)
 	quit(failures)
+
+func check_venue_lighting_preview(town: Town, other_room: Vector2i) -> void:
+	var editor := town.editor
+	town.set_physics_process(false)
+	town.home.game_time = town.home.DAY
+	town._update_daylight()
+	var origin := Vector2i(13,8)
+	var id := editor.structure_template(origin,Town.Facilities.GROCERY)
+	check(not id.is_empty() and not town.home.facility_configured(id),"set up a grocery without a worker")
+	if id.is_empty():
+		return
+	var tile := origin+Vector2i(1,1)
+	var floor_mesh: MeshInstance3D = editor.nodes[Vector4i(0,tile.x,tile.y,0)].get_child(0)
+	var other_floor: MeshInstance3D = editor.nodes[Vector4i(0,other_room.x,other_room.y,0)].get_child(0)
+	town.town_focus = editor.center(tile)
+	town._build_action("Build")
+	town.use_structure(Town.Facilities.GROCERY,id)
+	town._update_automatic_room_lights()
+	check(editor.build_window_light.visible and floor_mesh.layers & editor.BUILD_WINDOW_LAYER != 0,
+		"an unfinished venue previews daytime window lighting at midnight")
+	check(not editor.window_light.visible and other_floor.layers & editor.DAYLIT_ROOM_LAYER != 0,
+		"other rooms keep their normal night lighting")
+	var with_window := await floor_brightness(town,tile)
+	var next := editor.pieces.duplicate()
+	next[Vector4i(0,origin.x+1,origin.y,3)] = ["Wall",0]
+	editor.apply(next)
+	check(editor.build_fill_light.visible and not editor.build_window_light.visible
+		and floor_mesh.layers & editor.BUILD_FILL_LAYER != 0,"removing the window leaves a softer default light")
+	var without_window := await floor_brightness(town,tile)
+	town._build_action("Done")
+	check(not editor.build_fill_light.visible and floor_mesh.layers & editor.BUILD_FILL_LAYER == 0
+		and not town.home.facility_ready(id),"leaving Build restores night lighting and the venue stays closed")
+	if DisplayServer.get_name() != "headless":
+		var without_preview := await floor_brightness(town,tile)
+		check(with_window > without_window+.05 and without_window > without_preview+.05,
+			"open-hours window light and the windowless preview both brighten the floor")
+
+func check_upper_story_light(town: Town, tile: Vector2i) -> void:
+	var editor := town.editor
+	var upper := tile+editor.STORY_OFFSET
+	var id := editor.structure_template(Vector2i(1,1)+editor.STORY_OFFSET,Town.Facilities.HOME)
+	check(not id.is_empty(),"the lighting test builds an upper story")
+	town.hud.hide()
+	for marker: Button in town.hud.workplace_markers.get_children():
+		marker.hide()
+	town.use_structure(Town.Facilities.HOME,id)
+	town.building = true
+	town._build_action("Appliances")
+	town._build_action(Town.Facilities.CEILING_LIGHTS[0])
+	var point := town.camera.unproject_position(editor.center(upper)+Vector3.UP*.06)
+	town._begin_build(point)
+	town._finish_placement(point,false)
+	var key := Vector4i(0,upper.x,upper.y,editor.CEILING_LAYER)
+	var model: Node3D = editor.nodes.get(key)
+	check(model != null and is_equal_approx(model.position.y,editor.STORY_HEIGHT+editor.CEILING_HEIGHT),
+		"placing a ceiling light in Build uses the selected story's mounting height (%s)" % editor.status)
+	town._build_action("Done")
+	if model != null:
+		editor.show_story(0)
+		check(not model.visible,"upper ceiling lights are hidden when editing the ground story")
+		editor.show_story(-1)
 
 func check_bird_schedule(town: Town) -> void:
 	var editor := town.editor

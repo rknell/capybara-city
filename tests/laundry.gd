@@ -7,6 +7,7 @@ const Routine = preload("res://scripts/home_routine.gd")
 const WASHER := Vector2i(2,1)
 const DRYER := Vector2i(5,2)
 const WARDROBE := Vector2i(6,4)
+const BASKET := Vector2i(1,3)
 
 var prefix := "user://laundry-%d" % OS.get_process_id()
 var failures := 0
@@ -44,6 +45,7 @@ func run() -> void:
 		check(item in town.build_options("Appliances"),item+" is available under Home appliances")
 	for item: String in Facilities.WARDROBES:
 		check(item in town.build_options("Furniture"),item+" is available under Home furniture")
+	check(Facilities.LAUNDRY_BASKET in town.build_options("Furniture"),"the laundry basket is available under Home furniture")
 	town.structure_type = Facilities.GROCERY
 	check(Facilities.WASHER not in town.build_options("Appliances"),"the washer is specific to homes")
 
@@ -62,7 +64,9 @@ func run() -> void:
 			layout[Vector4i(0,x,z,2)] = ["Wall",0]
 	layout[Vector4i(0,4,5,0)] = ["Path",0]
 	var bed := editor.new_piece_id()
+	var second_bed := editor.new_piece_id()
 	layout[Vector4i(0,1,1,1)] = ["Bed",0,bed]
+	layout[Vector4i(0,5,3,1)] = ["Bed",1,second_bed]
 	layout[Vector4i(0,6,1,1)] = ["Fridge",0,editor.new_piece_id()]
 	layout[Vector4i(0,1,4,1)] = [Facilities.BATHTUBS[0],0]
 	editor.apply(layout)
@@ -75,25 +79,50 @@ func run() -> void:
 	check(home.assign_bed(host,bed),"the furnished home has an assignable bed")
 	routine.cancel("Eat")
 	routine.cancel("Sleep")
+	var housemate: Routine = home.routines[town.residents[1]]
+	check(home.assign_bed(housemate.resident,second_bed),"the second resident shares the same home")
+	housemate.cancel("Eat")
+	housemate.cancel("Sleep")
 	town.select_index(0)
 	town.set_view(Town.View.PLAY)
 	host.position = Editor.center(WASHER+Vector2i.RIGHT)
+	check(not routine.can_do_laundry(),"appliances alone do not start laundry")
+	place(editor,Facilities.LAUNDRY_BASKET,BASKET,1)
+	var basket_key := Vector4i(0,BASKET.x,BASKET.y,1)
+	var basket_id: String = editor.pieces[basket_key][2]
+	var clothes: Node3D = editor.nodes[basket_key].get_node("BasketClothes")
+	home.collect_daily_laundry()
+	home.collect_daily_laundry()
+	check(home.laundry_baskets.get(basket_id,0) == 2 and clothes.get_child(1).visible
+		and not clothes.get_child(2).visible,"both residents contribute once and the basket looks partly full")
+	routine.request(Routine.LAUNDRY)
+	check(routine.queue.is_empty() and town.interaction_label() != "Do laundry","a partial basket cannot start laundry")
+	home.game_time += home.DAY
+	home.collect_daily_laundry()
 	check(town.interaction_label() == "Do laundry","the rotated washer offers laundry in Play as")
 	town.interact()
+	housemate.request(Routine.LAUNDRY)
+	check(Routine.LAUNDRY in routine.queue and Routine.LAUNDRY not in housemate.queue,"only one resident can claim the household load")
 	var seen: Array[String] = []
+	var emptied := false
 	for frame in 1200:
 		await physics_frame
+		if routine.laundry_step == Routine.LaundryStep.DRY:
+			emptied = emptied or (home.laundry_baskets.get(basket_id,0) == 0 and not clothes.get_child(0).visible)
 		if routine.timer > 0.0 and routine.message not in seen:
 			seen.append(routine.message)
 		if routine.queue.is_empty():
 			break
 	check(seen == ["Washing clothes","Drying clothes","Folding clothes","Putting clothes away"],"the resident completes all four stages in order")
 	check(routine.message == "Clothes put away" and home.laundry_piles.is_empty(),"a reachable wardrobe takes the folded clothes")
+	check(emptied and not housemate.can_do_laundry(),"one wash empties the basket for the entire household")
 
 	# Block just the wardrobe's front, leaving the washer and dryer reachable.
 	place(editor,"Chair",WARDROBE+Vector2i.LEFT,0)
 	town.set_view(Town.View.TOWN)
-	home.game_time = home.DAY+home.MORNING+Routine.MORNING_WINDOW
+	home.collect_daily_laundry()
+	home.game_time = 2.0*home.DAY+home.MORNING+Routine.MORNING_WINDOW
+	home.collect_daily_laundry()
 	routine.choose_activity()
 	check(routine.queue.has(Routine.LAUNDRY),"a resident with free time starts laundry on a new day")
 	for frame in 750:
@@ -104,6 +133,9 @@ func run() -> void:
 	var dryer_key := Vector4i(0,DRYER.x,DRYER.y,1)
 	editor.demolish(dryer_key)
 	check(routine.queue.is_empty() and routine.laundry_step == Routine.LaundryStep.DRY,"removing the dryer preserves the washed load")
+	home.game_time += home.DAY
+	home.collect_daily_laundry()
+	var saved_fill: int = home.laundry_baskets[basket_id]
 	check(home.save_state(),"the interrupted load can be saved")
 	town.free()
 
@@ -113,6 +145,10 @@ func run() -> void:
 	host = town.residents[0]
 	routine = home.routines[host]
 	check(routine.laundry_step == Routine.LaundryStep.DRY,"reloading preserves the washed load")
+	home.collect_daily_laundry()
+	check(home.laundry_baskets.get(basket_id,0) == saved_fill and saved_fill == 2
+		and editor.nodes[basket_key].get_node("BasketClothes").get_child(1).visible,
+		"reloading preserves basket fill, appearance, and daily contributions")
 	place(editor,Facilities.DRYER,DRYER,2)
 	routine.choose_activity()
 	for frame in 1200:
@@ -130,6 +166,8 @@ func run() -> void:
 	host = town.residents[0]
 	routine = home.routines[host]
 	check(home.laundry_piles.size() == 1 and home.laundry_layer.get_child_count() == 1,"the floor pile survives reload")
+	var blocked_hint: Callable = home.laundry_layer.get_child(0).get_meta("loose_item_hint")
+	check(blocked_hint.call().contains("Clear a path"),"the reloaded laundry pile explains how to reach a blocked wardrobe")
 	var wardrobe_key := Vector4i(0,WARDROBE.x,WARDROBE.y,1)
 	editor.demolish(wardrobe_key)
 	editor.demolish(Vector4i(0,WARDROBE.x-1,WARDROBE.y,1))
@@ -137,7 +175,11 @@ func run() -> void:
 	editor.demolish(Vector4i(0,WASHER.x,WASHER.y,1))
 	routine.choose_activity()
 	check(routine.queue.is_empty(),"the resident leaves the pile until a wardrobe is added")
+	var missing_hint: Callable = home.laundry_layer.get_child(0).get_meta("loose_item_hint")
+	check(missing_hint.call().contains("Add a reachable wardrobe"),"clean laundry explains which fixture to add")
 	place(editor,Facilities.WARDROBES[0],WARDROBE,3)
+	var ready_hint: Callable = home.laundry_layer.get_child(0).get_meta("loose_item_hint")
+	check(ready_hint.call().contains("A resident can put it away"),"a reachable wardrobe updates the clean laundry guidance")
 	home.next_decision = 0.0
 	var saw_pickup := false
 	for frame in 750:

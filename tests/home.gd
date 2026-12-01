@@ -98,8 +98,8 @@ func run() -> void:
 	var plant := Vector4i(0,3,1,1)
 	var layout: Dictionary = town.editor.pieces.duplicate()
 	layout[table] = ["Table",0]
-	layout[plant] = ["Plant",0]
-	layout[chair] = ["Plant",0]
+	layout[plant] = [Town.Facilities.FERN,0]
+	layout[chair] = [Town.Facilities.FERN,0]
 	town.editor.apply(layout)
 	check(town.home.graph.unreachable_fixtures.has(table),"a table completely surrounded by obstacles is unreachable")
 	layout[chair] = ["Chair",0]
@@ -149,6 +149,7 @@ func run() -> void:
 	routine.cancel("Wash")
 	owner.position = town.editor.center(tub.at)
 	routine.needs.Hygiene = 40
+	owner.set_clinic_sticker(1)
 	check(town.interaction_label() == "Take a bath","third-person action recognizes the bathtub")
 	town.interact()
 	check(routine.message == "Soaking in the bathtub" and town.interaction_label() == "Stop bathing","resident can enter and leave the bath")
@@ -157,12 +158,15 @@ func run() -> void:
 	for frame in 167:
 		await physics_frame
 	check(routine.needs.Hygiene > 99 and owner.visual.position.is_zero_approx(),"bathing restores hygiene and resets the resident pose")
+	check(owner.clinic_sticker == 0 and owner.clinic_sticker_mesh == null,"finishing a bath washes off the sticker")
 	check(steam != null and not steam.emitting,"the bathtub stops producing steam when bathing finishes")
 	routine.needs.Hygiene = 35.0
+	owner.set_clinic_sticker(1)
 	town.interact()
 	check(steam != null and steam.emitting,"the same bathtub produces steam on the next use")
 	town.interact()
 	check(steam != null and not steam.emitting,"leaving the bath early stops the steam")
+	check(owner.clinic_sticker == 1,"leaving the bath early keeps the sticker")
 	town.interact()
 	town.editor.demolish(tub.key)
 	check(steam != null and not steam.is_inside_tree(),"removing an occupied bathtub removes its steam")
@@ -183,7 +187,7 @@ func run() -> void:
 	town._home_action("Move in")
 	check(town.home.households.size() == 1,"one bed can only house one resident")
 	var second_bed := Vector4i(0,4,2,1)
-	town.editor.tool = "Bed"
+	town.editor.tool = Town.Facilities.FOUR_POSTER
 	town.editor.aim(town.editor.center(Vector2i(second_bed.y,second_bed.z)))
 	town.editor.commit()
 	town._home_action("Move in")
@@ -194,11 +198,44 @@ func run() -> void:
 		var first_id: String = routine.bed_id
 		var second_id: String = second.bed_id
 		check(first_id != second_id,"residents reserve distinct beds")
+		for diner in [routine,second]:
+			for action: String in diner.queue.duplicate():
+				diner.cancel(action)
+		town.home.set_food(fridge.id,4)
+		var fridge_front := town.editor.center(town.home.fridge_slot(fridge.id).at)
+		var waiting_spot := town.editor.center(Vector2i(3,6))
+		owner.stand()
+		roommate.stand()
+		owner.position = fridge_front
+		roommate.position = waiting_spot
+		routine.request("Eat")
+		second.request("Eat")
+		check(second.message == "Waiting for the fridge","a second resident queues before approaching the fridge")
+		var waited_clear := true
+		var shared_fridge_front := false
+		var handed_off_before_meal_finished := false
+		for frame in 900:
+			await physics_frame
+			if second.message == "Waiting for the fridge":
+				waited_clear = waited_clear and roommate.position.distance_to(waiting_spot) < .12
+			elif not routine.using_fridge.is_empty():
+				handed_off_before_meal_finished = true
+			shared_fridge_front = shared_fridge_front or (owner.position.distance_to(fridge_front) < .25
+				and roommate.position.distance_to(fridge_front) < .25)
+			if town.home.food_stock(fridge.id) == 2:
+				break
+		check(waited_clear and not shared_fridge_front and town.home.food_stock(fridge.id) == 2,
+			"roommates stay clear of each other and each take a portion in turn (%s, %s, %s, %s at %s, %s at %s to %s)" %
+			[waited_clear,shared_fridge_front,town.home.food_stock(fridge.id),second.message,roommate.position,routine.message,owner.position,routine.waypoints])
+		check(handed_off_before_meal_finished,"the next resident approaches once the first carries their food away")
+		second.request("Sleep")
+		check(town.editor.set_bedding(second_bed,"Sky blue"),"a plain sheet set can be saved")
 		var moved := Vector4i(0,2,2,1)
 		town.editor.grab(second_bed)
 		town.editor.aim(town.editor.center(Vector2i(moved.y,moved.z)))
 		town.editor.commit()
 		check(town.home.graph.rooms[0].bed_locations.get(second_id) == moved,"assignment follows the moved bed")
+		check(town.editor.pieces[moved] == [Town.Facilities.FOUR_POSTER,0,second_id,"Sky blue"],"the sheets follow the moved bed")
 		town.editor.demolish(moved)
 		check(second.bed_id == second_id and not town.home.graph.rooms[0].bed_locations.has(second_id),"demolishing frees the space and preserves the resident's assignment")
 		town.editor.undo()
@@ -228,12 +265,27 @@ func run() -> void:
 		check(town.hud.bed_panel.visible and town.bed_picker_id == second_id,"tap a bed in Build to choose its owner")
 		await process_frame
 		await process_frame
+		tap(town.hud.bedding_button.get_global_rect().get_center())
+		await process_frame
+		await process_frame
+		check(town.hud.bedding_panel.visible and not town.hud.bed_assignment.visible,"the bedding picker opens from the bed")
+		tap(town.hud.bedding_choices["Dugong"].get_global_rect().get_center())
+		check(town.editor.pieces[moved] == [Town.Facilities.FOUR_POSTER,0,second_id,"Dugong"]
+			and town.home.bed_owner(second_id) == roommate and town.editor.nodes[moved] == target,
+			"a touch changes the bedspread without interrupting use or changing the owner")
+		tap(town.hud.bedding_back.get_global_rect().get_center())
+		await process_frame
+		await process_frame
 		var transfer := town.hud.bed_options.rows[0]
 		var swap := town.hud.bed_options.rows[1]
-		check(swap.text.begins_with("Swap with " + owner.resident_name),"occupied bed explains swap")
-		check(transfer.text.begins_with("Give to " + recipient.resident_name) and "will need a bed" in transfer.text,
+		check(swap.text.begins_with(owner.resident_name) and "Swap beds with " + roommate.resident_name in swap.text,"occupied bed explains swap")
+		check(transfer.text.begins_with(recipient.resident_name) and "will need a bed" in transfer.text,
 			"occupied bed prioritizes a resident without a bed and explains the transfer")
 		tap(swap.get_global_rect().get_center())
+		check(town.hud.resident_dialog.visible and routine.bed_id == first_id,"swapping waits for confirmation")
+		await process_frame
+		await process_frame
+		tap(town.hud.resident_confirm.get_global_rect().get_center())
 		check(routine.bed_id == second_id and second.bed_id == first_id,"bed picker saves both sides of swap")
 		check(town.hud.bed_owner_reference.text.begins_with("Bed belongs to "+owner.resident_name),"picker shows new owner's portrait")
 		check(routine.message != "Sleeping in bed" and second.message != "Sleeping in bed","swap interrupts the old sleeping poses")
@@ -247,6 +299,11 @@ func run() -> void:
 				break
 		check(slept_in_own_bed.get(owner,false) and slept_in_own_bed.get(roommate,false),"both roommates sleep in newly chosen beds")
 		tap(transfer.get_global_rect().get_center())
+		check(town.hud.resident_dialog.visible and owner.resident_name in town.hud.resident_confirmation_message.text,
+			"transfer confirmation identifies the displaced resident")
+		await process_frame
+		await process_frame
+		tap(town.hud.resident_confirm.get_global_rect().get_center())
 		check(town.home.bed_owner(second_id) == recipient and town.home.bed_owner(first_id) == roommate,"transfer changes only the chosen bed's owner")
 		check(not town.home.households.has(owner) and routine.bed_id.is_empty() and routine.message != "Sleeping in bed","previous owner clears their assignment and stops using the bed")
 		check(town.hud.bed_owner_reference.text.begins_with("Bed belongs to "+recipient.resident_name),"picker shows the transfer recipient's portrait")
@@ -255,6 +312,7 @@ func run() -> void:
 	reloaded.home.path = town.home.path
 	root.add_child(reloaded)
 	check(not reloaded.home.households.has(reloaded.residents[index]),"displaced resident stays unassigned on reload")
+	check(reloaded.editor.pieces == town.editor.pieces,"the chosen bedding and its original fixture ID survive reload")
 	for member in town.home.households:
 		var restored_member := reloaded.residents[town.residents.find(member)]
 		check(reloaded.home.households.has(restored_member) and reloaded.home.households[restored_member].bed_id == town.home.households[member].bed_id,"saved bed ID reloads for "+member.resident_name)
