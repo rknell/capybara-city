@@ -22,6 +22,8 @@ func open_town(folder: String, starting_new: bool) -> Town:
 	town.home.path = folder.path_join("home.cfg")
 	town.wardrobe_save_path = folder.path_join("wardrobe.cfg")
 	town.starting_new = starting_new
+	if "--touch" in OS.get_cmdline_user_args():
+		town.touch_layout = true
 	root.add_child(town)
 	return town
 
@@ -31,12 +33,18 @@ func settle() -> void:
 		await process_frame
 
 func click(at: Vector2) -> void:
-	for pressed in [true,false]:
-		var event := InputEventMouseButton.new()
-		event.position = at
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.pressed = pressed
-		root.push_input(event,true)
+	mouse_button(at,true)
+	mouse_button(at,false)
+
+func mouse_button(at: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = at
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	root.push_input(event,true)
+
+func tile_at(town: Town, cell: Vector2i) -> Vector2:
+	return town.camera.unproject_position(town.editor.center(cell)+Vector3.UP*.06)
 
 func tap(at: Vector2) -> void:
 	for pressed in [true,false]:
@@ -49,91 +57,130 @@ func run() -> void:
 	var town := open_town(profile,true)
 	await settle()
 	var hud := town.hud
-	check(hud.intro_panel.visible and not hud.makeup_prompt.visible and not town.building,
-		"new cities offer a tutorial in Town")
+	var bean := town.residents[2]
+	check(bean.resident_id == "Bean" and not town.home.has_reachable_bed(bean)
+		and town.home.has_reachable_bed(town.residents[0]),"Bean needs a bed and Pip starts housed")
+	check(hud.intro_panel.visible and hud.intro_instruction.text.contains("Bean needs a bed"),
+		"the tutorial introduces Bean’s goal")
 	var build := hud.build_entry.get_child(0).get_child(2) as Button
 	click(build.get_global_rect().get_center())
 	await settle()
-	var grocery: Button = hud.type_choices[town.Facilities.GROCERY]
-	var grocery_button := grocery.get_global_rect().get_center()
-	check(hud.type_panel.visible and hud.type_scroll.get_global_rect().has_point(grocery_button),
-		"Build opens the normal picker with the grocery choice in view")
-	tap(grocery_button)
+	var home_button: Button = hud.type_choices[town.Facilities.HOME]
+	var home_at := home_button.get_global_rect().get_center()
+	check(hud.type_panel.visible and hud.type_scroll.get_global_rect().has_point(home_at),"Build brings Home into view")
+	tap(home_at)
 	await settle()
-	check(hud.intro_instruction.text.contains("Furnished template") and town.template.is_empty(),
-		"choosing Grocery store explains furnished templates before placement")
-	click(hud.template_button.get_global_rect().get_center())
+	var anchor := town.INTRO_HOME_SITE
+	var start := tile_at(town,anchor)
+	var end := tile_at(town,anchor+Vector2i(3,2))
+	check(town.site_marker.visible and not hud.over_panel(start) and not hud.over_panel(end)
+		and not hud.template_button.visible,"the home site is unobstructed and the tutorial uses the shape tool")
+	mouse_button(start,true)
+	var drag := InputEventMouseMotion.new()
+	drag.position = end
+	drag.relative = end-start
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(drag,true)
+	mouse_button(end,false)
 	await settle()
-	var point := town.editor.center(town.INTRO_GROCERY_SITE) + Vector3.UP*.06
-	var site := town.camera.unproject_position(point)
-	check(town.site_marker.visible and not hud.over_panel(site),"the suggested site is marked and unobstructed")
-	var road := town.editor.center(Vector2i(9,7)) + Vector3.UP*.06
-	click(town.camera.unproject_position(road))
+	check(town.shape_draft.tiles.size() == 12 and town.editor.structures.size() == 1,"dragging drafts a room before saving")
+	click(hud.shape_buttons["Use shape"].get_global_rect().get_center())
 	await settle()
-	check(town.editor.structures.size() == 1 and town.site_marker.visible
-		and hud.build_prompt_instruction.text.contains("clear tiles"),"invalid placement leaves the player on the same step")
-	tap(site)
+	var house_id := town.structure_id
+	check(town.entrance_step == "Door" and town.editor.building_shape(house_id,0).size() == 12
+		and town._intro_bed_key() == town.editor.NONE,"Save shape builds an empty shell and starts the door step")
+
+	town.free()
+	town = open_town(profile,false)
 	await settle()
-	check(not town.intro_grocery_built and town.build_preview_cell == town.INTRO_GROCERY_SITE,
-		"first touch previews the grocery without completing the build")
-	tap(site)
-	await settle()
-	var grocery_id: String = town.home.graph.structure_id(town.INTRO_GROCERY_SITE)
-	check(town.intro_grocery_built and town.editor.structures.has(grocery_id)
-		and town.home.graph.room_has_access(town.home.graph.structure_rooms[grocery_id]),
-		"second touch builds the real store with walkable access")
-	check(hud.intro_instruction.text.contains("Choose Done"),"the tutorial waits for the player to leave Build")
-	click(hud.done_building.get_global_rect().get_center())
-	await settle()
-	check(hud.intro_next.visible and hud.intro_next.text == "Assign a worker","the tutorial continues to staffing")
+	hud = town.hud
+	bean = town.residents[2]
+	check(hud.intro_next.visible and hud.intro_next.text == "Continue building","an unfinished home can be reopened")
 	click(hud.intro_next.get_global_rect().get_center())
 	await settle()
-	check(hud.facility_panel.visible and town.inspected_facility == grocery_id,"the tutorial opens the new store's management panel")
-	check(town.home.assign_facility(grocery_id,town.residents[0],true),"assign the first cashier")
-	town._close_furniture()
+	check(town.structure_id == house_id and town.entrance_step == "Door","continuing restores the door step")
+	var door := Vector4i(0,anchor.x+1,anchor.y+3,3)
+	tap(town.camera.unproject_position(town.editor.venue_edge_point(door)))
 	await settle()
-	check(hud.intro_next.visible and hud.intro_next.text == "Order groceries","a staffed store directs the player to a real order")
+	check(town.entrance_step == "Path","placing a front door opens the path step")
+	tap(tile_at(town,Vector2i(anchor.x+1,5)))
+	await settle()
+	check(town.category == "Required" and town.home.graph.room_has_access(town.home.graph.structure_rooms[house_id]),
+		"connecting the sidewalk opens the required furnishings")
+
+	for fixture in [
+		["Bed","Bed",Vector2i(0,0)],
+		["Fridge","Fridge",Vector2i(3,0)],
+		[town.Facilities.BATHTUB,town.Facilities.BATHTUBS[0],Vector2i(0,2)],
+	]:
+		if hud.requirements_back.visible:
+			click(hud.requirements_back.get_global_rect().get_center())
+			await settle()
+		var requirement: Button = hud.choices[hud.REQUIREMENT_PREFIX+fixture[0]]
+		click(requirement.get_global_rect().get_center())
+		await settle()
+		var item: Button = hud.choices[fixture[1]]
+		click(item.get_global_rect().get_center())
+		await settle()
+		tap(tile_at(town,anchor+fixture[2]))
+		await settle()
+		var cell: Vector2i = anchor+fixture[2]
+		check(town.editor.pieces.get(Vector4i(0,cell.x,cell.y,1),[""])[0] == fixture[1],
+			"the player places "+fixture[1]+" through the Required catalogue")
+	check(hud.intro_next.visible and hud.intro_next.text == "Assign bed" and not town.home.has_reachable_bed(bean),
+		"the home still needs the player to assign the bed")
 	click(hud.intro_next.get_global_rect().get_center())
 	await settle()
-	var product := town.home.PRODUCTS[0] as String
-	check(hud.grocery_panel.visible and town.residents[town.grocery_buyer] == town.residents[1],"the order opens with an eligible shopper")
-	town._grocery_action(product)
-	check(town.view == Town.View.FOLLOW and town.selected == town.residents[1],"the view follows the shopper")
-	for frame in 2400:
-		await physics_frame
-		if town.wardrobe.get_value("tutorial","first_checkout","") == grocery_id:
-			break
-	town.set_view(Town.View.TOWN)
-	await settle()
-	check(hud.intro_title.text == "First customer served" and hud.intro_instruction.text.contains("refill their fridges"),
-		"a completed checkout explains how farm deliveries and café shopping are linked")
+	var bean_button: Button = hud.bed_options.buttons_by_target.get(bean)
+	check(bean_button != null and bean_button.is_visible_in_tree(),"Assign bed opens the normal picker with Bean")
+	if bean_button != null:
+		tap(bean_button.get_global_rect().get_center())
+		await settle()
+	check(town.home.has_reachable_bed(bean) and not town.building and hud.intro_title.text == "Bean has a home!"
+		and hud.intro_instruction.text.contains("Build more places"),"assigning Bean the bed ends with an invitation to explore")
 	town.free()
 
 	town = open_town(profile,false)
 	await settle()
 	hud = town.hud
-	check(hud.intro_panel.visible and hud.intro_button.text == "Start playing","resuming an unfinished tutorial restores the final card")
+	check(hud.intro_button.text == "Start exploring" and town.home.has_reachable_bed(town.residents[2]),
+		"resuming keeps Bean’s bed and restores the final card")
 	click(hud.intro_button.get_global_rect().get_center())
 	await settle()
 	check(not hud.intro_panel.visible and hud.makeup_prompt.visible,"finishing the tutorial restores the town prompt")
 	town.free()
 	town = open_town(profile,false)
 	await settle()
-	check(not town.hud.intro_panel.visible and town.editor.structures.has(grocery_id),
-		"completed cities keep the grocery and do not repeat the tutorial")
+	check(not town.hud.intro_panel.visible and town.editor.structures.has(house_id),
+		"completed cities keep the house and do not repeat the tutorial")
 	town.free()
 
 	var skip_profile := profile.path_join("skip")
 	town = open_town(skip_profile,true)
 	await settle()
+	town.hud.build_action.emit("Build")
+	town.hud.build_action.emit("Type:"+town.Facilities.HOME)
+	await settle()
 	tap(town.hud.intro_button.get_global_rect().get_center())
 	await settle()
-	check(not town.hud.intro_panel.visible and town.editor.structures.size() == 1,
-		"Skip tutorial leaves the player in the starter town")
+	check(not town.hud.intro_panel.visible and town.hud.template_button.visible and town.editor.structures.size() == 1,
+		"skipping restores the normal Home tools without building anything")
 	town.free()
 	town = open_town(skip_profile,false)
 	await settle()
 	check(not town.hud.intro_panel.visible,"a skipped tutorial stays dismissed")
+	town.free()
+
+	var wardrobe := ConfigFile.new()
+	var wardrobe_path := skip_profile.path_join("wardrobe.cfg")
+	check(wardrobe.load(wardrobe_path) == OK,"the tutorial choice is saved")
+	wardrobe.erase_section_key("tutorial","bean_home_pending")
+	wardrobe.set_value("tutorial","building_pending",true)
+	check(wardrobe.save(wardrobe_path) == OK,"write a city with the previous tutorial pending")
+	town = open_town(skip_profile,false)
+	await settle()
+	check(town.hud.intro_panel.visible and town.hud.intro_instruction.text.contains("Bean needs a bed"),
+		"cities with an unfinished grocery tutorial now get Bean’s tutorial")
 	town.free()
 
 	for folder: String in [skip_profile,profile]:

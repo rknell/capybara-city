@@ -3,7 +3,6 @@ extends Node
 signal friendship_changed(at: Vector3, change: int)
 signal pond_petal_watched(at: Vector3)
 signal clinic_sticker_awarded(patient: CharacterBody3D, sticker_name: String)
-signal grocery_checkout_completed(venue: String)
 
 const TownSky = preload("res://scripts/town_sky.gd")
 const Garden = preload("res://scripts/garden_life.gd")
@@ -2871,7 +2870,6 @@ func checkout(member: CharacterBody3D, plot: int, order: Array[String], station_
 	var venue := grocery_venue_id(location)
 	finish_build_use(venue)
 	if save_state():
-		grocery_checkout_completed.emit(venue)
 		return true
 	grocery_stock = previous_stock
 	purchases = previous_purchases

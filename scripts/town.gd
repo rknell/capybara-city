@@ -24,7 +24,7 @@ const RESIDENTS := [
 ]
 const STARTER_COTTAGE := Vector2i(-5,1)
 const STARTER_SPAWNS := [Vector2i(-3,5),Vector2i(-1,5),Vector2i(5,4)]
-const INTRO_GROCERY_SITE := Vector2i(7,1)
+const INTRO_HOME_SITE := Vector2i(7,1)
 const CUSTOM_PREFIX := "custom-"
 const OVERHEAD_OFFSET := Vector3(8.4, 16, 22)
 const INITIAL_ZOOM := 31.0
@@ -145,8 +145,7 @@ var christmas_notice := 0.0
 var starting_new := false
 var starter_ready := false
 var intro_active := false
-var intro_grocery_built := false
-var intro_grocery_id := ""
+var intro_home_id := ""
 var intro_site_clear := false
 var city_name := "Capybara City"
 var showcasing := false
@@ -315,7 +314,6 @@ func _ready() -> void:
 	add_child(home)
 	home.friendship_changed.connect(_show_friendship_change)
 	home.clinic_sticker_awarded.connect(_show_clinic_sticker)
-	home.grocery_checkout_completed.connect(_finish_intro_checkout)
 	home.setup(editor,residents)
 	if not checkpoint_folder.is_empty():
 		home.checkpoint_save = quick_save
@@ -334,9 +332,10 @@ func _ready() -> void:
 	editor.allow_wall_paint = _can_paint_wall_face
 	if starting_new:
 		starter_ready = _finish_starter_town(cottage)
-	intro_active = wardrobe.get_value("tutorial","building_pending",false) == true
+	var previous_intro_pending: bool = wardrobe.get_value("tutorial","building_pending",false) == true
+	intro_active = wardrobe.get_value("tutorial","bean_home_pending",previous_intro_pending) == true
 	known_structure_types = home.graph.structure_types
-	_refresh_intro_grocery()
+	_refresh_intro_home()
 	_refresh_mayor_projects()
 	editor.layout_changed.connect(_track_suggested_build)
 	editor.layout_changed.connect(_refresh_room_lighting)
@@ -455,7 +454,7 @@ func _finish_starter_town(cottage: String) -> bool:
 	town_focus = editor.center(Vector2i(-1,3))
 	town_orbit_tilt = deg_to_rad(-6.0)
 	zoom = 11.0
-	wardrobe.set_value("tutorial","building_pending",true)
+	wardrobe.set_value("tutorial","bean_home_pending",true)
 	return _write_wardrobe() and home.save_state()
 
 func _spawn_resident(id: String, label: String, coat: String, outfit: Vector2i, child: bool, at: Vector3) -> Resident:
@@ -790,8 +789,8 @@ func _show_structure_picker(open: bool) -> void:
 	else:
 		choosing_room_type = false
 	hud.type_panel.visible = open
-	if open and intro_active and not intro_grocery_built:
-		hud.type_scroll.ensure_control_visible.call_deferred(hud.type_choices[Facilities.GROCERY])
+	if open and intro_active and intro_home_id.is_empty():
+		hud.type_scroll.ensure_control_visible.call_deferred(hud.type_choices[Facilities.HOME])
 	if category == "Shape":
 		if open or not room_assignment_type.is_empty():
 			hud.hide_build_prompt()
@@ -801,7 +800,7 @@ func _show_structure_picker(open: bool) -> void:
 
 func _update_build_checklist() -> void:
 	hud.relink_area.visible = _has_edit_scope() and _indoor_structure() and category != "Shape" \
-		and entrance_step.is_empty() and not hud.type_panel.visible and venue_edit_mode.is_empty()
+		and entrance_step.is_empty() and not hud.type_panel.visible and venue_edit_mode.is_empty() and not _building_intro_home()
 	hud.relink_area.disabled = not editor.save_ok
 	if category == "Shape" or not entrance_step.is_empty() or hud.type_panel.visible or structure_type not in Facilities.TYPES:
 		hud.checklist_panel.hide()
@@ -865,7 +864,7 @@ func use_structure(type: String, id := "", just_built := false, story := -1, bro
 	hud.template_button.visible = type in Facilities.TYPES and id.is_empty()
 	hud.template_button.text = "Use template" if hud.outdoor_build else "Furnished template"
 	hud.redraw_button.visible = _uses_shape() and not id.is_empty()
-	hud.manage_button.visible = not id.is_empty()
+	hud.manage_button.visible = not id.is_empty() and not _building_intro_home()
 	hud.build_title.text = type
 	_refresh_venue_guide()
 	if not editor.venue_gaps(id).is_empty():
@@ -907,6 +906,12 @@ func _start_shape() -> void:
 	last_shape_stroke = Rect2i()
 	shape_removal_count = 0
 	shape_draft.start(editor.building_shape(structure_id,build_story))
+	if _drawing_intro_home():
+		var tiles := editor.rectangle_tiles(Rect2i(INTRO_HOME_SITE,Vector2i(4,3)))
+		intro_site_clear = editor.shape_changes("",tiles,0,Facilities.HOME).error.is_empty()
+		if intro_site_clear:
+			town_focus = editor.center(INTRO_HOME_SITE+Vector2i.ONE)
+			_update_camera()
 	_refresh_venue_guide()
 	_show_shape_tools()
 
@@ -925,7 +930,8 @@ func _show_shape_tools(message := "") -> void:
 		has_tiles and edited and editor.save_ok,furnished)
 	if template == editor.APARTMENTS:
 		hud.shape_buttons["Cancel shape"].text = "Back"
-	hud.template_button.visible = not furnished and structure_id.is_empty() and structure_type in Facilities.TYPES
+	hud.template_button.visible = not furnished and structure_id.is_empty() and structure_type in Facilities.TYPES \
+		and not _drawing_intro_home()
 	hud.template_button.disabled = edited
 	hud.type_button.disabled = edited
 	hud.done_building.disabled = edited
@@ -1023,11 +1029,7 @@ func _shape_action(action: String) -> bool:
 			else:
 				use_structure(structure_type,id,true,build_story)
 				if choose_door:
-					entrance_step = "Door"
-					entrance_panning = false
-					var tiles := editor.building_shape(id,0)
-					entrance_doorways = editor.shape_doorways(tiles,editor.venue_outline(tiles))
-					_show_entrance_step()
+					_start_entrance()
 					return true
 				if outdoor:
 					hud.build_status.text = "Area saved. Add equipment and leave a clear way in."
@@ -1048,7 +1050,7 @@ func _shape_action(action: String) -> bool:
 			else:
 				use_structure(structure_type,structure_id,false,build_story if not shape_draft.original.is_empty() else -1)
 		"Template":
-			if structure_id.is_empty() and structure_type in Facilities.TYPES:
+			if structure_id.is_empty() and structure_type in Facilities.TYPES and not _drawing_intro_home():
 				_start_furnished(structure_type)
 		"Rotate":
 			if not template.is_empty():
@@ -1060,6 +1062,18 @@ func _shape_action(action: String) -> bool:
 		_:
 			return not action.begins_with("Type:")
 	return true
+
+func _start_entrance() -> void:
+	var tiles := editor.building_shape(structure_id,0)
+	entrance_doorways = editor.shape_doorways(tiles,editor.venue_outline(tiles))
+	entrance_step = "Door"
+	for edge: Vector4i in entrance_doorways:
+		if editor.pieces.get(edge,[""])[0] in editor.Cottage.DOORS:
+			doorstep = entrance_doorways[edge]
+			entrance_step = "Path"
+			break
+	entrance_panning = false
+	_show_entrance_step()
 
 func _show_entrance_step() -> void:
 	editor.cancel()
@@ -1198,11 +1212,6 @@ func _start_furnished(type: String) -> void:
 	template_turn = 0
 	build_preview_cell = null
 	shape_draft.mesh = null
-	if intro_active and not intro_grocery_built and type == Facilities.GROCERY and build_story == 0:
-		intro_site_clear = editor.place_template(editor.pieces.duplicate(),INTRO_GROCERY_SITE,type)
-		if intro_site_clear:
-			town_focus = editor.center(INTRO_GROCERY_SITE+Vector2i.ONE)
-			_update_camera()
 	_show_shape_tools()
 
 func _rotate_furnished() -> void:
@@ -2605,14 +2614,14 @@ func _physics_process(delta: float) -> void:
 	_update_christmas_prompt(delta)
 	_update_town_prompt(delta)
 	var building_site := building and editor.structures.has(structure_id)
-	var intro_site := _show_intro_site()
+	var intro_site := _drawing_intro_home() and intro_site_clear and shape_draft.tiles.is_empty() and not hud.type_panel.visible
 	site_marker.visible = (building_site and venue_edit_mode != "Relink area") or not located_site.is_empty() or intro_site
 	if building_site:
 		site_marker.position = editor.center(editor.structures[structure_id].cell) + Vector3.UP * 1.2
 		site_marker.text = structure_type if editor.venue_gaps(structure_id).is_empty() else structure_type + " · Needs repair"
 	elif intro_site:
-		site_marker.position = editor.center(INTRO_GROCERY_SITE) + Vector3.UP*.48
-		site_marker.text = "Place here\n↓"
+		site_marker.position = editor.center(INTRO_HOME_SITE) + Vector3.UP*.48
+		site_marker.text = "Start here\n↓"
 	elif site_marker.visible:
 		site_marker.position = editor.center(located_site.cell) + Vector3.UP * 2.1
 		site_marker.text = located_site.label
@@ -2816,92 +2825,109 @@ func _track_suggested_build() -> void:
 				break
 	known_structure_types = structures
 	mayor_refresh_in = 0.0
-	_refresh_intro_grocery()
+	_refresh_intro_home()
 
-func _refresh_intro_grocery() -> void:
+func _refresh_intro_home() -> void:
 	if not intro_active:
 		return
-	intro_grocery_id = ""
-	for id: String in home.graph.structure_types:
-		var room = home.graph.structure_rooms.get(id)
-		if home.facility_type(id) == Facilities.GROCERY and room != null \
-				and editor.venue_gaps(id).is_empty() and home.graph.room_problem(room,Facilities.GROCERY).is_empty():
-			intro_grocery_id = id
-			break
-	intro_grocery_built = not intro_grocery_id.is_empty()
+	if editor.structures.get(intro_home_id,{}).get("type") == Facilities.HOME:
+		return
+	intro_home_id = ""
+	for id: String in editor.structures:
+		var site: Dictionary = editor.structures[id]
+		if site.type == Facilities.HOME and site.cell != STARTER_COTTAGE and editor.story_of(site.cell) == 0:
+			intro_home_id = id
+			return
+
+func _drawing_intro_home() -> bool:
+	return intro_active and intro_home_id.is_empty() and building and category == "Shape" \
+		and structure_type == Facilities.HOME and structure_id.is_empty() and build_story == 0
+
+func _building_intro_home() -> bool:
+	return intro_active and building and not intro_home_id.is_empty() and structure_id == intro_home_id
+
+func _intro_bed_key() -> Vector4i:
+	var room = home.graph.structure_rooms.get(intro_home_id)
+	if room != null and room.problem.is_empty():
+		for bed: String in room.beds:
+			if home.bed_owner(bed) == null:
+				return room.bed_locations[bed]
+	return editor.NONE
 
 func _continue_building_intro() -> void:
-	var room = home.graph.structure_rooms.get(intro_grocery_id)
-	if room == null:
+	var key := _intro_bed_key()
+	if key != editor.NONE and (not building or structure_id == intro_home_id):
+		_open_bed_picker(key)
 		return
-	var staff: Array = home.workplace_staff(intro_grocery_id)
-	if staff.is_empty():
-		_open_facility(intro_grocery_id)
+	if not editor.structures.has(intro_home_id):
 		return
-	if not _open_grocery(room.slots["Trolley return"].key):
-		return
-	for index in residents.size():
-		if residents[index] not in staff and home.has_reachable_bed(residents[index]):
-			grocery_buyer = index
-			break
-	_update_grocery()
-
-func _finish_intro_checkout(venue: String) -> void:
-	if intro_active and not venue.is_empty() and venue == intro_grocery_id:
-		wardrobe.set_value("tutorial","first_checkout",venue)
-		_write_wardrobe()
-
-func _show_intro_site() -> bool:
-	return intro_active and not intro_grocery_built and building and template == Facilities.GROCERY \
-		and build_story == 0 and template_turn == 0 and intro_site_clear
+	if not building:
+		_build_action("Build")
+	var site: Dictionary = editor.structures[intro_home_id]
+	town_focus = editor.center(site.cell+Vector2i.ONE)
+	use_structure(Facilities.HOME,intro_home_id)
+	var room = home.graph.structure_rooms.get(intro_home_id)
+	if not editor.building_shape(intro_home_id,0).is_empty() and editor.venue_gaps(intro_home_id).is_empty():
+		if room != null and home.graph.room_has_access(room):
+			_build_action("Required")
+		else:
+			_start_entrance()
+	_update_camera()
 
 func _dismiss_intro() -> void:
+	var restore_manage := _building_intro_home() and category != "Shape" and entrance_step.is_empty()
 	intro_active = false
 	hud.intro_panel.hide()
-	wardrobe.set_value("tutorial","building_pending",false)
+	if building and category == "Shape":
+		_show_shape_tools()
+	if restore_manage:
+		hud.manage_button.show()
+		_update_build_checklist()
+	wardrobe.set_value("tutorial","bean_home_pending",false)
 	_write_wardrobe()
 	_update_town_prompt(0.0)
 
 func _update_building_intro() -> void:
-	var finished: bool = intro_grocery_built and not building and wardrobe.get_value("tutorial","first_checkout","") == intro_grocery_id
-	hud.intro_panel.visible = intro_active and (view == View.TOWN or (finished and view == View.FOLLOW)) \
-		and not postcard.active and not hud.camera_menu.visible \
-		and not hud.residents_window.visible and not hud.facility_panel.visible and not hud.christmas_panel.visible \
-		and not hud.grocery_panel.visible
+	hud.intro_panel.visible = intro_active and view == View.TOWN and not postcard.active \
+		and not hud.camera_menu.visible and not hud.residents_window.visible and not hud.facility_panel.visible \
+		and not hud.christmas_panel.visible and not hud.grocery_panel.visible and not hud.bed_panel.visible
 	if not hud.intro_panel.visible:
 		return
-	var message := "Choose Build to place your first grocery store."
+	var finished: bool = home.has_reachable_bed(home.residents_by_id["Bean"])
+	var message := "Bean needs a bed. Choose Build, then Home."
 	var next := ""
 	if finished:
-		message = "Your first customer checked out! Farms can deliver vegetables here, and cafés can shop here to refill their fridges."
-	elif intro_grocery_built:
-		if building:
-			message = "Your grocery store is built. Choose Done to return to town."
-		elif home.workplace_staff(intro_grocery_id).is_empty():
-			message = "Give a resident with a reachable bed a job at the register."
-			next = "Assign a worker"
-		elif not home.services_open():
-			message = "Your store opens at 08:00. Come back in the morning to order groceries."
+		message = "Build more places and explore what your capybaras get up to."
+	elif _intro_bed_key() != editor.NONE and (not building or (structure_id == intro_home_id and entrance_step.is_empty() and category != "Shape")):
+		message = "The home is ready. Choose Bean to give them the bed."
+		next = "Assign bed"
+	elif not intro_home_id.is_empty():
+		if not building or structure_id != intro_home_id:
+			message = "Keep working on Bean’s home."
+			if not building or category != "Shape":
+				next = "Continue building"
+		elif entrance_step == "Door":
+			message = "Choose a blue wall edge facing the road for the front door."
+		elif entrance_step == "Path":
+			message = "Choose the sidewalk to connect Bean’s door to the road."
+		elif category == "Shape":
+			message = "Leave enough room for a bed, fridge and bathtub, then save the shape."
 		else:
-			message = "Choose an item to send a shopper. Watch them collect it and pay at the register."
-			next = "Order groceries"
+			message = "Add a bed, fridge and bathtub from Required. Leave room to walk around them."
 	elif building:
-		if hud.type_panel.visible:
-			message = "Choose Grocery store under Structure type."
-		elif template == Facilities.GROCERY:
-			message = "Place the template on the marked tile beside the road." if _show_intro_site() \
-				else "Place the template on clear ground with room for its entrance path."
-		elif structure_type == Facilities.GROCERY and hud.template_button.visible and not hud.template_button.disabled:
-			message = "Choose Furnished template to add the walls, path and equipment together."
-		elif structure_type == Facilities.GROCERY:
-			message = "Finish the entrance and required fixtures, or use a furnished template."
+		if _drawing_intro_home() and not hud.type_panel.visible:
+			if shape_draft.tiles.is_empty():
+				message = "Drag out a room about 4 × 3 tiles, starting at the marker." if intro_site_clear \
+					else "Draw a room about 4 × 3 tiles on clear ground near a road."
+			else:
+				message = "Choose Save shape to build the walls and floor."
 		else:
-			message = "Open Structure type and choose Grocery store."
-	hud.intro_title.text = "First customer served" if finished else "Build your first store"
+			message = "Choose Home under Structure type."
+	hud.intro_title.text = "Bean has a home!" if finished else "Build a home for Bean"
 	hud.intro_instruction.text = message
 	hud.intro_next.text = next
 	hud.intro_next.visible = not next.is_empty()
-	hud.intro_button.text = "Start playing" if finished else "Skip tutorial"
+	hud.intro_button.text = "Start exploring" if finished else "Skip tutorial"
 
 func _refresh_mayor_projects() -> void:
 	mayor_refresh_in = 4.0
@@ -3971,15 +3997,7 @@ func _grocery_action(action: String) -> void:
 			home.restock_grocery(grocery_plot)
 		_:
 			if action in home.PRODUCTS and not hud.grocery_choices[action].disabled:
-				var buyer := residents[grocery_buyer]
-				var routine = home.routines[buyer]
-				routine.buy(grocery_plot,action)
-				if intro_active and routine.checkout_plot == grocery_plot \
-						and home.grocery_venue_id(home.store(grocery_plot)) == intro_grocery_id:
-					_close_furniture()
-					pick_resident(buyer)
-					set_view(View.FOLLOW)
-					return
+				home.routines[residents[grocery_buyer]].buy(grocery_plot,action)
 	_update_grocery()
 
 func _open_stand(key: Vector4i) -> bool:
@@ -4811,7 +4829,12 @@ func _assign_clicked_bed(target: Variant) -> void:
 		var same_assignments: bool = (home.bed_owner(bed) == owner and home.routines[candidate].bed_id == previous_bed
 			and home.has_reachable_bed(candidate) == reachable)
 		var saved: bool = same_picker and same_assignments and home.assign_bed(candidate,bed)
-		if from_profile and saved:
+		if saved and intro_active and candidate.resident_id == "Bean":
+			_close_bed_picker()
+			if building:
+				_build_action("Done")
+			_update_town_prompt(0.0)
+		elif from_profile and saved:
 			_locate_assignment("Find home")
 		else:
 			_update_bed_picker()
