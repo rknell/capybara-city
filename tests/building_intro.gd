@@ -163,7 +163,7 @@ func run() -> void:
 	await settle()
 	tap(town.hud.intro_button.get_global_rect().get_center())
 	await settle()
-	check(not town.hud.intro_panel.visible and town.hud.template_button.visible and town.editor.structures.size() == 1,
+	check(not town.hud.intro_panel.visible and town.category == "Shape" and town.editor.structures.size() == 1,
 		"skipping restores the normal Home tools without building anything")
 	town.free()
 	town = open_town(skip_profile,false)

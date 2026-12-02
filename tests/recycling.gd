@@ -57,7 +57,8 @@ func run() -> void:
 	var isolated := editor.structure_template(Vector2i(24,1),Facilities.HOME)
 	town._build_action("Build")
 	town.use_structure(Facilities.RECYCLING)
-	check(town.template == Facilities.RECYCLING and town.build_story == 0,"the structure picker starts roadside template placement")
+	check(town.template.is_empty() and not town.hud.template_button.visible and town.category == "Shape"
+		and town.build_story == 0,"the structure picker starts manual recycling centre placement")
 	check(editor.structure_template(Vector2i(-3,-4),Facilities.RECYCLING).is_empty(),"an off-road centre is rejected")
 	var rotated := editor.pieces.duplicate()
 	var guide := {}
@@ -67,7 +68,18 @@ func run() -> void:
 	check(rotated.get(guide.get("door"),[""])[0] == "Door" and access.size() == 1
 		and rotated.get(Vector4i(0,access[0].x,access[0].y,0),[""])[0] == "Pavers",
 		"the recycling preview marks its pedestrian door and pavers")
-	var centre := editor.structure_template(Vector2i(-3,3),Facilities.RECYCLING)
+	var centre := editor.commit_building_shape(Facilities.RECYCLING,"",
+		editor.rectangle_tiles(Rect2i(-3,3,4,3)),0,false)
+	town.use_structure(Facilities.RECYCLING,centre)
+	editor.tool = "Door"
+	editor.aim_opening(editor.edge_key(Vector2i(0,5),Vector2i(0,6)))
+	editor.commit()
+	editor.tool = Facilities.ROLLER_DOOR
+	editor.aim_opening(editor.edge_key(Vector2i(-3,5),Vector2i(-3,6)))
+	editor.commit()
+	editor.tool = Facilities.RECYCLER
+	editor.aim(editor.center(Vector2i(0,3)))
+	editor.commit()
 	check(service.centres.has(centre),"the road-facing roller garage is operational")
 	if not service.centres.has(centre):
 		quit(1)

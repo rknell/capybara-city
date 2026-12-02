@@ -167,6 +167,7 @@ func run() -> void:
 	town.town_focus = editor.center(house_anchor)
 	town._build_action("Build")
 	town._build_action("Type:" + Facilities.HOME)
+	editor.furnished_templates_enabled = true
 	town._build_action("Template")
 	town._finish_placement(town.camera.unproject_position(editor.center(house_anchor)),false)
 	var house := town.structure_id

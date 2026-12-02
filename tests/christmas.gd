@@ -48,6 +48,7 @@ func run() -> void:
 		"the base wardrobe doesn't expose the jumper")
 	town._build_action("Build")
 	town._build_action("Type:"+Facilities.CLOTHES_SHOP)
+	editor.furnished_templates_enabled = true
 	town._build_action("Template")
 	town._finish_placement(town.camera.unproject_position(editor.center(anchor)+Vector3.UP*.06),false)
 	var shop := town.structure_id

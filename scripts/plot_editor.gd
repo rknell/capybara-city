@@ -312,6 +312,7 @@ var visible_story := -1
 var highest_story := 0
 # Existing layouts and routes still use stories while their build tools are parked.
 var multi_story_building_enabled := false
+var furnished_templates_enabled := false
 var roof_footprints := {}
 var highlighted := NONE
 var deletion := {}

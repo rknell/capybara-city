@@ -861,7 +861,7 @@ func use_structure(type: String, id := "", just_built := false, story := -1, bro
 	_refresh_build_catalog_options()
 	hud.type_panel.hide()
 	_update_build_checklist()
-	hud.template_button.visible = type in Facilities.TYPES and id.is_empty()
+	hud.template_button.visible = editor.furnished_templates_enabled and type in Facilities.TYPES and id.is_empty()
 	hud.template_button.text = "Use template" if hud.outdoor_build else "Furnished template"
 	hud.redraw_button.visible = _uses_shape() and not id.is_empty()
 	hud.manage_button.visible = not id.is_empty() and not _building_intro_home()
@@ -873,7 +873,7 @@ func use_structure(type: String, id := "", just_built := false, story := -1, bro
 		return
 	if _uses_shape() and editor.building_shape(id,build_story).is_empty():
 		_start_shape()
-		if type in [Facilities.RECYCLING,Facilities.BUS_DEPOT] and id.is_empty():
+		if editor.furnished_templates_enabled and type in [Facilities.RECYCLING,Facilities.BUS_DEPOT] and id.is_empty():
 			_start_furnished(type)
 		return
 	if _activate_sampled_tool():
@@ -930,7 +930,7 @@ func _show_shape_tools(message := "") -> void:
 		has_tiles and edited and editor.save_ok,furnished)
 	if template == editor.APARTMENTS:
 		hud.shape_buttons["Cancel shape"].text = "Back"
-	hud.template_button.visible = not furnished and structure_id.is_empty() and structure_type in Facilities.TYPES \
+	hud.template_button.visible = editor.furnished_templates_enabled and not furnished and structure_id.is_empty() and structure_type in Facilities.TYPES \
 		and not _drawing_intro_home()
 	hud.template_button.disabled = edited
 	hud.type_button.disabled = edited
@@ -960,6 +960,10 @@ func _show_shape_tools(message := "") -> void:
 			message += " Tap to preview, then tap the same tile to place." if touch_layout else " Click to place."
 		elif shape_draft.brush == "Pan":
 			message = "Drag to look around. Tap Pan again to draw."
+		elif not has_tiles and structure_type == Facilities.BUS_DEPOT:
+			message = "Draw a 3 × 3 area beside the sidewalk on a straight road, with room to park behind the sidewalk."
+		elif not has_tiles and structure_type == Facilities.RECYCLING:
+			message = "Draw a 4 × 3 rectangle beside the sidewalk on a straight road. Add a road-facing Roller door after saving the shape."
 		elif not has_tiles and minimum != Vector2i.ZERO:
 			message = "Tap for a %d × %d rectangle, or drag to draw a larger shape." % [minimum.x,minimum.y]
 		elif not has_tiles:
@@ -1863,6 +1867,8 @@ func _venue_edit_at(cell: Vector2i, point: Vector3) -> void:
 	_update_build_checklist()
 
 func _build_action(action: String, choose_shag_colour := true, browse_all := false) -> void:
+	if not editor.furnished_templates_enabled and action in ["Template","Type:"+editor.APARTMENTS]:
+		return
 	if not editor.multi_story_building_enabled and action in [
 		"Previous story","Next story","Type:"+editor.APARTMENTS,"Type:"+Facilities.SHARED_LOBBY,
 	]:

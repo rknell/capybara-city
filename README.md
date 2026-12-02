@@ -76,7 +76,7 @@ In **Build** and **Follow**, foreground walls lower to reveal the room. Rotate t
 
 Choose **Build** in Town view to open the outdoor tools and the structure picker. Place roads, paths and landscaping straight away, or scroll the list and choose a building type to open its tools. Close the picker with **×** and reopen it with **Structure type**.
 
-For a furnished building, choose its type, select **Furnished template**, and tap clear ground. To design your own, tap once for a starter rectangle sized for that type, or drag between opposite corners. Use **Add space** to attach a wing and **Trim space** to cut a corner. While drawing a shape on desktop, right-click to trim one tile or right-drag to trim a rectangle. Sports venues must keep a full playing rectangle of the size shown in the guide, and a recycling centre needs a 4 × 3 rectangle. The coloured outline shows where the walls will go. **Undo shape** takes back the last stroke. **Save shape** builds the outside walls and fills every tile. Tap a highlighted wall to place the front door, then tap a sidewalk to lay a path to it. If there’s no road yet, tap open ground to lay a shorter path or choose **Path later**. The **Required** tab opens so you can place the essentials for that building.
+Choose a building type, then tap once for a starter rectangle sized for that type or drag between opposite corners. Use **Add space** to attach a wing and **Trim space** to cut a corner. While drawing a shape on desktop, right-click to trim one tile or right-drag to trim a rectangle. Sports venues must keep a full playing rectangle of the size shown in the guide, and a recycling centre needs a 4 × 3 rectangle. The coloured outline shows where the walls will go. **Undo shape** takes back the last stroke. **Save shape** builds the outside walls and fills every tile. Tap a highlighted wall to place the front door, then tap a sidewalk to lay a path to it. If there’s no road yet, tap open ground to lay a shorter path or choose **Path later**. The **Required** tab opens so you can place the essentials for that building.
 
 Click or tap an existing structure in Town or in Outdoor space with no item selected to open its editing tools and stats. Select the active outdoor item again to clear it, or choose **Done** to return to Town. Close the stats window to keep editing, or choose **Manage** to reopen it. On desktop, right-drag to pan while decorating or with **Camera → Pan** active. Middle-drag rotates the camera. On iPad, tap **Pan** in Build to move the camera with one finger. Drag with two fingers to pan or pinch to zoom. **Pan**, **Move**, and **Demolish** keep the current category open. Select the active tool again to return to the piece you were using.
 
@@ -115,15 +115,13 @@ To build a mixed-use block, choose **Build → Doctor** and draw the surgery on 
 
 For a separate entrance to the upstairs home, wall off a small ground-floor lobby under part of the home. Choose **Structure type → Assign to room → Shared lobby** and tap inside it. Give the lobby its own outside door and path to the sidewalk, then place matching **Shared lifts** in the lobby and directly above it in the home.
 
-Choose **Build → Apartment block** and place the template on clear ground to create two furnished homes, one per story. Use **Rotate** to face the ground-floor door toward the sidewalk. The upstairs home uses a shared lift reached through the downstairs home. If the entrance still needs a connection, tap a sidewalk when **Connect path** appears, or choose **Path later**. To add an office above the apartments, go to Story 2, choose **Office** from **Structure type**, then press **+**. Use the office template on the roof floor and add a shared lift above the existing lift. Use **Manage** to assign a resident to the office.
-
 To give one household several stories, edit its **Home**, switch stories, and build enclosed rooms within that same structure. Use **Appliances → Lifts → Private lift** to place matching lifts on consecutive stories. The household can use a bed, fridge, and bathtub on different levels.
 
 </details>
 
 ## Move into a house
 
-Choose **Build → Home** and confirm a shape to create a house. Connect a door to a road or sidewalk with path tiles, then add a reachable bed, fridge and bathtub so residents can move in. The Home template includes all three. Rooms joined by an interior door share a household. Residents in older homes keep their beds, and adding a tub makes the home ready for new move-ins.
+Choose **Build → Home** and confirm a shape to create a house. Connect a door to a road or sidewalk with path tiles, then add a reachable bed, fridge and bathtub so residents can move in. Rooms joined by an interior door share a household. Residents in older homes keep their beds, and adding a tub makes the home ready for new move-ins.
 
 Find the Oak spindle bed, Rose upholstered bed, Lavender quilt bed, Four-poster bed, Princess bed, Racecar bed, Bunk bed, Cloud bed, Treehouse bed and Boat bed under **Furniture → Beds & wardrobes**. Select a style and tap an existing bed to change its look and keep the primary assignment. A bunk bed sleeps two capybaras, one per bunk. Tap it and select the lower or upper bunk to manage that assignment.
 
@@ -187,16 +185,16 @@ Workers head over when a customer reaches the service spot. At grocery stores, s
 
 When oranges run low, a grocer walks to a reachable orange tree, fills a basket, and carries it back to the produce display. New towns start with a tree in the public garden. Plant more from **Outdoor space → Outdoors → Trees**.
 
-New restaurant templates include a **Service counter** and a **Potted fern** by the entrance. Add any missing appliances to older restaurants from **Restaurant → Appliances**. The **Bus cart** is in **Restaurant → Furniture**. Find potted ferns under **Outdoors** and the hovering **Delivery drone** under **Street**.
+Add restaurant appliances, including the **Service counter**, from **Restaurant → Appliances**. The **Bus cart** is in **Restaurant → Furniture**. Find potted ferns under **Outdoors** and the hovering **Delivery drone** under **Street**.
 
-The café template includes bistro chairs, a glass-door fridge, and a two-tile **Cake display**. Cafés without a food fridge serve coffee. Cafés with a food fridge and restaurants use one stocked portion per diner. Staff shop at the grocery store when food runs low. To send someone sooner, click the fridge and choose **Refill fridge**. Add a cake display from **Appliances** to serve cake at a stocked café. The **Square café table (2×2)** has room for four chairs. Leave a clear aisle to each chair.
+Cafés without a food fridge serve coffee. Cafés with a food fridge and restaurants use one stocked portion per diner. Staff shop at the grocery store when food runs low. To send someone sooner, click the fridge and choose **Refill fridge**. Add a cake display from **Appliances** to serve cake at a stocked café. The **Square café table (2×2)** has room for four chairs. Leave a clear aisle to each chair.
 
 | Facility | Required equipment | Resident activity |
 | --- | --- | --- |
 | Grocery store | Grocery shelf, fridge, register, trolley return | Shop for food or refill a fridge. Select **Shop as** in the facility panel or interact with the register in **Play as**. |
 | Clothes shop | Clothes rack, fitting mirror | Try on clothes to restore fun. |
 | Makeup shop | Salon chair and nearby mirror | Get rosy cheeks and restore beauty and skin care. |
-| Skincare shop | Facial, pimple popping, face mask, cream eye patch and serum stations | Place the furnished template from **Build → Skincare shop**, assign a resident as the attendant in **Manage**, then choose **Get a skincare treatment**. The assigned capybara treats one visitor at a time while others can use the waiting chairs. Completing the circuit restores Skin care and gives the visitor a soft glow until the next in-game day. Residents with homes can pick up a product on the way out and put it on their bathroom vanity. |
+| Skincare shop | Facial, pimple popping, face mask, cream eye patch and serum stations | Draw a shop from **Build → Skincare shop**, place the required stations, assign a resident as the attendant in **Manage**, then choose **Get a skincare treatment**. The assigned capybara treats one visitor at a time while others can use the waiting chairs. Completing the circuit restores Skin care and gives the visitor a soft glow until the next in-game day. Residents with homes can pick up a product on the way out and put it on their bathroom vanity. |
 | Café | Register, espresso machine, café table, reachable chair beside the table | Guests wait while the barista brews espresso, then take their steaming coffee and optional cake to a reserved seat. Pairs gossip and build friendship. The barista wipes spills before the table can be used again. |
 | Restaurant | Range, service counter, food fridge, drinks fridge, dining table with adjacent chairs and a clear aisle | Dine to restore fullness and friendship. Assign a chef. Use **Add waiter** to have a second worker bring drinks to the table. |
 | Cinema | Ticket counter, movie screen and cinema seats facing the screen | Assign an attendant to run the show. Friends look for nearby seats facing the same screen. |
@@ -209,7 +207,7 @@ The café template includes bistro chairs, a glass-door fridge, and a two-tile *
 | Picnic park | Barbecue, picnic table | Residents grill and then sit down together. Garden vegetables take the place of the park’s picnic supplies when a visitor brings them. |
 | Pottery studio | Wheels, 2×2 kiln, clay prep table, pottery shelf | Assign a pottery teacher. Watch residents collect clay from the box on the prep table, retry on the wheel, and fire their work. Potters take cups and plates to an open, staffed café, restaurant, or sushi train, where a worker takes them and puts them under the counter. The dishes wait on the studio shelf when no staffed venue is open. Everything else bursts in the kiln and goes in the bin. |
 | Hot springs | Warm pool, changing booth, towel rack | Residents change into swimsuits, swim to recover energy, and towel off afterward. Leave a clear bank where they can enter the water. |
-| Playground | Slide, swings, flying fox, seesaw, stepping stones, capybara spring rider, balance beam, merry-go-round, sandpit with ride-on truck | Draw an area or choose **Build → Playground → Use template**. Place at least one reachable piece of play equipment from **Facilities** and leave a walkable way in. To expand it, choose **Redraw shape**. Residents cycle through available rides to restore Boredom and Fitness, or you can choose a ride in **Play as**. Playing with a friend also restores Friendship. The seesaw starts when both friends are on opposite sides. |
+| Playground | Slide, swings, flying fox, seesaw, stepping stones, capybara spring rider, balance beam, merry-go-round, sandpit with ride-on truck | Choose **Build → Playground** and draw an area. Place at least one reachable piece of play equipment from **Facilities** and leave a walkable way in. To expand it, choose **Redraw shape**. Residents cycle through available rides to restore Boredom and Fitness, or you can choose a ride in **Play as**. Playing with a friend also restores Friendship. The seesaw starts when both friends are on opposite sides. |
 | School | Teacher desk with blackboard, student desks | Children head to a staffed school together at 08:30 each day to restore fun and friendship. If desks fill up, another class follows. Enroll a child to give them a school uniform and assign their school. |
 | Police station | Dispatch desk, evidence locker | Use **Report a case** or wait for the daily report after 08:30. The officer finds a lost item and asks around town, “Is this yours?” Returning it lifts the owner's happiness and earns them a shared friendship heart with the officer. |
 | Gym | Weights rack, exercise mat | The trainer faces the group and leads one synchronized workout at a time. Classes rotate through yoga, aerobics, weights, and dance to restore fitness. All four start enabled and can be toggled in the management panel. Each reachable mat fits one capybara. Late arrivals wait for the next class. |
@@ -219,7 +217,7 @@ Residents choose services autonomously when relevant needs are low. You can send
 
 ## Furnish your first clothes shop and claim the 2026 Christmas Pack
 
-Choose **Build → Clothes shop → Furnished template**, or draw your own shop and add a reachable clothes rack, fitting mirror, fitting booth, and register. Connect the entrance to a road or sidewalk with path tiles. You can claim the pack before assigning a shop assistant.
+Choose **Build → Clothes shop**, draw the shop, and add a reachable clothes rack, fitting mirror, fitting booth, and register. Connect the entrance to a road or sidewalk with path tiles. You can claim the pack before assigning a shop assistant.
 
 Choose **Find the Christmas parcel**, then tap the parcel by the entrance to claim the free pack. **Build → Christmas** offers the Capybara Christmas tree, wrapped presents, wreath, and fairy lights. Use **Rotate** to switch which face of a wall gets the wreath or lights. Find the Christmas jumper in **Dress → Clothes** and the Santa hat in **Dress → Extras**. The pack stays unlocked for that town. You can place unlimited decorations in November and December, based on the device’s local calendar. From January through October the decorations are stored away. They return in November wherever the space is still clear. The jumper and hat are available year-round.
 
@@ -227,7 +225,7 @@ In **Play as**, walk up to a tree and choose **Pose by the tree**. Friends may a
 
 ## Build outdoor venues
 
-For a playground, farm, community garden, picnic park or hot springs, draw the area or place a furnished template. The ground finish and edging mark the saved boundary. Use **Redraw shape** to change the area and **Ground** to change the finish. Fences are optional. Leave a walkable way in from outside, such as a gap or an open gate. Community gardens and picnic parks are staff-free.
+For a playground, farm, community garden, picnic park or hot springs, draw the area. The ground finish and edging mark the saved boundary. Use **Redraw shape** to change the area and **Ground** to change the finish. Fences are optional. Leave a walkable way in from outside, such as a gap or an open gate. Community gardens and picnic parks are staff-free.
 
 In **Play as**, walk up to an orange tree and choose **Pick oranges**. The resident picks three oranges into a basket and carries it until you choose **Drop off oranges** at a grocery produce display or a fridge with room. Any fruit that doesn’t fit stays in the basket. Walk up to any reachable playground equipment and press **E** or tap the ride action. For the seesaw, an available friend joins you on the other side.
 
@@ -241,13 +239,13 @@ Choose **Water** in the outdoor Build catalogue. Tap to place one tile or drag t
 
 ## Lay out a sushi train
 
-Choose **Build → Sushi train**. **Furnished template** gives you a working belt layout you can rearrange. To lay your own, pick **Sushi belt straight** and **Sushi belt corner** under **Appliances**. Rotate the pieces until their ends meet in a closed loop. Place chairs facing the belt from adjacent tiles and leave walking space beside or behind each chair. Connect the room to the town and assign a chef in **Manage**.
+Choose **Build → Sushi train**. Draw the restaurant, then pick **Sushi belt straight** and **Sushi belt corner** under **Appliances**. Rotate the pieces until their ends meet in a closed loop. Place chairs facing the belt from adjacent tiles and leave walking space beside or behind each chair. Connect the room to the town and assign a chef in **Manage**.
 
 You can also place a **Sushi delivery robot** under **Appliances**. Leave a clear aisle from its dock to the seats so it can bring sushi to diners and return to recharge.
 
 ## Open a makeup shop
 
-Choose **Build → Makeup shop**. Place the template or build a floored room with a door and a path to the sidewalk. Put a **Mirror** next to the **Salon chair** and leave room on two sides of the chair for the customer and artist.
+Choose **Build → Makeup shop**. Build a floored room with a door and a path to the sidewalk. Put a **Mirror** next to the **Salon chair** and leave room on two sides of the chair for the customer and artist.
 
 Open **Manage** and click an eligible adult to assign them as the makeup artist. Interested capybaras visit on their own and call the artist over when it’s their turn at the chair. They return when either **Beauty** or **Skin care** gets low, and each visit restores both needs. Use **Get makeup and skin care as** in the facility panel to send a chosen capybara. Customers wear their blush around town, in **Dress**, and after reopening the game. The town request counts down as first-time customers are served. If access breaks, repairing it resumes service automatically.
 

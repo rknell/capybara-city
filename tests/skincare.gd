@@ -38,7 +38,7 @@ func run() -> void:
 	var home := town.home
 	town._build_action("Build")
 	town._build_action("Type:"+Facilities.SKINCARE)
-	check(town.structure_type == Facilities.SKINCARE and town.hud.template_button.visible,"skincare is in the build picker")
+	check(town.structure_type == Facilities.SKINCARE and not town.hud.template_button.visible,"skincare is in the build picker")
 	town._build_action("Done")
 	editor.tool = "Road"
 	editor.start_road(editor.center(Vector2i(-20,7)))

@@ -126,7 +126,7 @@ func run() -> void:
 
 	town._build_action("Build")
 	town._build_action("Type:"+Facilities.MAKEUP)
-	check(town.hud.type_panel.visible == false and town.hud.template_button.visible,"makeup shop has a build entry and a template")
+	check(town.hud.type_panel.visible == false and not town.hud.template_button.visible,"makeup shop has a manual build entry")
 	var anchor := Vector2i(3,1)
 	var id := editor.structure_template(anchor,Facilities.MAKEUP)
 	town.use_structure(Facilities.MAKEUP,id)

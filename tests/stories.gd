@@ -44,6 +44,12 @@ func run() -> void:
 
 	town.town_focus = editor.center(anchor)
 	town._build_action("Build")
+	check(not town.hud.type_choices[Editor.APARTMENTS].visible,"apartments stay hidden when only story tools are enabled")
+	town._build_action("Type:"+Editor.APARTMENTS)
+	check(town.hud.type_panel.visible and town.template.is_empty(),"the disabled apartment action leaves the picker open")
+	editor.furnished_templates_enabled = true
+	town._build_action("Choose structure")
+	town._build_action("Choose structure")
 	var before_apartments := editor.pieces
 	var sites_before_apartments := editor.structures
 	town.hud.type_choices[Editor.APARTMENTS].pressed.emit()

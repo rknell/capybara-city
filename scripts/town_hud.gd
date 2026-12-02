@@ -3273,6 +3273,7 @@ func show_type_picker(editor, assigning: bool) -> void:
 	assign_room_button.set_pressed_no_signal(assigning)
 	for type: String in type_choices:
 		var parked: bool = not editor.multi_story_building_enabled and type in [editor.APARTMENTS,editor.Facilities.SHARED_LOBBY]
+		parked = parked or (type == editor.APARTMENTS and not editor.furnished_templates_enabled)
 		type_choices[type].visible = not parked and (not assigning or (type in editor.Facilities.TYPES and type not in editor.Facilities.OUTDOOR_VENUES))
 	type_scroll.scroll_vertical = 0
 

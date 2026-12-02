@@ -42,11 +42,12 @@ func run() -> void:
 	add_road(Vector2i(-25,-10),Vector2i(-18,-10))
 	town._build_action("Build")
 	town.use_structure(Depot)
-	check(town.template == Depot and town.build_story == 0,"the structure picker starts ground-level depot placement")
+	check(town.template.is_empty() and not town.hud.template_button.visible and town.category == "Shape"
+		and town.build_story == 0,"the structure picker starts manual depot placement")
 	check(editor.structure_template(Vector2i(-22,5),Depot).is_empty(),"rejects a site away from the road")
 	check(editor.commit_outdoor_shape(Depot,"",editor.rectangle_tiles(Rect2i(-22,5,3,3))).is_empty(),
 		"drawn depot areas also require road access")
-	var id := editor.structure_template(Vector2i(-20,7),Depot)
+	var id := editor.commit_outdoor_shape(Depot,"",editor.rectangle_tiles(Rect2i(-20,7,3,3)))
 	check(not home.facility_ready(id),"the depot needs a driver before opening")
 	if not service.depots.has(id):
 		quit(1)

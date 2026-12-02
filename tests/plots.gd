@@ -1840,6 +1840,10 @@ func expanded_island() -> void:
 	check(editor.asphalt.get(outer_corner) == junction and editor.shoulder_nodes.get(outer_corner) != null and editor.shoulder_nodes[outer_corner].mesh is ArrayMesh,"the bend has a curved asphalt edge")
 	town._build_action("Type:Home")
 	town._build_action("Template")
+	check(not town.hud.template_button.visible and town.template.is_empty() and town.category == "Shape",
+		"the playtest opens the home drawing tools and blocks the template action")
+	editor.furnished_templates_enabled = true
+	town._build_action("Template")
 	var home_pointer: Vector2 = town.camera.unproject_position(editor.center(anchor))
 	await process_frame
 	var before_template := editor.pieces

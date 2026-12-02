@@ -62,7 +62,7 @@ func run() -> void:
 		town._build_action("Build")
 		check(town.hud.type_choices[type].icon != null,type+" shows a preview in the build picker")
 		town._build_action("Type:"+type)
-		check(town.structure_type == type and town.hud.template_button.visible,type+" appears in the build menu")
+		check(town.structure_type == type and not town.hud.template_button.visible,type+" appears in the build menu")
 		town._build_action("Done")
 		var id := editor.structure_template(anchors[i],type)
 		if id.is_empty() or not home.facility_ready(id):
@@ -254,8 +254,8 @@ func run() -> void:
 	town._build_action("Build")
 	check(town.hud.type_choices[Facilities.SKATING].icon != null,"The rink has a build picker preview")
 	town._build_action("Type:"+Facilities.SKATING)
-	check(town.hud.template_button.visible and Facilities.RINK_ACCESSORIES.all(func(item):
-		return item in town.build_options("Facilities")),"The rink offers a furnished template and both accessories")
+	check(not town.hud.template_button.visible and Facilities.RINK_ACCESSORIES.all(func(item):
+		return item in town.build_options("Facilities")),"The rink offers manual placement and both accessories")
 	town._build_action("Done")
 	var rink := editor.structure_template(Vector2i(26,-14),Facilities.SKATING,true,1)
 	check(not rink.is_empty() and home.facility_ready(rink)

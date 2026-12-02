@@ -84,7 +84,7 @@ func run() -> void:
 	for type: String in Facilities.LEISURE_VENUES:
 		town._build_action("Build")
 		town._build_action("Type:"+type)
-		check(town.structure_type == type and town.hud.template_button.visible,type+" is available in the build picker")
+		check(town.structure_type == type and not town.hud.template_button.visible,type+" is available in the build picker")
 		town._build_action("Done")
 		ids[type] = editor.structure_template(anchors[type],type)
 		check(not ids[type].is_empty(),type+" has a placeable template")
