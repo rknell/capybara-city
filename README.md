@@ -4,15 +4,21 @@ Willow Lane is the first playable neighborhood, built in Godot 4.7.2 stable with
 
 ## Play
 
+The free desktop playtest is available on the [Capybara City website](https://capybaracity.com/#playtest).
+
 On Windows 10 or 11 (64-bit), install [CapybaraCity-Setup.exe](https://github.com/rknell/capybara-city/releases/latest/download/CapybaraCity-Setup.exe) once. Open **Capybara City** from the Start menu or desktop to play. The game downloads updates in the background. When an update is ready, choose **Restart now** to save your town and reopen the updated game, or **Keep playing** to install it the next time you open the game. You can play offline. Town saves are stored in `%APPDATA%\Godot\app_userdata\Capybara City` and are preserved during updates.
 
-On Linux x86-64, run the local export from this directory.
+On Linux x86-64, download [CapybaraCity-x86_64.AppImage](https://github.com/rknell/capybara-city/releases/latest/download/CapybaraCity-x86_64.AppImage), make it executable, and open it. AppImageUpdate can fetch newer builds from GitHub Releases. If your system reports a FUSE error, run the AppImage with `--appimage-extract-and-run`.
+
+To run a local Linux export from this directory, use the following command.
 
 ```sh
 ./builds/CapybaraCity.x86_64
 ```
 
 Blossom Crossing runs in the background of the title screen. Select a camera for the town square, café, playground, clinic, clothes shop, cinema, or grocery store. Close-ups track capybaras with active orders and return to a wider view when the action ends. **Settings** controls fullscreen and whether the tour changes cameras automatically.
+
+The score crossfades between morning, daytime, evening, and overnight music as the city clock advances. Set **Master**, **Music**, and **Town ambience** under **Audio** in Settings or in the in-game **Menu**. Town ambience controls the birds, rain, and nearby water.
 
 Choose **Start a New City** to name your city and begin with three adult capybaras, a furnished cottage shared by Pip and Clover, and a small public garden. **Load City** opens a previously played city. The game saves during play and when you close the window. Choose **Resume** on your next visit to go straight back to the last city you played.
 
@@ -38,7 +44,7 @@ The second command selects the Compatibility renderer for a desktop without work
 | Action | Desktop | Touch controls |
 | --- | --- | --- |
 | Pan in Town view | Left-drag or right-drag on the town | Drag on the town |
-| Rotate in Town view | Hold the middle mouse button and drag to orbit and tilt | Tap the camera icon beside the town name, then choose **Rotate left** or **Rotate right** |
+| Rotate in Town view | Hold the middle mouse button and drag to orbit and tilt | Open **Camera** to rotate, tilt, or reset the angle |
 | Zoom | Mouse wheel, Mac trackpad pinch or two-finger scroll, or **Camera → Zoom in / Zoom out** | Pinch or use **Camera → Zoom in / Zoom out** |
 | Select a resident | Click the capybara or open **Residents** in the top right | Tap the capybara or open **Residents** in the top right |
 | Follow or take control | **Follow** or **Play as** on the card | Tap the same buttons |
@@ -55,7 +61,7 @@ Assigned workers and enrolled pupils can choose from three looks under **Dress �
 
 ## Build on Willow Lane
 
-Choose a room or area across the top of Build and an item type down the left. **All rooms** or **All areas** clears the area filter, and **All items** shows every item type for the current area. Scroll the cards with the wheel, scrollbar, or a swipe, then choose the piece or finish you want to place. **Required** opens the building checklist items from any room. Press **Escape** to clear your selection and stay in Build.
+Choose a room or area across the top of Build and an item type down the left. **All rooms** or **All areas** clears the area filter, and **All items** shows every item type for the current area. Scroll the cards with the wheel, scrollbar, or a swipe, then choose the piece or finish you want to place. **Required** opens the building checklist items from any room. Use **Clear tool** on iPad or press **Escape** on desktop to clear your selection and stay in Build.
 
 To label a building, select it in **Build**, close its management panel, and choose **Signs**. Choose **Freestanding** and tap a clear tile beside the entrance path, or choose **Placards** to mount the same designs on a solid wall. Use **Rotate** to turn a freestanding sign or switch the side of the wall a placard faces. Fishing pond signs are under **Outdoor space → Signs**.
 
@@ -72,13 +78,13 @@ Choose **Build** in Town view to open the outdoor tools and the structure picker
 
 For a furnished building, choose its type, select **Furnished template**, and tap clear ground. To design your own, tap once for a starter rectangle sized for that type, or drag between opposite corners. Use **Add space** to attach a wing and **Trim space** to cut a corner. While drawing a shape on desktop, right-click to trim one tile or right-drag to trim a rectangle. Sports venues must keep a full playing rectangle of the size shown in the guide, and a recycling centre needs a 4 × 3 rectangle. The coloured outline shows where the walls will go. **Undo shape** takes back the last stroke. **Save shape** builds the outside walls and fills every tile. Tap a highlighted wall to place the front door, then tap a sidewalk to lay a path to it. If there’s no road yet, tap open ground to lay a shorter path or choose **Path later**. The **Required** tab opens so you can place the essentials for that building.
 
-Click or tap an existing structure in Town or in Outdoor space with no item selected to open its editing tools and stats. Select the active outdoor item again to clear it, or choose **Done** to return to Town. Close the stats window to keep editing, or choose **Manage** to reopen it. On desktop, right-drag to pan while decorating or with **Camera → Pan** active. Middle-drag rotates the camera. On touch, use **Camera → Pan**, drag with two fingers, or pinch to zoom. **Pan**, **Move**, and **Demolish** keep the current category open. Select the active tool again to return to the piece you were using.
+Click or tap an existing structure in Town or in Outdoor space with no item selected to open its editing tools and stats. Select the active outdoor item again to clear it, or choose **Done** to return to Town. Close the stats window to keep editing, or choose **Manage** to reopen it. On desktop, right-drag to pan while decorating or with **Camera → Pan** active. Middle-drag rotates the camera. On iPad, tap **Pan** in Build to move the camera with one finger. Drag with two fingers to pan or pinch to zoom. **Pan**, **Move**, and **Demolish** keep the current category open. Select the active tool again to return to the piece you were using.
 
 While editing an indoor structure, use **Path** in **Floor** to connect its door to the sidewalk. Outdoor sites use **Ground** for paths, pavers, dirt, concrete, gravel, brick paving, boardwalk, and bark. Each finish works as a path, and you can mix finishes along the same route. Use **Fences** to add optional fences and gates, **Facilities** for venue equipment, benches, and drinking fountains, and **Outdoors** for landscaping. Choose **Outdoor space** to access the town-wide tools.
 
 Choose **Road** under **Street → Roads**, then drag to draw a straight stretch. The first movement sets its direction. Use **Rotate** or right-click to switch between north–south and east–west. Begin a second stretch at the end of the first to make a curved bend. The carriageway is three tiles wide with dashed centre markings and sidewalks on both sides. Choose **Crosswalk** and tap a straight stretch in either direction to let capybaras cross there. Drag with **Path** selected to paint a rectangle. Inside a building, drag with a flooring finish to paint a rectangle. Use **Walls** to add partitions and **Door** to connect the rooms. Choose another finish under **Floor** to change it later. Select **Door** or **Window** and click an existing wall section to insert it.
 
-Open **Build** to browse trees, garden beds and fountains. Find birdhouses, hedges, ferns and the capybara statue under **Outdoors → Accessories**. Choose **Lighting** for garden lanterns and small lights. You can place these lights on paths and sidewalks and capybaras can still walk through. Right-click or use **Rotate piece** to turn a piece. Click or tap a piece to select it, then drag it to move it. Use **Demolish** to tap a single piece or drag a box around an area. **Undo** reverses the last edit.
+Open **Build** to browse trees, garden beds and fountains. Find birdhouses, hedges, ferns and the capybara statue under **Outdoors → Accessories**. Choose **Lighting** for garden lanterns and small lights. You can place these lights on paths and sidewalks and capybaras can still walk through. Select a piece and choose **Rotate** to turn it in place, or right-click on desktop. On iPad, drag a selected piece to preview its new location. Use **Rotate** to turn the preview, **Place** to commit it, or **Cancel** to put it back. Use **Demolish** to tap a single piece or drag a box around an area. An area demolition on iPad shows the count and asks for confirmation. **Undo** reverses the last edit.
 
 If a wall breaks, the indoor venue stays selectable in **Build** and marks the gap in orange. Choose **Repair boundary** and tap a highlighted gap to restore the original section. For a remodel, select the venue in **Build** and choose **Relink area** alongside **Redraw shape**, tap the rebuilt area, then confirm the highlighted outline. The venue keeps its staff and settings.
 
@@ -279,11 +285,11 @@ For a standalone Windows build, install the matching Godot export templates and 
 godot --headless --path . --export-release "Windows Desktop" builds/CapybaraCityGame.exe
 ```
 
-To publish an official Windows update, push a higher version tag from the commit you want to ship. The [release workflow](.github/workflows/windows-release.yml) builds and tests the installer on Windows and publishes it and its update package to GitHub Releases.
+To publish a desktop playtest update, push a higher version tag from the commit you want to ship. The [release workflow](.github/workflows/windows-release.yml) builds and tests the Windows installer and Linux AppImage, then publishes both with their update files to GitHub Releases. The playtest page always links to the latest release.
 
 ```sh
-git tag v0.1.3
-git push origin v0.1.3
+git tag v0.3.1
+git push origin v0.3.1
 ```
 
 For Linux, install the matching release export templates in **Editor → Manage Export Templates**, then run the checked-in Linux preset.
@@ -296,7 +302,19 @@ The binary has the game data embedded. The build directory is for local output.
 
 For a Windows Steam depot, use the standalone **Windows Desktop** export. Put `CapybaraCityGame.exe`, `CapybaraCityGame.pck`, the game license, and the Godot and font notices in the depot. Set the Steam launch option to `CapybaraCityGame.exe`. SteamPipe delivers the depot and its updates. [SteamPipe documentation](https://partner.steamgames.com/doc/sdk/uploading)
 
-For iPad, open this project on a Mac with Xcode and matching Godot export templates. In **Project → Export**, add an **iOS** preset and set the Apple Team ID and a unique bundle identifier. Export a debug Xcode project into an empty folder using a filename without spaces. Open the generated `.xcodeproj`, choose your development team under **Signing & Capabilities**, connect the iPad, select it as the run destination, then build and run. Accept device trust or enable Developer Mode if Xcode prompts. Keep the Mobile renderer for the target iPad. Use Compatibility if testing in the iOS simulator. [Godot iOS export guide](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html)
+### iPad TestFlight
+
+The **iPad** export preset targets iPadOS 18 or later, supports both landscape orientations, and generates the Xcode project. The first beta is version 1.0, build 1. It uses Godot 4.7.2 with the Mobile renderer. Take a postcard from **Camera → Postcard camera**, then find it in **Files → On My iPad → Capybara City → postcards**. New iPad installs keep city saves in the app’s private storage. Find the included game, engine, and font notices under **Settings → Licences**.
+
+1. On a Mac, open the supplied **CapybaraCity.xcodeproj** and keep its adjacent folders and PCK together. To regenerate it, install Godot 4.7.2 and matching templates, fill in the **App Store Team ID** and **Bundle Identifier** in the checked-in **iPad** preset, then export to an empty folder. Name the project `CapybaraCity.xcodeproj`. [Godot iOS export guide](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_ios.html)
+2. In Xcode 26 or later, select the CapybaraCity app target. Under **Signing & Capabilities**, enable automatic signing, choose your Apple Developer team, and set your registered bundle identifier in place of `com.example.capybaracity`. If this is your first upload, create an iOS app record with that identifier in App Store Connect. Keep the identifier for future builds so users retain their installed cities. [Apple upload requirements](https://developer.apple.com/support/upcoming-requirements/) · [Create an app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/)
+3. Connect an iPad and run the game on it. Use the [iPad beta device checks](VERIFICATION.md#ipad-beta-device-checks) before sharing the first build.
+4. Select **Any iOS Device (arm64)** and choose **Product → Archive**. In Organizer, choose **Distribute App → TestFlight & App Store** and upload. Increment the build number for each new upload. [Apple’s Xcode distribution guide](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
+5. In **App Store Connect → TestFlight**, start with an internal group. For friends or other people outside the App Store Connect team, create an external group, add the build, complete the beta information and export compliance questions, and submit the first build to TestFlight App Review. Use email invitations after approval. [Apple’s external testing steps](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers)
+
+**What to Test**
+
+> Start a city, build or furnish a house, and try moving and rotating an item. Play as a capybara and try walking while looking around. Save a postcard, quick-save the city, close the game, and Resume. If something feels awkward or breaks, send TestFlight feedback with your iPad model, iPadOS version, and the steps leading up to it.
 
 ## License
 

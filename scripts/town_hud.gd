@@ -36,6 +36,8 @@ signal sky_opened
 signal postcard_opened
 signal zoomed(amount: float)
 signal camera_turned(direction: int)
+signal camera_tilted(direction: int)
+signal camera_reset
 signal town_story_picked(step: int)
 signal build_action(action: String)
 signal intro_dismissed
@@ -49,6 +51,7 @@ const INK := Color("624b47")
 const PAPER := Color("fff3dc")
 const BORDER := Color("e4b99a")
 const RESIDENT_ROW_HEIGHT := 54
+const TOUCH_TARGET := 56.0
 const PICKER_SEARCH_THRESHOLD := 6
 const ZOOM_STEP := 0.89
 const LIGHT_COLOURS := {
@@ -400,6 +403,12 @@ var pad_at := Vector2.ZERO
 var pad_offset := Vector2.ZERO
 var game_menu_button: Button
 var save_warning: Label
+var touch_layout := OS.has_feature("mobile")
+var build_pan_button: Button
+var build_clear_button: Button
+var build_review: HBoxContainer
+var build_confirm: Button
+var keyboard_visible := false
 
 func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") -> void:
 	workshop_editor = editor
@@ -562,8 +571,8 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	var move_icon := AtlasTexture.new()
 	move_icon.atlas = WORKSHOP_ICONS
 	move_icon.region = Rect2(0,0,24,24)
-	_build_icon_button(entry_tools,"Demolish",bulldozer)
-	_build_icon_button(entry_tools,"Move",move_icon)
+	_build_icon_button(entry_tools,"Demolish",bulldozer,touch_layout)
+	_build_icon_button(entry_tools,"Move",move_icon,touch_layout)
 	_button(entry_tools,"Build",func(): build_action.emit("Build"))
 
 	build_panel = _panel(surface, Control.PRESET_BOTTOM_WIDE, Rect2(26, -20, -52, 0))
@@ -571,8 +580,8 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	var catalog := VBoxContainer.new()
 	build_panel.add_child(catalog)
 	var bar := HBoxContainer.new()
-	edit_buttons["Demolish"] = _build_icon_button(bar,"Demolish",bulldozer)
-	edit_buttons["Move"] = _build_icon_button(bar,"Move",move_icon)
+	edit_buttons["Demolish"] = _build_icon_button(bar,"Demolish",bulldozer,touch_layout)
+	edit_buttons["Move"] = _build_icon_button(bar,"Move",move_icon,touch_layout)
 	for action in ["Demolish","Move"]:
 		edit_buttons[action].toggle_mode = true
 		edit_buttons[action].size_flags_vertical = Control.SIZE_SHRINK_END
@@ -592,8 +601,8 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 		var icon := AtlasTexture.new()
 		icon.atlas = WORKSHOP_ICONS
 		icon.region = Rect2(tool_icons[entry]*24,0,24,24)
-		var button := _build_icon_button(edit_tools,entry,icon)
-		button.tooltip_text = {"Rotate":"Rotate piece (right-click)","Fill":"Flood fill"}.get(entry,entry)
+		var button := _build_icon_button(edit_tools,entry,icon,touch_layout and entry == "Rotate")
+		button.tooltip_text = {"Rotate":"Rotate piece","Fill":"Flood fill"}.get(entry,entry)
 		button.accessibility_name = button.tooltip_text
 		button.toggle_mode = entry == "Fill"
 		edit_buttons[entry] = button
@@ -620,6 +629,18 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	relink_area.hide()
 	manage_button = _button(edit_tools,"Manage",func(): build_action.emit("Manage"))
 	done_building = _button(edit_tools,"Done",func(): build_action.emit("Done"))
+	if touch_layout:
+		build_pan_button = _button(bar,"Pan",func(): build_action.emit("Pan"))
+		build_pan_button.toggle_mode = true
+		bar.move_child(build_pan_button,2)
+		build_clear_button = _button(edit_tools,"Clear tool",func(): build_action.emit("Clear build tool"))
+		edit_tools.move_child(build_clear_button,edit_tools.get_child_count()-2)
+		build_review = HBoxContainer.new()
+		build_review.alignment = BoxContainer.ALIGNMENT_END
+		catalog.add_child(build_review)
+		_button(build_review,"Cancel",func(): build_action.emit("Cancel build preview"))
+		build_confirm = _button(build_review,"Place",func(): build_action.emit("Confirm build preview"))
+		build_review.hide()
 	catalog.add_child(catalog_header)
 	catalog_area_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	catalog_header.add_child(catalog_area_row)
@@ -660,7 +681,8 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 		var button := _button(tools,caption,
 			func(): _select_catalog_category(category))
 		button.toggle_mode = true
-		button.custom_minimum_size.y = 36
+		if not touch_layout:
+			button.custom_minimum_size.y = 36
 		category_buttons[category] = button
 
 	palette_scroll.custom_minimum_size.y = 240
@@ -723,7 +745,7 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 		button.icon = icon
 		button.toggle_mode = caption in ["Add space","Trim space"]
 		shape_buttons[caption] = button
-	shape_buttons["Trim space"].tooltip_text = "Trim space (right-click or right-drag)"
+	shape_buttons["Trim space"].tooltip_text = "Trim space"
 	shape_buttons["Use shape"].add_theme_stylebox_override("normal",_style(Color("b7e7c8"),Color("74b897"),12,12,5))
 	hide_shape_tools()
 	_setup_wall_paint_picker()
@@ -1371,6 +1393,8 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	creator_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	creator = _panel(surface,Control.PRESET_CENTER,Rect2(-450,0,900,0))
 	creator.grow_vertical = Control.GROW_DIRECTION_BOTH
+	if touch_layout:
+		creator.minimum_size_changed.connect(_center_creator,CONNECT_DEFERRED)
 	creator.visibility_changed.connect(func():
 		creator_shade.visible = creator.visible
 		release_creator_input())
@@ -1542,13 +1566,23 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	creator_name.text_submitted.connect(func(_text): _submit_creation())
 	creator.hide()
 	camera_menu = _panel(surface,Control.PRESET_TOP_LEFT,Rect2())
-	var camera_controls := VBoxContainer.new()
+	var camera_controls: Container
+	if touch_layout:
+		var grid := GridContainer.new()
+		grid.columns = 2
+		camera_controls = grid
+	else:
+		camera_controls = VBoxContainer.new()
 	camera_menu.add_child(camera_controls)
 	camera_zoom_in = _button(camera_controls,"+  Zoom in",func(): zoomed.emit(ZOOM_STEP))
 	camera_zoom_in.accessibility_name = "Zoom in"
 	_button(camera_controls,"−  Zoom out",func(): zoomed.emit(1.0 / ZOOM_STEP)).accessibility_name = "Zoom out"
 	_button(camera_controls,"↶  Rotate left",func(): camera_turned.emit(-1))
 	_button(camera_controls,"↷  Rotate right",func(): camera_turned.emit(1))
+	if touch_layout:
+		_button(camera_controls,"Tilt up",func(): camera_tilted.emit(1))
+		_button(camera_controls,"Tilt down",func(): camera_tilted.emit(-1))
+		_button(camera_controls,"Reset angle",func(): camera_reset.emit())
 	_button(camera_controls,"Postcard camera",func(): postcard_opened.emit())
 	_button(camera_controls,"Look at the sky",func(): sky_opened.emit())
 	ambience_button = _button(camera_controls,"Mute ambience",func(): ambience_toggled.emit())
@@ -1561,6 +1595,45 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	camera_menu.hide()
 	surface.resized.connect(_position_camera_menu,CONNECT_DEFERRED)
 	show_resident(null, 0)
+	set_process(touch_layout)
+
+func _process(_delta: float) -> void:
+	var keyboard := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
+	_layout_touch_hud(keyboard)
+
+func _layout_touch_hud(keyboard: int) -> void:
+	fit_touch_surface(surface,keyboard)
+	if keyboard_visible != (keyboard > 0):
+		keyboard_visible = keyboard > 0
+		creator_scroll.custom_minimum_size.y = 104 if keyboard_visible else 342
+		creator_preview.custom_minimum_size.y = 180 if keyboard_visible else 278
+		residents_scroll.custom_minimum_size.y = 140 if keyboard_visible else 344
+		_center_creator.call_deferred()
+
+func _center_creator() -> void:
+	var half := creator.get_combined_minimum_size()/2
+	var half_width := maxf(450,half.x)
+	creator.offset_left = -half_width
+	creator.offset_right = half_width
+	creator.offset_top = -half.y
+	creator.offset_bottom = half.y
+
+static func fit_touch_surface(control: Control, keyboard := 0) -> void:
+	var viewport := control.get_viewport()
+	var full := viewport.get_visible_rect()
+	var window_rect := Rect2(Vector2.ZERO,Vector2(control.get_window().size))
+	var safe := window_rect.intersection(Rect2(DisplayServer.get_display_safe_area()))
+	if not safe.has_area():
+		safe = window_rect
+	if keyboard > 0:
+		safe.end.y = minf(safe.end.y,maxf(safe.position.y,window_rect.end.y-keyboard))
+	var region := (viewport.get_stretch_transform().affine_inverse()*safe).intersection(full)
+	if not region.has_area():
+		return
+	control.offset_left = region.position.x
+	control.offset_top = region.position.y
+	control.offset_right = region.end.x-full.end.x
+	control.offset_bottom = region.end.y-full.end.y
 
 func _fit_profile(profile: VBoxContainer) -> void:
 	# Allow for the card header and, when docked, the Residents window header.
@@ -1583,9 +1656,10 @@ func _toggle_camera_menu() -> void:
 	if camera_menu.visible:
 		close_camera_menu()
 		return
-	edit_buttons["Pan"].visible = build_panel.visible
+	edit_buttons["Pan"].visible = build_panel.visible and not touch_layout
 	camera_button.set_pressed_no_signal(true)
 	camera_menu.show()
+	camera_menu.move_to_front()
 	_position_camera_menu()
 	camera_zoom_in.grab_focus()
 
@@ -1594,7 +1668,9 @@ func _position_camera_menu() -> void:
 		return
 	camera_menu.reset_size()
 	var anchor := camera_button.get_global_rect()
-	camera_menu.position = Vector2(minf(anchor.position.x,surface.size.x-camera_menu.size.x),anchor.end.y+10)
+	var bounds := surface.get_global_rect()
+	camera_menu.global_position = Vector2(clampf(anchor.position.x,bounds.position.x,bounds.end.x-camera_menu.size.x),
+		clampf(anchor.end.y+10,bounds.position.y,maxf(bounds.position.y,bounds.end.y-camera_menu.size.y)))
 
 func close_camera_menu() -> void:
 	if camera_menu.visible:
@@ -1607,10 +1683,10 @@ func close_camera_menu() -> void:
 func over_camera_menu(at: Vector2) -> bool:
 	return camera_menu.get_global_rect().has_point(at) or camera_button.get_global_rect().has_point(at)
 
-func _build_icon_button(row: HBoxContainer, action: String, icon: Texture2D) -> Button:
-	var button := _button(row,"",func(): build_action.emit(action))
+func _build_icon_button(row: HBoxContainer, action: String, icon: Texture2D, show_label := false) -> Button:
+	var button := _button(row,action if show_label else "",func(): build_action.emit(action))
 	button.icon = icon
-	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if show_label else HORIZONTAL_ALIGNMENT_CENTER
 	button.tooltip_text = action
 	button.accessibility_name = action
 	return button
@@ -2127,46 +2203,44 @@ func reset_picker(picker: ResidentPicker) -> void:
 
 func picker_scroll_at(at: Vector2, scope: Control = null) -> ScrollContainer:
 	if scope == null:
-		if residents_scroll.is_visible_in_tree() and residents_window.get_global_rect().has_point(at):
-			return residents_scroll if residents_scroll.get_global_rect().has_point(at) else null
-		if bed_panel.visible and bed_panel.get_global_rect().has_point(at):
-			scope = bed_panel
-		elif chat_panel.visible and chat_panel.get_global_rect().has_point(at):
-			scope = chat_panel
-		elif facility_status_scroll.is_visible_in_tree() and facility_status_scroll.get_global_rect().has_point(at):
-			return facility_status_scroll
-	for picker in resident_pickers:
-		if (scope == null or scope.is_ancestor_of(picker)) and picker.scroll.is_visible_in_tree() and picker.scroll.get_global_rect().has_point(at):
-			return picker.scroll
+		scope = _top_panel_at(at)
 	if scope == null:
-		if type_panel.is_visible_in_tree() and type_panel.get_global_rect().has_point(at):
-			return type_scroll if type_scroll.get_global_rect().has_point(at) else null
-		for scroll in [build_category_scroll,palette_scroll]:
-			if scroll.is_visible_in_tree() and scroll.get_global_rect().has_point(at):
-				return scroll
-	return null
+		return null
+	var top: ScrollContainer
+	for scroll: ScrollContainer in scope.find_children("*","ScrollContainer",true,false):
+		if scroll.get_v_scroll_bar().is_visible_in_tree() and _control_contains(scroll,at,scope) \
+				and (top == null or scroll.is_greater_than(top)):
+			top = scroll
+	return top
 
 func focus_picker_search(at: Vector2, scope: Control = null) -> void:
-	for picker in resident_pickers:
-		if scope != null and not scope.is_ancestor_of(picker):
-			continue
-		if _focus_search(picker.search,at):
-			return
 	if scope == null:
+		scope = _top_panel_at(at)
+	if scope == null:
+		return
+	for picker in resident_pickers:
+		if scope.is_ancestor_of(picker) and _focus_search(picker.search,at):
+			return
+	if scope.is_ancestor_of(roster_search):
 		_focus_search(roster_search,at)
 
 func _focus_search(search: LineEdit, at: Vector2) -> bool:
-	if not search.is_visible_in_tree() or not search.get_global_rect().has_point(at):
+	if not _control_contains(search,at):
 		return false
-	search.grab_focus()
 	var clear_width := search.get_theme_icon("clear").get_width() + search.get_theme_stylebox("normal").get_margin(SIDE_RIGHT)
 	if not search.text.is_empty() and at.x >= search.get_global_rect().end.x-clear_width:
 		search.clear()
-		search.text_changed.emit("")
-	search.caret_column = search.text.length()
-	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
-		DisplayServer.virtual_keyboard_show(search.text,search.get_global_rect())
+	focus_touch_field(search)
 	return true
+
+static func focus_touch_field(field: LineEdit) -> void:
+	field.deselect()
+	field.caret_column = field.text.length()
+	if field.has_focus() and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		DisplayServer.virtual_keyboard_show(field.text,field.get_global_rect(),field.virtual_keyboard_type as DisplayServer.VirtualKeyboardType,
+			field.max_length,field.caret_column)
+	else:
+		field.grab_focus()
 
 func _setup_resident_dialog() -> void:
 	resident_dialog = ColorRect.new()
@@ -2713,19 +2787,34 @@ func show_tools(category: String, options: Array, active: String, edit_mode := "
 	catalog_required_fixture = required_fixture
 	palette_edit_mode = edit_mode
 	_refresh_catalog()
-	for action in ["Move","Demolish","Pan","Eyedropper"]:
+	for action in ["Move","Demolish","Eyedropper"]:
 		edit_buttons[action].set_pressed_no_signal(action == edit_mode)
+	show_pan_active(edit_mode == "Pan")
+	if build_clear_button != null:
+		build_clear_button.show()
 	var wall_decoration: bool = category == "Walls" and active in workshop_editor.SOLID_WALL_DECOR + workshop_editor.Cottage.LIGHTS
 	var rug: bool = category == "Floor" and active in workshop_editor.Facilities.RUG_STYLES
 	edit_buttons["Fill"].disabled = not edit_mode.is_empty() or wall_decoration or rug or active in workshop_editor.GATES \
 		or category not in ["Floor","Walls"] or (catalog_all_items and active.is_empty())
 	edit_buttons["Fill"].set_pressed_no_signal(workshop_editor.filling)
 	edit_buttons["Rotate"].disabled = active.is_empty() or ((not wall_decoration or active in workshop_editor.Cottage.LIGHTS) and not rug and category not in ["Required","Furniture","Appliances","Facilities","Outdoors","Street","Signs","Christmas"]) or active == "Crosswalk"
-	edit_buttons["Rotate"].tooltip_text = "Rotate piece (right-click)"
+	edit_buttons["Rotate"].tooltip_text = "Rotate piece"
 	edit_buttons["Rotate"].accessibility_name = edit_buttons["Rotate"].tooltip_text
 	if not edit_mode.is_empty():
 		edit_buttons["Rotate"].disabled = edit_mode != "Move"
 	show_rug_size(category if edit_mode.is_empty() else edit_mode)
+
+func show_pan_active(active: bool) -> void:
+	edit_buttons["Pan"].set_pressed_no_signal(active)
+	if build_pan_button != null:
+		build_pan_button.set_pressed_no_signal(active)
+
+func show_build_review(confirmation := "", allowed := true) -> void:
+	if build_review == null:
+		return
+	build_review.visible = not confirmation.is_empty()
+	build_confirm.text = confirmation
+	build_confirm.disabled = not allowed
 
 func hide_build_catalog() -> void:
 	catalog_header.hide()
@@ -2736,6 +2825,8 @@ func hide_build_catalog() -> void:
 	redraw_button.hide()
 	relink_area.hide()
 	manage_button.hide()
+	if build_clear_button != null:
+		build_clear_button.hide()
 	for action in ["Move","Demolish","Eyedropper","Undo","Rotate","Fill"]:
 		edit_buttons[action].hide()
 
@@ -2752,9 +2843,9 @@ func show_shape_tools(brush: String, has_tiles: bool, has_undo: bool, can_apply:
 		var rotate: Button = edit_buttons["Rotate"]
 		rotate.show()
 		rotate.disabled = false
-		rotate.tooltip_text = "Rotate template (right-click)"
+		rotate.tooltip_text = "Rotate template"
 		rotate.accessibility_name = rotate.tooltip_text
-	edit_buttons["Pan"].set_pressed_no_signal(brush == "Pan")
+	show_pan_active(brush == "Pan")
 	shape_controls.show()
 	for action: String in shape_buttons:
 		shape_buttons[action].visible = not furnished or action == "Cancel shape"
@@ -3168,7 +3259,7 @@ func show_resident(resident, mode: int) -> void:
 		follow.disabled = mode == 1
 		play.disabled = mode == 2
 	if mode == 2:
-		controls.text = "Left thumb to walk    ·    Right side to look" if OS.has_feature("mobile") else "WASD to walk    ·    Drag to look    ·    E to interact    ·    T to talk"
+		controls.text = "Left thumb to walk · Right side to look" if touch_layout else "WASD to walk    ·    Drag to look    ·    E to interact    ·    T to talk"
 
 func show_town_story(story: int, highest: int, in_town: bool) -> void:
 	town_story_panel.visible = in_town and (workshop_editor.multi_story_building_enabled or highest > 0)
@@ -3359,7 +3450,7 @@ func show_interaction(label: String) -> void:
 
 func show_stick(active: bool, at: Vector2, offset: Vector2) -> void:
 	pad.visible = active
-	pad_at = at
+	pad_at = at - surface.global_position
 	pad_offset = offset
 	pad.queue_redraw()
 
@@ -3369,55 +3460,43 @@ func over_panel(at: Vector2) -> bool:
 	for control: Control in [mayor_appoint,mayor_portrait,mayor_alternate]:
 		if control.is_visible_in_tree() and control.get_global_rect().has_point(at):
 			return true
+	return _top_panel_at(at) != null or _workplace_marker_at(at) != null
+
+func _top_panel_at(at: Vector2) -> Control:
+	var top: Control
 	for panel in panels:
-		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(at):
-			return true
-	return _workplace_marker_at(at) != null
+		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(at) \
+				and (top == null or panel.is_greater_than(top)):
+			top = panel
+	return top
 
 func button_at(at: Vector2, scope: Control = null) -> Button:
 	if scope == null and resident_dialog.visible:
 		scope = resident_dialog_panel
 	if scope == null and creator.visible:
 		scope = creator
-	elif scope == null and camera_menu.visible and camera_menu.get_global_rect().has_point(at):
-		scope = camera_menu
-	if scope == null and type_panel.is_visible_in_tree() and type_panel.get_global_rect().has_point(at):
-		scope = type_panel
-	var popup := chat_panel
-	for panel in [orange_tree_panel,amenity_panel,light_panel,tree_light_panel,bed_panel,plush_panel]:
-		if panel.visible:
-			popup = panel
-			break
-	var in_popup := scope != camera_menu and popup.visible and popup.get_global_rect().has_point(at)
+	if scope == null:
+		scope = _top_panel_at(at)
+	var top: Button
 	for button in buttons:
-		if button.is_visible_in_tree() and not button.disabled and button.get_global_rect().has_point(at):
-			if scope != null and not scope.is_ancestor_of(button):
-				continue
-			if scope == null and in_popup and not popup.is_ancestor_of(button):
-				continue
-			if button.get_parent() == roster_row and not residents_scroll.get_global_rect().has_point(at):
-				continue
-			if type_scroll.is_ancestor_of(button) and not type_scroll.get_global_rect().has_point(at):
-				continue
-			if build_category_scroll.is_ancestor_of(button) and not build_category_scroll.get_global_rect().has_point(at):
-				continue
-			if palette_scroll.is_ancestor_of(button) and not palette_scroll.get_global_rect().has_point(at):
-				continue
-			if creator_grid.is_ancestor_of(button) and not creator_scroll.get_global_rect().has_point(at):
-				continue
-			if button.get_parent() == friendship_portraits and not friendship_scroll.get_global_rect().has_point(at):
-				continue
-			if profile_scroll.is_ancestor_of(button) and not profile_scroll.get_global_rect().has_point(at):
-				continue
-			if button.has_meta("target"):
-				var scroll := button.get_parent().get_parent() as ScrollContainer
-				if not scroll.get_global_rect().has_point(at):
-					continue
-			return button
-	for panel in panels:
-		if panel.is_visible_in_tree() and panel.get_global_rect().has_point(at):
-			return null
-	return _workplace_marker_at(at) if scope == null else null
+		if not is_instance_valid(button) or button.disabled \
+				or (scope != null and scope != button and not scope.is_ancestor_of(button)):
+			continue
+		if _control_contains(button,at,scope) and (top == null or button.is_greater_than(top)):
+			top = button
+	if top != null or scope != null:
+		return top
+	return _workplace_marker_at(at)
+
+func _control_contains(control: Control, at: Vector2, scope: Control = null) -> bool:
+	if not control.is_visible_in_tree() or not control.get_global_rect().has_point(at):
+		return false
+	var ancestor := control.get_parent() as Control
+	while ancestor != null and ancestor != scope:
+		if (ancestor.clip_contents or ancestor is ScrollContainer) and not ancestor.get_global_rect().has_point(at):
+			return false
+		ancestor = ancestor.get_parent() as Control
+	return true
 
 func _workplace_marker_at(at: Vector2) -> Button:
 	for marker: Button in workplace_markers.get_children():
@@ -3496,7 +3575,7 @@ func _panel(parent: Control, preset: int, bounds: Rect2) -> PanelContainer:
 func _button(parent: Control, caption: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(45, 44)
+	button.custom_minimum_size = Vector2.ONE*TOUCH_TARGET if touch_layout else Vector2(45,44)
 	if callback.is_valid():
 		button.pressed.connect(callback)
 	buttons.append(button)

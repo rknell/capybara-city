@@ -63,6 +63,8 @@ var stage := ClawStage.AIM
 var elapsed := 0.0
 var attempts := 0
 var caught := -1
+var touch_layout := false
+var board_finger := -1
 
 func assemble(surface: Control) -> void:
 	color = Color("181329cf")
@@ -122,7 +124,8 @@ func assemble(surface: Control) -> void:
 func add_button(row: HBoxContainer, label: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = label
-	button.custom_minimum_size = Vector2(44,42)
+	var target_size: float = preload("res://scripts/town_hud.gd").TOUCH_TARGET
+	button.custom_minimum_size = Vector2.ONE*target_size if touch_layout else Vector2(44,42)
 	button.pressed.connect(action)
 	row.add_child(button)
 	buttons.append(button)
@@ -132,6 +135,7 @@ func hold_button(row: HBoxContainer, label: String, direction: String) -> void:
 	var button := add_button(row,label,func(): pass)
 	button.set_meta("direction",direction)
 	button.tooltip_text = direction.replace("_"," ").capitalize()
+	button.accessibility_name = button.tooltip_text
 	button.button_down.connect(func(): held[button] = direction)
 	button.button_up.connect(func(): held.erase(button))
 
@@ -163,6 +167,7 @@ func close() -> void:
 func release_input() -> void:
 	fingers.clear()
 	held.clear()
+	board_finger = -1
 
 func toggle_mode() -> void:
 	two_players = not two_players
@@ -193,7 +198,10 @@ func reset(insert_coin := true) -> void:
 		score = Vector2i.ZERO
 		returns = 0
 		serve(1.0)
-		status.text = "First to 5  ·  W / S and ↑ / ↓" if two_players else "First to 5  ·  W / S or ↑ / ↓"
+		if touch_layout:
+			status.text = "First to 5  ·  Hold ▲ or ▼ to move"
+		else:
+			status.text = "First to 5  ·  W / S and ↑ / ↓" if two_players else "First to 5  ·  W / S or ↑ / ↓"
 	right_controls.visible = claw or two_players or roll != null
 	for button in right_controls.get_children():
 		var direction: String = button.get_meta("direction")
@@ -229,18 +237,25 @@ func handle_input(event: InputEvent) -> bool:
 					if button.has_meta("direction"):
 						held[event.index+1000] = button.get_meta("direction")
 					return true
-			if (claw or roll != null) and board.get_global_rect().has_point(event.position):
+			if board_finger == -1 and (claw or roll != null) and board.get_global_rect().has_point(event.position):
+				board_finger = event.index
 				point_board(event.position-board.global_position)
 		else:
+			if event.index == board_finger:
+				board_finger = -1
 			var button: Button = fingers.get(event.index)
 			fingers.erase(event.index)
 			held.erase(event.index+1000)
-			if is_instance_valid(button) and not button.has_meta("direction") and not event.canceled and button.get_global_rect().has_point(event.position):
+			if is_instance_valid(button) and not button.has_meta("direction") and not event.canceled \
+					and button.is_visible_in_tree() and not button.disabled and button.get_global_rect().has_point(event.position):
 				button.pressed.emit()
 		return true
 	if event is InputEventScreenDrag:
-		if (claw or roll != null) and not fingers.has(event.index) and board.get_global_rect().has_point(event.position):
+		if event.index == board_finger and board.get_global_rect().has_point(event.position):
 			point_board(event.position-board.global_position)
+		var button: Button = fingers.get(event.index)
+		if is_instance_valid(button) and not button.has_meta("direction") and not button.get_global_rect().has_point(event.position):
+			fingers.erase(event.index)
 		return true
 	return false
 

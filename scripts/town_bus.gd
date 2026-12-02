@@ -6,8 +6,7 @@ const CAPACITY := 4
 const DEPARTURES := [9,15]
 const LAPS_PER_TRIP := 2
 const REPORT_TIME := 20.0
-const DRIVER_SEAT := Vector3(.15,.22,.45)
-const DRIVER_SCALE := .47
+const DRIVER_SEAT := Vector3(0,.415,.17)
 const PASSENGER_SCALE := .33
 const SPEED := 5.4
 const CURB_SPEED := 2.0
@@ -49,7 +48,7 @@ func refresh() -> void:
 		if bay.is_empty():
 			continue
 		var direction := Vector3(bay.direction.x,0,bay.direction.y)
-		var parking := Editor.center(bay.parking[0]).lerp(Editor.center(bay.parking[1]),.5)-direction*.08
+		var parking := Editor.center(bay.parking[0]).lerp(Editor.center(bay.parking[1]),.5)-direction*.15
 		var depot := Node3D.new()
 		layer.add_child(depot)
 		depot.position = parking
@@ -195,7 +194,6 @@ func prepare_driver(depot: Dictionary, worker: CharacterBody3D, delta: float) ->
 		dismount(worker)
 		return false
 	worker.velocity = Vector3.ZERO
-	worker.visual_base.scale = Vector3.ONE * DRIVER_SCALE
 	worker.sit(depot.bus.to_global(DRIVER_SEAT),0.0,depot.bus.rotation.y)
 	pose_driver(depot,0.0)
 	worker.reset_physics_interpolation()
@@ -399,7 +397,6 @@ func dismount(guest: CharacterBody3D, curb = null) -> void:
 		depot.bus.position = depot.park
 		depot.bus.rotation.y = depot.yaw
 		depot.bus.reset_physics_interpolation()
-		guest.visual_base.scale = Vector3.ONE
 		for arm: Node3D in guest.arms:
 			arm.rotation.z = 0.0
 		guest.stand()
@@ -425,68 +422,67 @@ func dismount(guest: CharacterBody3D, curb = null) -> void:
 		routine.message = ride.message
 
 static func seat_at(index: int) -> Vector3:
-	return Vector3(-.215 if index%2 == 0 else .215,.22,-.08 if index < 2 else -.54)
+	return Vector3(-.34 if index%2 == 0 else .34,.22,-.31 if index < 2 else -.75)
 
 static func draw_depot(depot: Node3D) -> void:
-	Art.box(depot,Vector3(0,.038,.08),Vector3(.80,.025,1.60),"bcb4a9")
-	for x in [-.35,.35]:
-		Art.box(depot,Vector3(x,.057,.08),Vector3(.028,.008,1.49),"fff1c6")
-		Art.box(depot,Vector3(x*1.20,.62,-.68),Vector3(.065,1.19,.065),"395d64")
-	Art.box(depot,Vector3(0,1.22,-.68),Vector3(.90,.18,.10),"395d64")
-	sign_text(depot,"BUS DEPOT",Vector3(0,1.22,-.622),.0027)
+	Art.box(depot,Vector3(0,.038,0),Vector3(1.56,.025,2.10),"bcb4a9")
+	for x in [-.75,.75]:
+		Art.box(depot,Vector3(x,.057,0),Vector3(.028,.008,2.08),"fff1c6")
+		Art.box(depot,Vector3(x,1.02,-.92),Vector3(.065,1.99,.065),"395d64")
+	Art.box(depot,Vector3(0,2.02,-.92),Vector3(1.56,.18,.10),"395d64")
+	sign_text(depot,"BUS DEPOT",Vector3(0,2.02,-.862),.0034)
 
 static func draw_bus(bus: Node3D) -> Array[Node3D]:
-	Art.box(bus,Vector3(0,.15,.035),Vector3(.90,.16,1.70),"28535b")
-	Art.box(bus,Vector3(0,.27,.035),Vector3(.94,.16,1.72),"f6b95d")
-	Art.box(bus,Vector3(0,.43,.83),Vector3(.92,.29,.13),"f6b95d")
-	Art.box(bus,Vector3(0,.51,.81),Vector3(.87,.15,.15),"395d64")
-	Art.box(bus,Vector3(0,.41,-.77),Vector3(.92,.28,.10),"f6b95d")
-	# Leave the front of the canopy open so the driver reads from the town camera.
-	Art.box(bus,Vector3(0,1.08,-.65),Vector3(.97,.075,.38),"ffe4a6")
-	Art.box(bus,Vector3(0,1.08,.842),Vector3(.97,.075,.075),"ffe4a6")
-	Art.box(bus,Vector3(0,1.024,.855),Vector3(.94,.11,.08),"28535b")
-	sign_text(bus,"TOWN BUS",Vector3(0,1.024,.899),.0025)
+	Art.box(bus,Vector3(0,.15,0),Vector3(1.39,.16,2.06),"28535b")
+	Art.box(bus,Vector3(0,.212,0),Vector3(1.43,.07,2.08),"f6b95d")
+	Art.box(bus,Vector3(0,.58,1.01),Vector3(1.41,.42,.12),"f6b95d")
+	Art.box(bus,Vector3(0,.81,1.01),Vector3(1.39,.12,.13),"395d64")
+	Art.box(bus,Vector3(0,.51,-1.00),Vector3(1.41,.30,.10),"f6b95d")
+	Art.box(bus,Vector3(0,1.21,-.75),Vector3(1.49,.075,.61),"ffe4a6")
+	sign_text(bus,"TOWN BUS",Vector3(0,.81,1.08),.0033)
 
-	var windscreen := Art.box(bus,Vector3(0,.777,.858),Vector3(.86,.39,.012),"b9e5e837")
+	# The taller windscreen and open cab keep the full-size driver visible.
+	var windscreen := Art.box(bus,Vector3(0,1.20,1.029),Vector3(1.31,.68,.012),"b9e5e837")
 	var glass: StandardMaterial3D = windscreen.material_override.duplicate()
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	windscreen.material_override = glass
 	windscreen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Art.box(bus,Vector3(0,1.55,1.029),Vector3(1.40,.046,.046),"395d64")
 
-	Art.box(bus,DRIVER_SEAT+Vector3(0,.025,0),Vector3(.38,.06,.27),"395d64")
-	Art.box(bus,DRIVER_SEAT+Vector3(0,.16,-.19),Vector3(.38,.30,.055),"395d64")
+	Art.box(bus,DRIVER_SEAT+Vector3(0,.025,0),Vector3(.72,.075,.42),"395d64")
+	Art.box(bus,Vector3(0,.323,DRIVER_SEAT.z),Vector3(.35,.17,.27),"28535b")
+	Art.box(bus,DRIVER_SEAT+Vector3(0,.20,-.22),Vector3(.72,.36,.055),"395d64")
 	var steering := TorusMesh.new()
-	steering.inner_radius = .128
-	steering.outer_radius = .15
+	steering.inner_radius = .30
+	steering.outer_radius = .33
 	var wheel_mount := Node3D.new()
 	bus.add_child(wheel_mount)
-	wheel_mount.position = Vector3(DRIVER_SEAT.x,.48,.624)
+	wheel_mount.position = Vector3(0,.98,.59)
 	wheel_mount.rotation.x = -.64
-	Art.box(bus,Vector3(DRIVER_SEAT.x,.496,.685),Vector3(.043,.043,.15),"28535b").rotation.x = -.23
+	Art.box(bus,Vector3(0,.875,.81),Vector3(.055,.055,.49),"28535b").rotation.x = .45
 	Art.piece(wheel_mount,steering,Vector3.ZERO,Vector3.ONE,"28535b")
-	Art.box(wheel_mount,Vector3.ZERO,Vector3(.267,.025,.028),"28535b")
-	Art.disc(wheel_mount,Vector3.ZERO,Vector3(.067,.038,.067),"28535b")
+	Art.box(wheel_mount,Vector3.ZERO,Vector3(.59,.032,.035),"28535b")
+	Art.disc(wheel_mount,Vector3.ZERO,Vector3(.12,.05,.12),"28535b")
 	for seat in [seat_at(0),seat_at(2)]:
-		Art.box(bus,Vector3(0,.245,seat.z),Vector3(.86,.07,.29),"395d64")
-		Art.box(bus,Vector3(0,.38,seat.z-.175),Vector3(.86,.26,.05),"395d64")
+		Art.box(bus,Vector3(0,.245,seat.z),Vector3(1.32,.07,.29),"395d64")
+		Art.box(bus,Vector3(0,.38,seat.z-.175),Vector3(1.32,.26,.05),"395d64")
 	var wheels: Array[Node3D] = []
 	for side in [-1,1]:
-		Art.box(bus,Vector3(side*.32,.39,.903),Vector3(.13,.095,.027),"fff2d0")
-		Art.box(bus,Vector3(side*.34,.34,-.829),Vector3(.108,.076,.027),"cf634e")
-		Art.box(bus,Vector3(side*.447,1.08,.02),Vector3(.075,.075,1.70),"ffe4a6")
-		Art.box(bus,Vector3(side*.447,.43,.035),Vector3(.046,.17,1.65),"f6b95d")
-		Art.box(bus,Vector3(side*.447,.521,.035),Vector3(.05,.027,1.65),"ffe4a6")
-		Art.box(bus,Vector3(side*.439,.777,.858),Vector3(.055,.51,.055),"28535b")
-		Art.box(bus,Vector3(side*.439,.778,.23),Vector3(.048,.52,.053),"28535b")
-		Art.box(bus,Vector3(side*.439,.778,-.759),Vector3(.055,.52,.06),"28535b")
+		Art.box(bus,Vector3(side*.50,.48,1.08),Vector3(.17,.12,.027),"fff2d0")
+		Art.box(bus,Vector3(side*.50,.43,-1.06),Vector3(.13,.09,.027),"cf634e")
+		Art.box(bus,Vector3(side*.69,.48,0),Vector3(.055,.26,1.97),"f6b95d")
+		Art.box(bus,Vector3(side*.69,.62,0),Vector3(.06,.032,1.97),"ffe4a6")
+		Art.box(bus,Vector3(side*.679,1.20,1.029),Vector3(.055,.72,.055),"395d64")
+		for end in [-.95,-.45]:
+			Art.box(bus,Vector3(side*.69,.89,end),Vector3(.055,.60,.055),"28535b")
 		for end in [-1,1]:
 			var wheel := Node3D.new()
 			bus.add_child(wheel)
-			wheel.position = Vector3(side*.448,.081,.035+end*.55)
+			wheel.position = Vector3(side*.69,.105,end*.65)
 			wheel.rotation.z = PI/2
-			Art.disc(wheel,Vector3.ZERO,Vector3(.28,.055,.28),"363530")
-			Art.disc(wheel,Vector3(0,-side*.058,0),Vector3(.15,.012,.15),"e4d5b3")
-			Art.box(wheel,Vector3(0,-side*.066,0),Vector3(.12,.012,.026),"6c7973")
+			Art.disc(wheel,Vector3.ZERO,Vector3(.34,.085,.34),"363530")
+			Art.disc(wheel,Vector3(0,-side*.070,0),Vector3(.19,.014,.19),"e4d5b3")
+			Art.box(wheel,Vector3(0,-side*.08,0),Vector3(.14,.014,.032),"6c7973")
 			wheels.append(wheel)
 	return wheels
 

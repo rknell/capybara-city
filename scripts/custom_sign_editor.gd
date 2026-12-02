@@ -443,8 +443,7 @@ func handle_input(event: InputEvent) -> bool:
 				pointer = event.index
 				_start_canvas(event.position)
 			elif caption.is_visible_in_tree() and caption.editable and caption.get_global_rect().has_point(event.position):
-				caption.grab_focus()
-				caption.caret_column = caption.text.length()
+				hud.focus_touch_field(caption)
 			else:
 				touch_button = hud.button_at(event.position,panel)
 				if touch_button != null:

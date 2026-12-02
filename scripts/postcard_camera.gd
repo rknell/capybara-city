@@ -2,8 +2,10 @@ extends CanvasLayer
 
 signal closed
 
+const HUD = preload("res://scripts/town_hud.gd")
 const FOLDER := "user://postcards"
 const MARKER_LAYER := 20
+const FILES_HINT := "Files → On My iPad → Capybara City → postcards"
 
 var active := false
 var capturing := false
@@ -18,12 +20,18 @@ var feedback: Label
 var sunset_framed := false
 var sunset_subtitle: Label
 var capture_button: Button
+var surface: Control
+var touch_layout := false
+var files_app := OS.has_feature("ios")
 var pointer := -1
 var touch_button: Button
+var button_start := Vector2.ZERO
+var world_touches: Dictionary[int, Vector2] = {}
 
 func assemble(hud: CanvasLayer) -> void:
 	layer = hud.layer+1
-	var surface := Control.new()
+	touch_layout = hud.touch_layout
+	surface = Control.new()
 	add_child(surface)
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -56,9 +64,15 @@ func assemble(hud: CanvasLayer) -> void:
 	stack.add_child(actions)
 	button(actions,"Back","Back to town",leave)
 	capture_button = button(actions,"Save postcard","Save postcard",capture)
-	button(actions,"Open folder","Open postcards folder",open_folder)
+	if not files_app:
+		button(actions,"Open folder","Open postcards folder",open_folder)
+	else:
+		var location := Label.new()
+		location.text = FILES_HINT
+		location.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		stack.add_child(location)
 	feedback = Label.new()
-	feedback.text = "Drag to look around"
+	feedback.text = _gesture_hint()
 	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(feedback)
 	hide()
@@ -68,7 +82,7 @@ func button(parent: Container, text: String, description: String, action: Callab
 	control.text = text
 	control.tooltip_text = description
 	control.accessibility_name = description
-	control.custom_minimum_size = Vector2(44,42)
+	control.custom_minimum_size = Vector2.ONE*HUD.TOUCH_TARGET if touch_layout else Vector2(44,42)
 	parent.add_child(control)
 	control.pressed.connect(action)
 	return control
@@ -81,13 +95,14 @@ func enter(current: Camera3D, focus: Vector3, direction: float) -> void:
 	angle = direction
 	tilt = .14
 	distance = 5.6
-	pointer = -1
-	touch_button = null
+	release_input()
 	capturing = false
 	active = true
 	sunset_framed = false
 	sunset_subtitle.hide()
-	feedback.text = "Drag to look around"
+	feedback.text = _gesture_hint()
+	if touch_layout:
+		HUD.fit_touch_surface(surface)
 	show()
 	capture_button.grab_focus()
 	frame()
@@ -96,9 +111,22 @@ func leave() -> void:
 	if not active or capturing:
 		return
 	active = false
+	release_input()
 	camera.cull_mask = old_mask
 	hide()
 	closed.emit()
+
+func _process(_delta: float) -> void:
+	if active and touch_layout:
+		HUD.fit_touch_surface(surface)
+
+func release_input() -> void:
+	pointer = -1
+	touch_button = null
+	world_touches.clear()
+
+func _gesture_hint() -> String:
+	return "Drag to look around · Pinch to zoom" if touch_layout else "Drag to look around"
 
 func frame() -> void:
 	var offset := Vector3(0,sin(tilt),cos(tilt)).rotated(Vector3.UP,angle)*distance
@@ -155,6 +183,8 @@ func handle(event: InputEvent) -> bool:
 			_: return false
 		return true
 	if event is InputEventMouseButton:
+		if not world_touches.is_empty():
+			return true
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed and panel.get_global_rect().has_point(event.position):
 				return false
@@ -173,24 +203,46 @@ func handle(event: InputEvent) -> bool:
 		orbit(event.relative)
 		return true
 	if event is InputEventScreenTouch:
-		if event.pressed and pointer == -1:
-			pointer = event.index
-			for child: Node in panel.find_children("*","Button",true,false):
-				if child.get_global_rect().has_point(event.position):
-					touch_button = child
-					break
-		elif not event.pressed and pointer == event.index:
-			pointer = -1
-			var pressed := touch_button
-			touch_button = null
-			if pressed != null and not event.canceled and pressed.get_global_rect().has_point(event.position):
-				pressed.pressed.emit()
+		if event.pressed:
+			if panel.get_global_rect().has_point(event.position):
+				if pointer == -1:
+					for child: Button in panel.find_children("*","Button",true,false):
+						if child.is_visible_in_tree() and not child.disabled and child.get_global_rect().has_point(event.position):
+							touch_button = child
+							pointer = event.index
+							button_start = event.position
+							break
+			elif pointer != -2 and world_touches.size() < 2:
+				world_touches[event.index] = event.position
+		else:
+			world_touches.erase(event.index)
+			if pointer == event.index:
+				pointer = -1
+				var pressed := touch_button
+				touch_button = null
+				if pressed != null and not event.canceled and button_start.distance_to(event.position) <= 12.0 \
+						and pressed.get_global_rect().has_point(event.position):
+					pressed.pressed.emit()
 		return true
 	if event is InputEventScreenDrag:
-		if event.index == pointer and touch_button == null:
-			orbit(event.relative)
+		if event.index == pointer and button_start.distance_to(event.position) > 12.0:
+			touch_button = null
+		if world_touches.has(event.index):
+			var previous := world_touches[event.index]
+			world_touches[event.index] = event.position
+			if world_touches.size() == 1:
+				orbit(event.relative)
+			else:
+				for index in world_touches:
+					if index == event.index:
+						continue
+					var old_gap := previous.distance_to(world_touches[index])
+					var new_gap: float = event.position.distance_to(world_touches[index])
+					if old_gap > 12.0 and new_gap > 12.0:
+						zoom(old_gap/new_gap)
 		return true
-	if event is InputEventMagnifyGesture and event.factor > 0:
+	if event is InputEventMagnifyGesture and event.factor > 0 and world_touches.is_empty() \
+			and not panel.get_global_rect().has_point(event.position):
 		zoom(1.0/event.factor)
 		return true
 	return false
@@ -201,6 +253,7 @@ func capture() -> void:
 	if DisplayServer.get_name() == "headless":
 		feedback.text = "A rendered game window is needed to save a postcard."
 		return
+	release_input()
 	capturing = true
 	panel.hide()
 	await RenderingServer.frame_post_draw
@@ -214,8 +267,10 @@ func capture() -> void:
 		error = ERR_CANT_CREATE
 	panel.show()
 	capturing = false
-	feedback.text = "Saved to Postcards" if error == OK else "Could not save the postcard"
+	feedback.text = "Postcard saved" if error == OK else "Could not save the postcard"
 
 func open_folder() -> void:
 	if DirAccess.make_dir_recursive_absolute(FOLDER) == OK:
-		OS.shell_open(ProjectSettings.globalize_path(FOLDER))
+		if OS.shell_open(ProjectSettings.globalize_path(FOLDER)) == OK:
+			return
+	feedback.text = "Could not open the postcards folder"

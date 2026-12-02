@@ -295,14 +295,26 @@ func run() -> void:
 		and Save.readable(active_folder,true),"loading the original makes it the city Resume will open")
 	screen.free()
 
+	var legacy_settings := ConfigFile.new()
+	legacy_settings.set_value("audio","ambience",1)
+	check(legacy_settings.save(profile.path_join("settings.cfg")) == OK,"write the previous Soft ambience setting")
 	screen = open_menu(profile)
 	await click(screen.settings_button)
 	var driving_side := screen.details.get_child(3).get_child(1) as OptionButton
 	check(driving_side.selected == 0,"Settings default to left-hand traffic")
 	driving_side.get_popup().index_pressed.emit(1)
-	var ambience_choice := screen.details.get_child(4).get_child(1) as OptionButton
-	check(ambience_choice.selected == 2,"Settings default to Normal ambience")
-	ambience_choice.get_popup().index_pressed.emit(1)
+	var master := screen.details.get_node("Audio/master_volume/Slider") as HSlider
+	var music := screen.details.get_node("Audio/music_volume/Slider") as HSlider
+	var ambience := screen.details.get_node("Audio/ambience_volume/Slider") as HSlider
+	check(master.value == 100 and music.value == 55 and ambience.value == 48,"the new controls retain legacy ambience loudness")
+	master.value = 0
+	check(AudioServer.is_bus_mute(0),"Master can silence the entire mix")
+	master.value = 72
+	music.value = 0
+	ambience.value = 63
+	var music_bus := AudioServer.get_bus_index(Menu.Score.BUS)
+	check(music_bus > 0 and AudioServer.is_bus_mute(music_bus) and not AudioServer.is_bus_mute(0),"the Music slider mutes just the score")
+	check(is_equal_approx(db_to_linear(AudioServer.get_bus_volume_db(0)),.72),"Master sets the final mix gain")
 	var camera_toggle := screen.details.get_child(2) as CheckButton
 	await click(camera_toggle)
 	check(not screen.rotate_cameras,"Settings can pause the automatic tour")
@@ -310,10 +322,21 @@ func run() -> void:
 	screen = open_menu(profile)
 	check(not screen.rotate_cameras,"camera setting survives reopening")
 	check(not screen.drive_on_left,"right-hand traffic survives reopening")
-	check(screen.ambience_level == 1,"the Soft ambience setting survives reopening")
+	check(screen.audio_volumes == {"master_volume":72,"music_volume":0,"ambience_volume":63},"all three volumes survive reopening")
 	await click(screen.resume_button)
 	check(screen.town != null and not screen.town.home.recycling.drive_on_left,"the loaded city uses the selected driving side")
-	check(screen.town != null and screen.town.ambience.level == 1,"the loaded town uses the selected audio level")
+	check(screen.town != null and screen.town.ambience.volume == 63,"the loaded town uses the selected ambience volume")
+	if screen.town != null:
+		check_score_periods(screen)
+		screen.town.hud.ambience_toggled.emit()
+		screen.town.hud.game_menu_button.pressed.emit()
+		check(screen.game_audio_sliders.ambience_volume.value == 0,"the game menu reflects the camera's ambience mute")
+		screen.game_audio_sliders.music_volume.value = 42
+		check(not AudioServer.is_bus_mute(music_bus) and is_equal_approx(db_to_linear(AudioServer.get_bus_volume_db(music_bus)),.42),
+			"the in-game music slider applies while the town is paused")
+		screen.game_menu.hide()
+		screen.town.hud.ambience_toggled.emit()
+		check(screen.town.ambience.volume == 63,"camera unmute restores the chosen percentage")
 	screen.free()
 
 	screen = open_menu(profile.path_join("empty"))
@@ -329,6 +352,18 @@ func run() -> void:
 	await check_update_prompt()
 	await check_recovery_and_game_menu()
 	finish()
+
+func check_score_periods(screen: Menu) -> void:
+	var score := screen.score
+	var home := screen.town.home
+	for sample in [[18.2,"lantern-walk"],[.25,"under-the-moon"],[12.0,"blossom-crossing"],[18.2,"last-bus-home"]]:
+		if score.fade != null:
+			score.fade.custom_step(Menu.Score.CROSSFADE+1.0)
+		home.game_time = home.DAY+float(sample[0])*home.HOUR
+		screen._process(0.0)
+		var cue := score.players[score.active]
+		check(cue.playing and cue.stream.resource_path.ends_with(str(sample[1])+".ogg"),"the city clock plays "+str(sample[1]))
+	check(Menu.Score.period_at(home.day_start(),home.day_start()) == Menu.Score.Period.MORNING,"opening time starts the morning score")
 
 func check_update_prompt() -> void:
 	var marker := profile.path_join("update-ready")

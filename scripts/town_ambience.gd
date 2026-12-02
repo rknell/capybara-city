@@ -21,7 +21,7 @@ var bird_sources: Array[Vector3] = []
 var mix := Vector3.ZERO
 var last_call := -1
 var next_call := 1.4
-var level := 2
+var volume := 100
 var has_water_source := false
 
 func setup(plot_editor: Node3D, wildlife: Node3D) -> void:
@@ -63,7 +63,7 @@ func step(delta: float, focus: Vector3, direction: Vector3, time: float, hour_le
 	var facing := Vector3(direction.x,0,direction.z)
 	if facing.length_squared() > .0001:
 		listener.look_at_from_position(focus+Vector3.UP*1.05,focus+Vector3.UP*1.05+facing)
-	var amount: float = [0.0,.48,1.0][level]
+	var amount := volume/100.0
 	var weather := Garden.weather_at(time,hour_length)
 	var raining := weather == Garden.Weather.RAIN
 	var hour := fposmod(time/hour_length,24.0)

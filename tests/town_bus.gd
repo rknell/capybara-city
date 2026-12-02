@@ -109,6 +109,8 @@ func run() -> void:
 		check(routine.route_to(destination,"Going somewhere"),"guest %d has a walking route" % i)
 
 	driver.stand()
+	driver.set_body_shape(Vector2(1.15,1.10))
+	var driver_scale := driver.visual.global_basis.get_scale()
 	driver.position = depot.bay+Vector3.RIGHT*editor.STEP
 	home.game_time = 9*home.HOUR-2.0
 	for frame in 120:
@@ -119,8 +121,8 @@ func run() -> void:
 	check(driver.sitting and depot.driver == driver and depot.next == -1
 		and driver.position.is_equal_approx(depot.bus.to_global(Bus.DRIVER_SEAT)),
 		"the assigned driver walks to the depot and waits in the driver's seat")
-	check(driver.visual_base.scale.is_equal_approx(Vector3.ONE*Bus.DRIVER_SCALE),
-		"the driver fits the cab as soon as they sit")
+	check(driver.visual.global_basis.get_scale().is_equal_approx(driver_scale),
+		"the seated driver keeps their original size and body proportions")
 	home.game_time = 9*home.HOUR-.01
 	home.decide(.005)
 	check(depot.next == -1,"the bus waits until departure")
@@ -128,6 +130,7 @@ func run() -> void:
 	check(depot.next >= 0,"the bus leaves at 09:00 through the town clock")
 	check(driver_routine.message == "Driving the town bus"
 		and driver.position.is_equal_approx(depot.bus.to_global(Bus.DRIVER_SEAT)),"the driver moves with the bus")
+	check(driver.visual.global_basis.get_scale().is_equal_approx(driver_scale),"driving preserves the driver's size")
 	var loaded := false
 	var slowed := false
 	var saw_waiter := false
@@ -166,9 +169,9 @@ func run() -> void:
 	check(loaded and slowed,"the bus slows at the curb and picks up guests")
 	check(service.riders.is_empty() and depot.next == -1,"the bus drops everyone off and returns to the depot")
 	check(not driver.sitting and service.drivers.is_empty(),"the driver gets off when the bus returns")
-	check(driver.visual_base.scale.is_equal_approx(Vector3.ONE)
+	check(driver.visual.global_basis.get_scale().is_equal_approx(driver_scale)
 		and first_guest.visual_base.scale.is_equal_approx(Vector3.ONE),
-		"the driver and passengers return to full size when they get off")
+		"the driver keeps their size and passengers return to full size when they get off")
 	var welcomed := town.residents[0]
 	var walking = home.routines[welcomed]
 	check(not welcomed.sitting and welcomed.position.distance_to(finish) < 2.5

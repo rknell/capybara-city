@@ -5,8 +5,16 @@ const TOWN_SCENE = preload("res://scenes/town.tscn")
 const Save = preload("res://scripts/town_save.gd")
 const HUD = preload("res://scripts/town_hud.gd")
 const Showcase = preload("res://scripts/title_city.gd")
+const Score = preload("res://scripts/town_score.gd")
 const TITLE_FONT = preload("res://assets/plot/sign-editor/DejaVuSerif.ttf")
 const RESTART_FOR_UPDATE := 42 # Exit code read by the Windows launcher.
+const AUDIO_LABELS := {"master_volume":"Master","music_volume":"Music","ambience_volume":"Town ambience"}
+const LICENCES := [
+	"res://LICENSE",
+	"res://assets/notices/MoltenVK-LICENSE.txt",
+	"res://assets/plot/sign-editor/DejaVu-LICENSE.txt",
+	"res://assets/plot/sign-editor/Pacifico-OFL.txt",
+]
 
 var save_root := "user://"
 var town: Town
@@ -22,31 +30,42 @@ var content: VBoxContainer
 var saved_city: Label
 var status: Label
 var name_field: LineEdit
-var camera_buttons: HBoxContainer
+var camera_buttons: Container
 var tour_label: Label
+var menu_surface: Control
+var menu_logo: Label
+var tour_panel: PanelContainer
 var tour_clock := 0.0
 var rotate_cameras := true
 var drive_on_left := true
-var ambience_level := 2
+var audio_volumes: Dictionary[String,int] = {"master_volume":100,"music_volume":55,"ambience_volume":100}
+var last_audible_ambience := 100
+var score: Score
 var previous_touch_emulation := false
 var owns_touch_emulation := false
 var previous_auto_quit := true
 var game_menu: Window
 var game_menu_status: Label
 var exit_without_saving: Button
+var game_audio_sliders: Dictionary[String,HSlider] = {}
 
 func _ready() -> void:
 	previous_auto_quit = get_tree().auto_accept_quit
 	get_tree().auto_accept_quit = false
 	get_window().close_requested.connect(_exit_game)
+	if OS.has_feature("ios") and save_root == "user://":
+		var private_root := OS.get_user_data_dir().get_base_dir().path_join("Library/Application Support/Capybara City")
+		if DirAccess.dir_exists_absolute(private_root) or (not Save.selected(save_root).exists and Save.cities(save_root).is_empty()):
+			save_root = private_root
 	var settings := ConfigFile.new()
 	if settings.load(save_root.path_join("settings.cfg")) == OK:
 		rotate_cameras = settings.get_value("display","rotate_cameras",true) == true
 		_set_fullscreen(settings.get_value("display","fullscreen",false) == true)
 		drive_on_left = settings.get_value("traffic","driving_side","left") != "right"
-		var saved_ambience = settings.get_value("audio","ambience",2)
-		if saved_ambience is int:
-			ambience_level = clampi(saved_ambience,0,2)
+		_load_audio_settings(settings)
+	_apply_audio_volumes()
+	score = Score.new()
+	add_child(score)
 	_show_menu()
 	_watch_for_update()
 
@@ -77,19 +96,23 @@ func _show_menu() -> void:
 	shade.offset_left = 328
 	shade.offset_right = 460
 
+	menu_surface = Control.new()
+	menu_surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.add_child(menu_surface)
+	menu_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_theme_constant_override("separation",20)
-	backdrop.add_child(column)
+	menu_surface.add_child(column)
 	column.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	column.offset_left = 38
 	column.offset_right = 334
 	column.offset_top = 20
 	column.offset_bottom = -20
-	var logo := _label(column,"Capybara\nCity",62)
-	logo.add_theme_font_override("font",TITLE_FONT)
-	logo.add_theme_constant_override("line_spacing",-16)
-	logo.add_theme_color_override("font_color",Color("fff0d8"))
+	menu_logo = _label(column,"Capybara\nCity",62)
+	menu_logo.add_theme_font_override("font",TITLE_FONT)
+	menu_logo.add_theme_constant_override("line_spacing",-16)
+	menu_logo.add_theme_color_override("font_color",Color("fff0d8"))
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(58,2)
 	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -109,37 +132,43 @@ func _show_menu() -> void:
 	new_button = _button(actions,"Start a New City",_request_new)
 	load_button = _button(actions,"Load City",_show_load)
 	settings_button = _button(actions,"Settings",_show_settings)
-	_button(actions,"Exit",_exit_game)
+	if not OS.has_feature("mobile"):
+		_button(actions,"Exit",_exit_game)
 	status = _label(column,"",15)
 	status.hide()
 
-	var tour := PanelContainer.new()
-	tour.add_theme_stylebox_override("panel",HUD._style(Color("261f2ce8"),Color("ead0b748"),16,12,10))
+	tour_panel = PanelContainer.new()
+	tour_panel.add_theme_stylebox_override("panel",HUD._style(Color("261f2ce8"),Color("ead0b748"),16,12,10))
 	var tour_content := VBoxContainer.new()
 	tour_content.add_theme_constant_override("separation",7)
-	tour.add_child(tour_content)
+	tour_panel.add_child(tour_content)
 	tour_label = _label(tour_content,"BLOSSOM CROSSING  /  CITY TOUR",13)
 	tour_label.clip_text = true
 	tour_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tour_label.add_theme_color_override("font_color",Color("f4bfa2"))
-	camera_buttons = HBoxContainer.new()
-	camera_buttons.add_theme_constant_override("separation",5)
+	if OS.has_feature("mobile"):
+		var grid := GridContainer.new()
+		grid.columns = 4
+		camera_buttons = grid
+	else:
+		camera_buttons = HBoxContainer.new()
+		camera_buttons.add_theme_constant_override("separation",5)
 	tour_content.add_child(camera_buttons)
 	var group := ButtonGroup.new()
 	for index in Showcase.DISTRICTS.size():
 		var button := _button(camera_buttons,Showcase.DISTRICTS[index],_show_district.bind(index))
 		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.custom_minimum_size.y = 40
+		button.custom_minimum_size.y = HUD.TOUCH_TARGET if OS.has_feature("mobile") else 40.0
 		button.add_theme_font_size_override("font_size",15)
 		button.toggle_mode = true
 		button.button_group = group
-	backdrop.add_child(tour)
-	tour.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	var tour_size := tour.get_combined_minimum_size()
-	tour.offset_left = -tour_size.x-26
-	tour.offset_right = -26
-	tour.offset_top = -tour_size.y-26
-	tour.offset_bottom = -26
+	menu_surface.add_child(tour_panel)
+	tour_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	var tour_size := tour_panel.get_combined_minimum_size()
+	tour_panel.offset_left = -tour_size.x-26
+	tour_panel.offset_right = -26
+	tour_panel.offset_top = -tour_size.y-26
+	tour_panel.offset_bottom = -26
 	_show_district(0)
 	_refresh()
 
@@ -166,8 +195,15 @@ func _primary(button: Button) -> void:
 	button.add_theme_stylebox_override("hover_pressed",button.get_theme_stylebox("pressed"))
 
 func _process(delta: float) -> void:
+	var home := town.home if town != null else showcase.town.home
+	score.step(home.game_time,home.day_start())
 	if town != null:
 		return
+	if OS.has_feature("mobile"):
+		var keyboard := DisplayServer.virtual_keyboard_get_height()
+		HUD.fit_touch_surface(menu_surface,keyboard)
+		menu_logo.visible = keyboard == 0
+		tour_panel.visible = keyboard == 0
 	tour_label.text = showcase.activity if not showcase.activity.is_empty() else "BLOSSOM CROSSING  /  CITY TOUR"
 	if not rotate_cameras or details != null:
 		return
@@ -207,7 +243,7 @@ func _restart_for_update(dialog: ConfirmationDialog) -> void:
 		dialog.get_ok_button().hide()
 		dialog.get_cancel_button().grab_focus()
 		return
-	get_tree().quit(RESTART_FOR_UPDATE)
+	_quit_game(RESTART_FOR_UPDATE)
 
 func _label(parent: Control, caption: String, font_size: int) -> Label:
 	var label := Label.new()
@@ -220,7 +256,7 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.custom_minimum_size.y = 49
+	button.custom_minimum_size.y = HUD.TOUCH_TARGET if OS.has_feature("mobile") else 49.0
 	button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
@@ -250,6 +286,9 @@ func _refresh(message := "") -> void:
 		new_button.grab_focus()
 
 func _open_panel(caption: String) -> void:
+	if details != null:
+		details.hide()
+		details.queue_free()
 	actions.hide()
 	saved_city.hide()
 	status.hide()
@@ -264,6 +303,7 @@ func _request_new() -> void:
 	name_field.text = Save.DEFAULT_NAME
 	name_field.max_length = Save.NAME_LIMIT
 	name_field.placeholder_text = "City name"
+	name_field.select_all_on_focus = true
 	name_field.custom_minimum_size.y = 49
 	name_field.text_submitted.connect(func(_value): _create_town())
 	details.add_child(name_field)
@@ -272,7 +312,6 @@ func _request_new() -> void:
 	name_field.text_changed.connect(func(value): create.disabled = value.strip_edges().is_empty())
 	_button(details,"Back",_refresh)
 	name_field.grab_focus()
-	name_field.select_all()
 
 func _show_load() -> void:
 	_open_panel("Load City")
@@ -280,6 +319,7 @@ func _show_load() -> void:
 	var list := ScrollContainer.new()
 	list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	list.custom_minimum_size.y = 220
+	list.scroll_deadzone = 10
 	list.follow_focus = true
 	details.add_child(list)
 	var rows := VBoxContainer.new()
@@ -304,15 +344,15 @@ func _show_load() -> void:
 
 func _show_settings() -> void:
 	_open_panel("Settings")
-	var fullscreen := CheckButton.new()
-	fullscreen.text = "Fullscreen"
-	fullscreen.button_pressed = get_window().mode == Window.MODE_FULLSCREEN
-	fullscreen.disabled = OS.has_feature("mobile")
-	fullscreen.custom_minimum_size.y = 46
-	fullscreen.toggled.connect(func(enabled):
-		_set_fullscreen(enabled)
-		_save_settings())
-	details.add_child(fullscreen)
+	if not OS.has_feature("mobile"):
+		var fullscreen := CheckButton.new()
+		fullscreen.text = "Fullscreen"
+		fullscreen.button_pressed = get_window().mode == Window.MODE_FULLSCREEN
+		fullscreen.custom_minimum_size.y = 46
+		fullscreen.toggled.connect(func(enabled):
+			_set_fullscreen(enabled)
+			_save_settings())
+		details.add_child(fullscreen)
 	var cameras := CheckButton.new()
 	cameras.text = "Automatic camera tour"
 	cameras.custom_minimum_size.y = 46
@@ -335,22 +375,105 @@ func _show_settings() -> void:
 		drive_on_left = index == 0
 		_save_settings())
 	traffic.add_child(driving_side)
-	var audio_row := HBoxContainer.new()
-	details.add_child(audio_row)
-	var audio_label := _label(audio_row,"Town ambience",16)
-	audio_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var audio_level := OptionButton.new()
-	audio_level.accessibility_name = audio_label.text
-	audio_level.custom_minimum_size.y = 46
-	for choice in ["Off","Soft","Normal"]:
-		audio_level.add_item(choice)
-	audio_level.select(ambience_level)
-	audio_level.item_selected.connect(func(index):
-		ambience_level = index
-		_save_settings())
-	audio_row.add_child(audio_level)
+	_add_audio_controls(details)
+	if OS.has_feature("ios"):
+		_button(details,"Licences",_show_licences)
 	_button(details,"Back",_refresh)
 	cameras.grab_focus()
+
+func _show_licences() -> void:
+	_open_panel("Licences")
+	var notices := ScrollContainer.new()
+	notices.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	notices.custom_minimum_size.y = 300
+	notices.scroll_deadzone = 10
+	details.add_child(notices)
+	var copies := PackedStringArray()
+	for path in LICENCES:
+		copies.append(FileAccess.get_file_as_string(path))
+	copies.append("Godot Engine\n" + Engine.get_license_text())
+	var attributions := PackedStringArray()
+	for component in Engine.get_copyright_info():
+		attributions.append(component.name)
+		for part: Dictionary in component.parts:
+			attributions.append("%s (%s)" % [" · ".join(part.copyright),part.license])
+	copies.append("\n".join(attributions))
+	var licences := Engine.get_license_info()
+	for name_: String in licences:
+		copies.append(name_ + "\n" + licences[name_])
+	var copy := _label(notices,"\n\n".join(copies),14)
+	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_button(details,"Back to settings",_show_settings).grab_focus()
+
+func _add_audio_controls(parent: VBoxContainer) -> Dictionary[String,HSlider]:
+	var sliders: Dictionary[String,HSlider] = {}
+	var section := VBoxContainer.new()
+	section.name = "Audio"
+	section.add_theme_constant_override("separation",0)
+	parent.add_child(section)
+	_label(section,"Audio",18)
+	for key: String in AUDIO_LABELS:
+		var row := HBoxContainer.new()
+		row.name = key
+		row.add_theme_constant_override("separation",8)
+		section.add_child(row)
+		var caption: String = AUDIO_LABELS[key]
+		_label(row,caption,16).custom_minimum_size.x = 120
+		var slider := HSlider.new()
+		slider.name = "Slider"
+		slider.accessibility_name = caption+" volume"
+		slider.custom_minimum_size = Vector2(98,HUD.TOUCH_TARGET if OS.has_feature("mobile") else 42.0)
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.max_value = 100.0
+		slider.step = 1.0
+		slider.value = audio_volumes[key]
+		slider.add_theme_stylebox_override("slider",HUD._style(Color("8d7580"),Color.TRANSPARENT,4,0,3))
+		slider.add_theme_stylebox_override("grabber_area",HUD._style(Color("d49279"),Color.TRANSPARENT,4,0,3))
+		slider.add_theme_stylebox_override("grabber_area_highlight",HUD._style(Color("ecb697"),Color.TRANSPARENT,4,0,3))
+		row.add_child(slider)
+		var readout := _label(row,"%d%%" % int(slider.value),15)
+		readout.custom_minimum_size.x = 42
+		readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		slider.value_changed.connect(func(value):
+			readout.text = "%d%%" % int(value)
+			_change_audio_volume(key,int(value)))
+		sliders[key] = slider
+	return sliders
+
+func _load_audio_settings(settings: ConfigFile) -> void:
+	var legacy = settings.get_value("audio","ambience",2)
+	if legacy is int:
+		audio_volumes.ambience_volume = [0,48,100][clampi(legacy,0,2)]
+	for key: String in audio_volumes:
+		var value = settings.get_value("audio",key,audio_volumes[key])
+		if value is int:
+			audio_volumes[key] = clampi(value,0,100)
+	var previous = settings.get_value("audio","last_audible_ambience",100)
+	if previous is int:
+		last_audible_ambience = clampi(previous,1,100)
+	if audio_volumes.ambience_volume > 0:
+		last_audible_ambience = audio_volumes.ambience_volume
+
+func _change_audio_volume(key: String, value: int) -> void:
+	if audio_volumes[key] == value:
+		return
+	audio_volumes[key] = value
+	if key == "ambience_volume" and value > 0:
+		last_audible_ambience = value
+	_apply_audio_volumes()
+	_save_settings()
+
+func _apply_audio_volumes() -> void:
+	_apply_bus_volume(&"Master",audio_volumes.master_volume)
+	_apply_bus_volume(Score.BUS,audio_volumes.music_volume)
+	if town != null:
+		town._set_ambience_volume(audio_volumes.ambience_volume)
+
+func _apply_bus_volume(bus: StringName, percent: int) -> void:
+	var index := AudioServer.get_bus_index(bus)
+	AudioServer.set_bus_volume_db(index,linear_to_db(maxf(.0001,percent/100.0)))
+	AudioServer.set_bus_mute(index,percent == 0)
 
 func _set_fullscreen(enabled: bool) -> void:
 	if not OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
@@ -361,10 +484,13 @@ func _save_settings() -> void:
 	cfg.set_value("display","fullscreen",get_window().mode == Window.MODE_FULLSCREEN)
 	cfg.set_value("display","rotate_cameras",rotate_cameras)
 	cfg.set_value("traffic","driving_side","left" if drive_on_left else "right")
-	cfg.set_value("audio","ambience",ambience_level)
+	for key: String in audio_volumes:
+		cfg.set_value("audio",key,audio_volumes[key])
+	cfg.set_value("audio","last_audible_ambience",last_audible_ambience)
 	if DirAccess.make_dir_recursive_absolute(save_root) != OK or cfg.save(save_root.path_join("settings.cfg")) != OK:
-		status.text = "Settings could not be saved."
-		status.show()
+		var notice := status if town == null else (game_menu_status if is_instance_valid(game_menu) and game_menu.visible else town.hud.save_warning)
+		notice.text = "Settings could not be saved."
+		notice.show()
 
 func _resume() -> void:
 	var current := Save.selected(save_root)
@@ -390,6 +516,9 @@ func _create_town() -> void:
 		status.show()
 		return
 	var candidate := _open_town(folder,true,caption)
+	if candidate == null:
+		Save.discard_stage(folder)
+		return
 	if not candidate.starter_ready or not candidate.quick_save() \
 			or not Save.name_city(folder,caption) or not Save.activate(save_root,folder):
 		candidate.free()
@@ -414,10 +543,9 @@ func _open_town(folder: String, new_town: bool, caption: String) -> Town:
 	candidate.wardrobe_save_path = folder.path_join("wardrobe.cfg")
 	candidate.starting_new = new_town
 	candidate.city_name = caption
-	candidate.ambience_level = ambience_level
-	candidate.ambience_changed.connect(func(level):
-		ambience_level = level
-		_save_settings())
+	candidate.ambience_volume = audio_volumes.ambience_volume
+	candidate.last_audible_ambience = last_audible_ambience
+	candidate.ambience_changed.connect(func(volume): _change_audio_volume("ambience_volume",volume))
 	add_child(candidate)
 	if recovery.recovered:
 		candidate.hud.save_warning.text = "Recovered last checkpoint"
@@ -443,6 +571,7 @@ func _open_game_menu(message := "") -> void:
 		game_menu.transient = true
 		game_menu.exclusive = true
 		game_menu.unresizable = true
+		game_menu.wrap_controls = true
 		game_menu.initial_position = Window.WINDOW_INITIAL_POSITION_CENTER_PRIMARY_SCREEN
 		game_menu.close_requested.connect(game_menu.hide)
 		game_menu.window_input.connect(func(event):
@@ -474,12 +603,15 @@ func _open_game_menu(message := "") -> void:
 		_button(column,"Save and return to title",_save_and_return)
 		if not OS.has_feature("mobile"):
 			_button(column,"Save and exit to desktop",_exit_game)
-			exit_without_saving = _button(column,"Exit to desktop without saving",func(): get_tree().quit())
+			exit_without_saving = _button(column,"Exit to desktop without saving",_quit_game)
 			exit_without_saving.hide()
+		game_audio_sliders = _add_audio_controls(column)
 		game_menu.min_size = Vector2i(330,320)
-	town._clear_pointers()
+	town._release_controls()
 	town.process_mode = Node.PROCESS_MODE_DISABLED
 	_enable_touch_input()
+	for key: String in game_audio_sliders:
+		game_audio_sliders[key].value = audio_volumes[key]
 	game_menu_status.text = message if not message.is_empty() else town.city_name
 	if exit_without_saving != null:
 		exit_without_saving.visible = not message.is_empty()
@@ -500,7 +632,17 @@ func _exit_game() -> void:
 	if town != null and not town.quick_save():
 		_open_game_menu("Couldn't save. Fix the save problem and try again.")
 		return
-	get_tree().quit()
+	_quit_game()
+
+func _quit_game(code := 0) -> void:
+	if score == null:
+		return
+	set_process(false)
+	score.free()
+	score = null
+	# Let the mixer release the stopped streams before shutting down.
+	await get_tree().create_timer(.1).timeout
+	get_tree().quit(code)
 
 func _input(event: InputEvent) -> void:
 	if town == null and details != null and event.is_action_pressed("ui_cancel"):

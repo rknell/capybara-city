@@ -1,6 +1,6 @@
 extends Node3D
 
-signal ambience_changed(level: int)
+signal ambience_changed(volume: int)
 signal game_menu_requested
 
 const Art = preload("res://scripts/toy_art.gd")
@@ -36,6 +36,7 @@ const TABLES := ["Table","Café table","Dining table","Teacher desk","Student de
 const MayorProjects = preload("res://scripts/mayor_projects.gd")
 
 enum View { TOWN, FOLLOW, PLAY, DRESS }
+enum BuildPreview { NONE, MOVE, DEMOLISH }
 
 var home := preload("res://scripts/home_life.gd").new()
 var editor := preload("res://scripts/plot_editor.gd").new()
@@ -50,6 +51,8 @@ var mayor_survey_in := 0.0
 var known_structure_types := {}
 var occupied_scales: Dictionary[Vector4i, Node3D] = {}
 var build_finger := -1
+var touch_build_preview := BuildPreview.NONE
+var touch_layout := OS.has_feature("mobile")
 var build_story := 0
 var shape_draft := preload("res://scripts/building_shape_draft.gd").new()
 var last_shape_stroke := Rect2i()
@@ -152,8 +155,8 @@ var checkpoint_folder := ""
 var checkpoint_sequence := 0
 var previous_view := View.TOWN
 var ambience: Ambience
-var ambience_level := 2
-var last_audible_ambience := 2
+var ambience_volume := 100
+var last_audible_ambience := 100
 var garden := Garden.new()
 var postcard := Postcard.new()
 var camera: Camera3D
@@ -169,6 +172,7 @@ var yaw := PI
 var pitch := 0.38
 var touches: Dictionary[int, Vector2] = {}
 var touch_buttons: Dictionary[int, Button] = {}
+var button_touch_starts: Dictionary[int, Vector2] = {}
 var scroll_pointer := -1
 var touch_scroll: ScrollContainer
 var scroll_touch_start := Vector2.ZERO
@@ -225,6 +229,7 @@ func _ready() -> void:
 	marker.set_layer_mask_value(Postcard.MARKER_LAYER,true)
 	marker.set_layer_mask_value(1,false)
 	hud = HUD.new()
+	hud.touch_layout = touch_layout
 	add_child(hud)
 	hud.assemble(residents,editor,city_name)
 	add_child(postcard)
@@ -234,6 +239,7 @@ func _ready() -> void:
 	hud.sky_opened.connect(_open_sky_postcard)
 	hud.ambience_toggled.connect(_toggle_ambience)
 	arcade_games = ArcadeGames.new()
+	arcade_games.touch_layout = touch_layout
 	arcade_games.assemble(hud.surface)
 	arcade_games.pong_finished.connect(_finish_pong)
 	arcade_games.mandarin_finished.connect(_finish_mandarin_roll)
@@ -265,6 +271,8 @@ func _ready() -> void:
 	hud.bunk_switch.pressed.connect(_switch_bunk)
 	hud.bedding_back.pressed.connect(_update_bed_picker)
 	hud.camera_turned.connect(_rotate_view)
+	hud.camera_tilted.connect(_tilt_view)
+	hud.camera_reset.connect(_reset_camera_view)
 	hud.home_action.connect(_home_action)
 	hud.chat_opened.connect(_open_chat)
 	hud.chat_target_picked.connect(_pick_chat_target)
@@ -283,6 +291,7 @@ func _ready() -> void:
 	hud.fridge_refill.connect(_refill_clicked_fridge)
 	hud.plushes_recycled.connect(_recycle_clicked_plushes)
 	hud.build_action.connect(_build_action)
+	get_viewport().size_changed.connect(_release_controls)
 	hud.intro_dismissed.connect(_dismiss_intro)
 	hud.intro_next.pressed.connect(_continue_building_intro)
 	hud.browse_catalog_category.connect(func(kind: String): _build_action(kind,true,true))
@@ -318,7 +327,7 @@ func _ready() -> void:
 		ambience = Ambience.new()
 		add_child(ambience)
 		ambience.setup(editor,garden)
-		_set_ambience_level(ambience_level)
+		_set_ambience_volume(ambience_volume)
 	home.pond_petal_watched.connect(garden.falling_petal)
 	editor.allow_layout_edit = _allow_structure_layout_edit
 	editor.placement_scope_error = _placement_scope_error
@@ -942,7 +951,7 @@ func _show_shape_tools(message := "") -> void:
 				message = "Place two furnished homes, one per story. Rotate to face the sidewalk."
 			else:
 				message = "Choose clear tiles for the furnished %s." % template.to_lower()
-			message += " Click to place, or tap twice on a touchscreen."
+			message += " Tap to preview, then tap the same tile to place." if touch_layout else " Click to place."
 		elif shape_draft.brush == "Pan":
 			message = "Drag to look around. Tap Pan again to draw."
 		elif not has_tiles and minimum != Vector2i.ZERO:
@@ -950,9 +959,9 @@ func _show_shape_tools(message := "") -> void:
 		elif not has_tiles:
 			message = "Tap for a rectangle, or drag to draw the outdoor area." if outdoor else "Tap for a rectangle, or drag to draw."
 		elif shape_draft.brush == "Trim space":
-			message = "Tap, right-click or drag along an edge to trim."
+			message = "Tap or drag along an edge to trim."
 		else:
-			message = "Click or drag to add space. Right-click or right-drag to trim."
+			message = "Tap or drag to add space. Choose Trim space to cut a corner."
 	hud.show_build_prompt(heading,message,1 if starter and not furnished else 0,warning)
 
 func _shape_stroke(start: Vector2, end: Vector2, tap: bool, released: bool) -> void:
@@ -1064,7 +1073,7 @@ func _show_entrance_step() -> void:
 	hud.story_up.disabled = true
 	hud.path_later.visible = entrance_step == "Path"
 	hud.edit_buttons["Undo"].visible = entrance_step == "Door"
-	hud.edit_buttons["Pan"].set_pressed_no_signal(entrance_panning)
+	hud.show_pan_active(entrance_panning)
 	_refresh_venue_guide()
 	if entrance_step == "Path":
 		build_preview_cell = null
@@ -1849,11 +1858,22 @@ func _build_action(action: String, choose_shag_colour := true, browse_all := fal
 		"Previous story","Next story","Type:"+editor.APARTMENTS,"Type:"+Facilities.SHARED_LOBBY,
 	]:
 		return
+	if action == "Confirm build preview":
+		_confirm_touch_build()
+		return
+	if action == "Cancel build preview":
+		_cancel_touch_build()
+		return
+	if action == "Clear build tool":
+		_clear_build_tool()
+		return
+	if building and action != "Rotate" and (build_finger != -1 or touch_build_preview != BuildPreview.NONE):
+		_cancel_touch_build()
 	if not entrance_step.is_empty():
 		match action:
 			"Pan":
 				entrance_panning = not entrance_panning
-				hud.edit_buttons["Pan"].set_pressed_no_signal(entrance_panning)
+				hud.show_pan_active(entrance_panning)
 				_cancel_build_gesture()
 				_show_entrance_prompt()
 				return
@@ -2071,12 +2091,8 @@ func _build_action(action: String, choose_shag_colour := true, browse_all := fal
 			set_view(View.TOWN)
 			return
 		"Rotate":
-			if category == "Move" and editor.is_resizable_edge(editor.source_key):
-				return
-			if category == "Move" and editor.moving and not editor.has_point and mouse_button != MOUSE_BUTTON_LEFT:
-				editor.rotate_in_place()
-			elif (category in PIECE_CATEGORIES and editor.tool != "Crosswalk") or _placing_rug() or editor.tool in editor.SOLID_WALL_DECOR or editor.moving:
-				editor.rotate_piece()
+			_rotate_build_piece()
+			return
 		"Fill":
 			if hud.catalog_all_items and editor.tool.is_empty():
 				return
@@ -2173,6 +2189,15 @@ func _build_browse_hint() -> String:
 		return "Choose an item or browse styles" if required_fixture.is_empty() else required_fixture + " · Choose an item"
 	return "Choose a piece or tap a building to edit it" if structure_type == Facilities.OUTDOORS else "Choose a piece"
 
+func _clear_build_tool() -> void:
+	_clear_pointers()
+	template = ""
+	room_assignment_type = ""
+	editor.filling = false
+	if not placement_category.is_empty():
+		_build_action(placement_category)
+	_deselect_build_tool()
+
 func _deselect_build_tool() -> void:
 	editor.cancel()
 	editor.tool = ""
@@ -2197,6 +2222,7 @@ func _show_build_tools() -> void:
 		hud.show_tools(category,_build_palette_options(category),editor.tool,"",required_fixture)
 	else:
 		hud.show_tools(placement_category,_build_palette_options(placement_category),placement_tool,category,required_fixture)
+	_refresh_build_rotation()
 
 func _sign_placement_hint() -> String:
 	if editor.tool == editor.Signs.CUSTOM_POSTER or editor.EntranceSigns.placards.has(editor.tool):
@@ -2395,17 +2421,17 @@ func set_view(next: int) -> void:
 	_update_camera()
 	_update_cutaways()
 
-func _set_ambience_level(value: int) -> void:
-	ambience_level = clampi(value,0,2)
-	if ambience_level > 0:
-		last_audible_ambience = ambience_level
+func _set_ambience_volume(value: int) -> void:
+	ambience_volume = clampi(value,0,100)
+	if ambience_volume > 0:
+		last_audible_ambience = ambience_volume
 	if ambience != null:
-		ambience.level = ambience_level
-	hud.ambience_button.text = "Mute ambience" if ambience_level > 0 else "Unmute ambience"
+		ambience.volume = ambience_volume
+	hud.ambience_button.text = "Mute ambience" if ambience_volume > 0 else "Unmute ambience"
 
 func _toggle_ambience() -> void:
-	_set_ambience_level(0 if ambience_level > 0 else last_audible_ambience)
-	ambience_changed.emit(ambience_level)
+	_set_ambience_volume(0 if ambience_volume > 0 else last_audible_ambience)
+	ambience_changed.emit(ambience_volume)
 
 func _open_postcard() -> void:
 	if postcard.active or showcasing or view not in [View.TOWN,View.FOLLOW]:
@@ -2453,6 +2479,16 @@ func _close_postcard() -> void:
 func _rotate_view(direction: int) -> void:
 	overhead_angle = wrapf(overhead_angle + direction * PI/4, -PI, PI)
 	editor.highlight(editor.NONE)
+	_update_camera()
+
+func _tilt_view(direction: int) -> void:
+	town_orbit_tilt = clampf(town_orbit_tilt + direction * deg_to_rad(10.0),deg_to_rad(-25.0),deg_to_rad(45.0))
+	_update_camera()
+
+func _reset_camera_view() -> void:
+	overhead_angle = 0.0
+	town_orbit_yaw = 0.0
+	town_orbit_tilt = 0.0
 	_update_camera()
 
 func _update_clinic_scales() -> void:
@@ -3101,7 +3137,7 @@ func _position_social_caption(caption: PanelContainer, at: Vector3, rise: float)
 		return
 	var screen := camera.unproject_position(at)
 	caption.visible = get_viewport().get_visible_rect().has_point(screen)
-	caption.position = screen-Vector2(caption.size.x*.5,caption.size.y+rise)
+	caption.global_position = screen-Vector2(caption.size.x*.5,caption.size.y+rise)
 
 func interaction_label() -> String:
 	return interaction_target().get("label","")
@@ -4045,7 +4081,7 @@ func _add_workplace_sign(id: String, center: Vector3, pieces: Array[Node3D], sto
 
 func _position_workplace_markers() -> void:
 	var available := view == View.TOWN and (not building or (category == "Pan" and template.is_empty()))
-	var viewport := get_viewport().get_visible_rect()
+	var viewport := hud.surface.get_global_rect()
 	var placed: Array[Rect2] = []
 	var story := _view_story()
 	for entry: Dictionary in workplace_signs.values():
@@ -4074,7 +4110,7 @@ func _position_workplace_markers() -> void:
 				break
 		sign.visible = viewport.encloses(bounds) and not placed.any(func(other): return other.intersects(bounds))
 		if sign.visible:
-			sign.position = bounds.position
+			sign.global_position = bounds.position
 			placed.append(bounds)
 
 func _update_restaurant_ranges() -> void:
@@ -4823,14 +4859,14 @@ func _position_loose_item_hint() -> void:
 			or camera.is_position_behind(loose_item_anchor):
 		_hide_loose_item_hint()
 		return
-	var bounds := get_viewport().get_visible_rect().grow(-8)
+	var bounds := hud.surface.get_global_rect().grow(-8)
 	var screen := camera.unproject_position(loose_item_anchor)
 	var panel := hud.loose_item_panel
 	panel.visible = bounds.has_point(screen)
 	var above := screen-Vector2(panel.size.x*.5,panel.size.y+12)
 	if above.y < bounds.position.y:
 		above.y = screen.y+12
-	panel.position = above.clamp(bounds.position,(bounds.end-panel.size).max(bounds.position))
+	panel.global_position = above.clamp(bounds.position,(bounds.end-panel.size).max(bounds.position))
 
 func _inspect_loose_item(at: Vector2) -> bool:
 	var model := _loose_item_at(at)
@@ -4985,6 +5021,7 @@ func _assemble_sign_text_modal() -> void:
 	sign_text_field.custom_minimum_size.y = 44
 	sign_text_field.max_length = editor.Signs.CAPTION_LIMIT
 	sign_text_field.accessibility_name = "Sign text"
+	sign_text_field.select_all_on_focus = true
 	sign_text_field.text_submitted.connect(func(_caption): _save_sign_text())
 	body.add_child(sign_text_field)
 	sign_text_status = hud._label(body,"",15)
@@ -5011,9 +5048,8 @@ func _open_sign_text(key: Vector4i) -> bool:
 	sign_text_field.placeholder_text = default_text
 	sign_text_status.hide()
 	sign_text_modal.show()
-	sign_text_field.grab_focus()
 	sign_text_field.caret_column = sign_text_field.text.length()
-	sign_text_field.select_all()
+	sign_text_field.grab_focus()
 	return true
 
 func _save_sign_text() -> void:
@@ -5109,10 +5145,11 @@ func _look(change: Vector2) -> void:
 func _clear_pointers() -> void:
 	_hide_loose_item_hint()
 	if building:
-		editor.cancel()
+		_cancel_build_gesture()
 	build_finger = -1
 	touches.clear()
 	touch_buttons.clear()
+	button_touch_starts.clear()
 	scroll_pointer = -1
 	touch_scroll = null
 	hud.release_creator_input()
@@ -5125,16 +5162,20 @@ func _clear_pointers() -> void:
 	hud.show_stick(false, Vector2.ZERO, Vector2.ZERO)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hud != null:
-		postcard.pointer = -1
-		postcard.touch_button = null
-		_clear_pointers()
-		if arcade_games != null and arcade_games.visible:
-			arcade_games.release_input()
-		if salon != null and salon.visible:
-			salon.release_input()
-		if custom_sign_editor != null and custom_sign_editor.visible:
-			custom_sign_editor.release_input()
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
+		_release_controls()
+
+func _release_controls() -> void:
+	if hud == null or not is_node_ready():
+		return
+	postcard.release_input()
+	_clear_pointers()
+	if arcade_games.visible:
+		arcade_games.release_input()
+	if salon.visible:
+		salon.release_input()
+	if custom_sign_editor.visible:
+		custom_sign_editor.release_input()
 
 func _input(event: InputEvent) -> void:
 	if hud != null and ((event is InputEventMouseButton and event.pressed)
@@ -5175,9 +5216,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if event.pressed:
 				if sign_text_field.get_global_rect().has_point(event.position):
-					sign_text_field.grab_focus()
-					sign_text_field.deselect()
-					sign_text_field.caret_column = sign_text_field.text.length()
+					HUD.focus_touch_field(sign_text_field)
 				else:
 					var button := hud.button_at(event.position,sign_text_modal)
 					if button != null:
@@ -5204,6 +5243,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseMotion and (not touches.is_empty() or touch_build_preview != BuildPreview.NONE):
 		return
 	if hud.creator.visible and (hud.handle_creator_preview_input(event) or hud.handle_creator_slider_touch(event)):
 		get_viewport().set_input_as_handled()
@@ -5219,6 +5261,9 @@ func _input(event: InputEvent) -> void:
 			if not event.pressed or hud.resident_dialog_panel.get_global_rect().has_point(event.position):
 				_touch(event)
 			get_viewport().set_input_as_handled()
+		elif event is InputEventScreenDrag:
+			_drag(event)
+			get_viewport().set_input_as_handled()
 		elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_TAB:
 			if hud.keep_resident_dialog_focus(event.shift_pressed):
 				get_viewport().set_input_as_handled()
@@ -5231,8 +5276,11 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event is InputEventScreenTouch:
 			if event.pressed and hud.creator_name.is_visible_in_tree() and hud.creator_name.get_global_rect().has_point(event.position):
-				hud.creator_name.grab_focus()
+				HUD.focus_touch_field(hud.creator_name)
 			_touch(event)
+			get_viewport().set_input_as_handled()
+		elif event is InputEventScreenDrag:
+			_drag(event)
 			get_viewport().set_input_as_handled()
 		return
 	if hud.residents_window.visible:
@@ -5242,6 +5290,9 @@ func _input(event: InputEvent) -> void:
 		elif event is InputEventScreenTouch:
 			if not event.pressed or _over_residents_ui(event.position):
 				_touch(event)
+			get_viewport().set_input_as_handled()
+		elif event is InputEventScreenDrag:
+			_drag(event)
 			get_viewport().set_input_as_handled()
 		elif event is InputEventMouseButton and not _over_residents_ui(event.position):
 			get_viewport().set_input_as_handled()
@@ -5261,7 +5312,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		_mouse_button(event)
 	elif event is InputEventMagnifyGesture or event is InputEventPanGesture:
-		if view not in [View.TOWN,View.FOLLOW] or hud.over_panel(event.position):
+		if view not in [View.TOWN,View.FOLLOW] or hud.over_panel(event.position) or not touches.is_empty():
 			return
 		if event is InputEventMagnifyGesture and event.factor > 0.0:
 			change_zoom(1.0 / event.factor)
@@ -5359,12 +5410,7 @@ func _input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 				elif building and (category in BUILD_EDIT_MODES or not editor.tool.is_empty() or editor.filling \
 						or selected_build_piece != editor.NONE or finish_key != editor.NONE or not template.is_empty()):
-					_clear_pointers()
-					template = ""
-					editor.filling = false
-					if not placement_category.is_empty():
-						_build_action(placement_category)
-					_deselect_build_tool()
+					_clear_build_tool()
 					get_viewport().set_input_as_handled()
 				elif (hud.light_panel.visible or hud.tree_light_panel.visible or hud.bed_panel.visible or hud.fridge_panel.visible or hud.plush_panel.visible or hud.orange_tree_panel.visible or hud.amenity_panel.visible
 						or hud.grocery_panel.visible or hud.stand_panel.visible or hud.facility_panel.visible):
@@ -5384,26 +5430,13 @@ func _input(event: InputEvent) -> void:
 func _handle_resident_scroll(event: InputEvent, scope: Control) -> bool:
 	if event is InputEventPanGesture:
 		var scroll := hud.picker_scroll_at(event.position,scope)
-		if scroll != null and scroll.get_v_scroll_bar().visible:
+		if scroll != null:
 			scroll.get_v_scroll_bar().value += event.delta.y*HUD.RESIDENT_ROW_HEIGHT
 			return true
 	if event is InputEventScreenTouch:
 		if event.pressed and scroll_pointer == -1:
 			hud.focus_picker_search(event.position,scope)
 			touch_scroll = hud.picker_scroll_at(event.position,scope)
-			if scope == null:
-				if hud.creator.visible:
-					touch_scroll = hud.creator_scroll if hud.creator_scroll.get_global_rect().has_point(event.position) else null
-				elif hud.type_scroll.is_visible_in_tree() and hud.type_scroll.get_global_rect().has_point(event.position):
-					touch_scroll = hud.type_scroll
-				elif (touch_scroll == null and hud.profile_scroll.is_visible_in_tree()
-						and hud.profile_scroll.get_global_rect().has_point(event.position)
-						and not (hud.chat_panel.visible and hud.chat_panel.get_global_rect().has_point(event.position))):
-					if (hud.friendship_scroll.is_visible_in_tree() and hud.friendship_scroll.get_v_scroll_bar().visible
-							and hud.friendship_scroll.get_global_rect().has_point(event.position)):
-						touch_scroll = hud.friendship_scroll
-					elif hud.profile_scroll.get_v_scroll_bar().visible:
-						touch_scroll = hud.profile_scroll
 			if touch_scroll != null:
 				scroll_pointer = event.index
 				scroll_touch_start = event.position
@@ -5412,12 +5445,15 @@ func _handle_resident_scroll(event: InputEvent, scope: Control) -> bool:
 			scroll_pointer = -1
 			touch_scroll = null
 	elif event is InputEventScreenDrag and event.index == scroll_pointer:
+		if not is_instance_valid(touch_scroll) or not touch_scroll.is_visible_in_tree():
+			return true
 		var distance: Vector2 = event.position - scroll_touch_start
 		if scroll_dragging:
 			touch_scroll.get_v_scroll_bar().value -= event.relative.y
 		elif distance.length() > 8.0:
 			scroll_dragging = true
 			touch_buttons.erase(event.index)
+			button_touch_starts.erase(event.index)
 			if salon.visible:
 				salon.release_input()
 			touch_scroll.get_v_scroll_bar().value -= distance.y
@@ -5471,6 +5507,7 @@ func _begin_build(at: Vector2) -> void:
 		editor.start_road(_ground(at))
 	else:
 		_aim_build(at)
+	_refresh_build_rotation()
 	hud.build_status.text = _build_browse_hint() if editor.tool.is_empty() and category not in BUILD_EDIT_MODES else editor.status
 
 func _grab_build_piece(at: Vector2, keep_tool := false) -> void:
@@ -5594,6 +5631,9 @@ func _move_to(start: Vector2, at: Vector2) -> void:
 
 func _drop_build_piece(start: Vector2, at: Vector2) -> void:
 	_move_to(start,at)
+	_commit_move_preview()
+
+func _commit_move_preview() -> void:
 	var destination := editor.target
 	editor.commit()
 	if editor.moving:
@@ -5605,6 +5645,7 @@ func _drop_build_piece(start: Vector2, at: Vector2) -> void:
 	if category != "Move":
 		editor.highlight(selected_build_piece)
 		editor.show_selected_access(selected_build_piece)
+	_refresh_build_rotation()
 	hud.show_rug_size(category)
 	hud.build_status.text = editor.status
 
@@ -5678,7 +5719,7 @@ func _sample_build_tool(at: Vector2) -> void:
 		_build_action("Eyedropper")
 		hud.build_status.text = "Sampled %s · Open a compatible structure to reuse it" % tool
 
-func _finish_placement(at: Vector2, dragged: bool) -> void:
+func _finish_placement(at: Vector2, dragged: bool, by_touch := false) -> void:
 	var start := mouse_start if _mouse_builds() else tap_start
 	if hud.over_panel(at):
 		_cancel_build_gesture()
@@ -5738,7 +5779,12 @@ func _finish_placement(at: Vector2, dragged: bool) -> void:
 		_shape_stroke(start if dragged else at,at,not dragged,true)
 		return
 	if dragged and ((category == "Move" and editor.moving) or _dragging_selected_piece()):
-		_drop_build_piece(start,at)
+		if by_touch and touch_layout:
+			_move_to(start,at)
+			touch_build_preview = BuildPreview.MOVE
+			_show_touch_build_review()
+		else:
+			_drop_build_piece(start,at)
 		return
 	var released_piece := editor.NONE
 	var painting_path := category == "Floor" and editor.tool in editor.OUTDOOR_SURFACES
@@ -5754,6 +5800,7 @@ func _finish_placement(at: Vector2, dragged: bool) -> void:
 		selected_build_piece = released_piece if released_piece == pressed_piece and editor.can_grab(released_piece) \
 			and not placing_over_rug and not editor.is_resizable_edge(released_piece) \
 			and (not _has_edit_scope() or _can_edit_piece(released_piece)) else editor.NONE
+		_refresh_build_rotation()
 	if not dragged and category == "Signs" and editor.custom_sign_copy.is_empty() and pressed_piece != editor.NONE \
 			and released_piece == pressed_piece:
 		var picked_name: String = editor.pieces[pressed_piece][0]
@@ -5796,10 +5843,14 @@ func _finish_placement(at: Vector2, dragged: bool) -> void:
 	elif category == "Move":
 		if editor.moving and not editor.is_resizable_edge(editor.source_key):
 			editor.show_selected_access(editor.source_key)
-			editor.status = "Drag to move. Right-click or use Rotate to turn."
+			editor.status = "Drag to move, or choose Rotate."
 	elif category == "Demolish":
 		if dragged:
 			editor.preview_demolition(_ground(start),_ground(at),_can_demolish_piece)
+			if by_touch and touch_layout and not editor.deletion.is_empty():
+				touch_build_preview = BuildPreview.DEMOLISH
+				_show_touch_build_review()
+				return
 		editor.demolish_stroke(_can_demolish_piece)
 	elif dragged and _placing_rug():
 		_build_drag(start,at)
@@ -5848,7 +5899,7 @@ func _show_selected_build_piece() -> void:
 		editor.show_selected_access(selected_build_piece)
 		if not editor.blocked_footprint:
 			editor.reset_preview()
-			editor.status = "Drag to move or right-click to rotate" if _can_edit_piece(selected_build_piece) else "Open the venue to edit this piece"
+			editor.status = "Drag to move, or choose Rotate." if _can_edit_piece(selected_build_piece) else "Open the venue to edit this piece"
 		hud.build_status.text = editor.status
 
 func _build_drag(start: Vector2, end: Vector2) -> void:
@@ -5873,6 +5924,7 @@ func _build_drag(start: Vector2, end: Vector2) -> void:
 			editor.cancel()
 	elif (category == "Move" and editor.moving) or _dragging_selected_piece():
 		_move_to(start,end)
+		_refresh_build_rotation()
 	elif editor.tool.is_empty():
 		return
 	elif category == "Street" and editor.tool == "Road":
@@ -5900,6 +5952,8 @@ func _mouse_builds() -> bool:
 		and template.is_empty() and room_assignment_type.is_empty() and venue_edit_mode.is_empty()))
 
 func _mouse_button(event: InputEventMouseButton) -> void:
+	if not touches.is_empty():
+		return
 	if not event.pressed:
 		if mouse_button == event.button_index:
 			var build_gesture := _mouse_builds()
@@ -5926,6 +5980,8 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 			if view != View.PLAY:
 				change_zoom(HUD.ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / HUD.ZOOM_STEP)
 		MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT:
+			if touch_build_preview != BuildPreview.NONE:
+				_cancel_touch_build()
 			mouse_button = event.button_index
 			mouse_start = event.position
 			if _mouse_builds():
@@ -5945,7 +6001,34 @@ func _rotate_at(at: Vector2) -> void:
 			if not _can_edit_piece(key):
 				return
 			editor.grab(key)
-	elif mouse_button != MOUSE_BUTTON_LEFT and editor.can_grab(selected_build_piece) and _can_edit_piece(selected_build_piece):
+	elif mouse_button == MOUSE_BUTTON_LEFT or not _can_rotate_selected_piece():
+		if editor.tool.is_empty() or editor.tool == "Crosswalk" \
+				or not (category in PIECE_CATEGORIES or _placing_wall_decoration() or _placing_rug()):
+			return
+		if editor.tool != "Road" or mouse_button != MOUSE_BUTTON_LEFT:
+			_aim_build(at)
+	_build_action("Rotate")
+
+func _can_rotate_selected_piece() -> bool:
+	return editor.can_grab(selected_build_piece) and not editor.is_resizable_edge(selected_build_piece) \
+		and _can_edit_piece(selected_build_piece)
+
+func _refresh_build_rotation() -> void:
+	if editor.moving or category == "Move":
+		hud.edit_buttons["Rotate"].disabled = not editor.moving or editor.is_resizable_edge(editor.source_key)
+	elif _can_rotate_selected_piece():
+		hud.edit_buttons["Rotate"].disabled = false
+
+func _rotate_build_piece() -> void:
+	var aiming := build_finger != -1 or mouse_button == MOUSE_BUTTON_LEFT or touch_build_preview == BuildPreview.MOVE
+	if editor.moving:
+		if editor.is_resizable_edge(editor.source_key):
+			return
+		if aiming:
+			editor.rotate_piece()
+		else:
+			editor.rotate_in_place()
+	elif not aiming and _can_rotate_selected_piece():
 		editor.grab(selected_build_piece,true)
 		editor.rotate_in_place()
 		selected_build_piece = editor.source_key
@@ -5954,31 +6037,55 @@ func _rotate_at(at: Vector2) -> void:
 		editor.highlight(selected_build_piece)
 		editor.show_selected_access(selected_build_piece)
 		editor.status = feedback
-		hud.build_status.text = feedback
-		return
-	elif not editor.tool.is_empty() and (category in PIECE_CATEGORIES or _placing_wall_decoration() or _placing_rug()) and editor.tool != "Crosswalk":
-		if editor.tool != "Road" or mouse_button != MOUSE_BUTTON_LEFT:
-			_aim_build(at)
+	elif not editor.tool.is_empty() and ((category in PIECE_CATEGORIES and editor.tool != "Crosswalk") \
+			or _placing_rug() or editor.tool in editor.SOLID_WALL_DECOR):
+		editor.rotate_piece()
 	else:
 		return
-	_build_action("Rotate")
+	hud.show_rug_size(category)
+	if touch_build_preview != BuildPreview.NONE:
+		_show_touch_build_review()
+	else:
+		hud.build_status.text = editor.status
+
+func _show_touch_build_review() -> void:
+	if touch_build_preview == BuildPreview.MOVE:
+		var valid := editor.moving and (editor.target != editor.NONE or not editor.room_resize_plan.is_empty() \
+			or not editor.stroke.is_empty() or not editor.deletion.is_empty())
+		hud.show_build_review("Place",valid)
+	else:
+		hud.show_build_review("Demolish %d" % editor.deletion.size())
+	hud.build_status.text = editor.status
+
+func _confirm_touch_build() -> void:
+	if touch_build_preview == BuildPreview.NONE or hud.build_confirm.disabled:
+		return
+	var preview := touch_build_preview
+	touch_build_preview = BuildPreview.NONE
+	hud.show_build_review()
+	if preview == BuildPreview.MOVE:
+		_commit_move_preview()
+	else:
+		editor.demolish_stroke(_can_demolish_piece)
+		hud.build_status.text = editor.status
+
+func _cancel_touch_build() -> void:
+	build_finger = -1
+	tap_possible = false
+	_cancel_build_gesture()
+	hud.show_rug_size(category)
 
 func _touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
 		if hud.creator.visible and not hud.creator.get_global_rect().has_point(event.position):
 			return
 		if hud.over_panel(event.position):
-			if building and not touches.is_empty():
-				build_finger = -1
-				tap_possible = false
-				_cancel_build_gesture()
-				hud.show_rug_size(category)
-				return
 			var button := hud.button_at(event.position)
 			if button != null:
 				touch_buttons[event.index] = button
+				button_touch_starts[event.index] = event.position
 			return
-		if view == View.DRESS:
+		if view == View.DRESS or mouse_button != MOUSE_BUTTON_NONE or touches.size() >= 2:
 			return
 		if view == View.PLAY:
 			if event.position.x < get_viewport().get_visible_rect().size.x * 0.5:
@@ -5995,35 +6102,47 @@ func _touch(event: InputEventScreenTouch) -> void:
 			touches[event.index] = event.position
 		else:
 			touches[event.index] = event.position
-			build_finger = event.index if touches.size() == 1 else -1
 			if building and touches.size() > 1:
-				_cancel_build_gesture()
-				hud.show_rug_size(category)
+				_cancel_touch_build()
 			tap_possible = touches.size() == 1
 			tap_start = event.position
-			if building and tap_possible and template.is_empty():
-				_begin_build(event.position)
+			if building and tap_possible and touch_build_preview == BuildPreview.NONE:
+				build_finger = event.index
+				if template.is_empty():
+					_begin_build(event.position)
 	elif touch_buttons.has(event.index):
 		var button: Button = touch_buttons[event.index]
 		touch_buttons.erase(event.index)
-		if not event.canceled and hud.button_at(event.position) == button:
+		var start: Vector2 = button_touch_starts.get(event.index,event.position)
+		button_touch_starts.erase(event.index)
+		if not event.canceled and start.distance_to(event.position) <= 12.0 \
+				and is_instance_valid(button) and hud.button_at(event.position) == button:
+			if building and button != hud.edit_buttons["Rotate"]:
+				if build_finger != -1 or _mouse_builds():
+					_cancel_touch_build()
+					mouse_button = MOUSE_BUTTON_NONE
 			button.pressed.emit()
 	else:
+		button_touch_starts.erase(event.index)
 		if touches.has(event.index):
-			if building and event.canceled:
-				_cancel_build_gesture()
-				hud.show_rug_size(category)
-			elif building and event.index == build_finger:
-				if not template.is_empty() and tap_possible and not hud.over_panel(event.position) \
+			var finishing_build := building and event.index == build_finger
+			var tap := tap_possible and tap_start.distance_to(event.position) <= 8.0
+			if view == View.PLAY:
+				tap = tap_possible and event.position.distance_to(touches[event.index]) <= 8.0
+			touches.erase(event.index)
+			tap_possible = false
+			if finishing_build:
+				build_finger = -1
+				if event.canceled:
+					_cancel_touch_build()
+					return
+				if not template.is_empty() and tap and not hud.over_panel(event.position) \
 						and build_preview_cell != editor.cell_at(_ground(event.position)):
 					_preview_furnished(event.position)
 				else:
-					_finish_placement(event.position,not tap_possible)
-			elif not building and not event.canceled and tap_possible and not hud.over_panel(event.position) \
-					and (view != View.PLAY or event.position.distance_to(touches[event.index]) <= 8.0):
+					_finish_placement(event.position,not tap,true)
+			elif not building and not event.canceled and tap and not hud.over_panel(event.position):
 				_select_at(event.position)
-			touches.erase(event.index)
-			tap_possible = false
 		if event.index == stick_pointer:
 			stick_pointer = -1
 			stick = Vector2.ZERO
@@ -6032,8 +6151,12 @@ func _touch(event: InputEventScreenTouch) -> void:
 			look_pointer = -1
 
 func _drag(event: InputEventScreenDrag) -> void:
-	if touch_buttons.has(event.index) and hud.button_at(event.position) != touch_buttons[event.index]:
-		touch_buttons.erase(event.index)
+	if touch_buttons.has(event.index):
+		var start: Vector2 = button_touch_starts.get(event.index,event.position)
+		if start.distance_to(event.position) > 12.0 or hud.button_at(event.position) != touch_buttons[event.index]:
+			touch_buttons.erase(event.index)
+			button_touch_starts.erase(event.index)
+		return
 	if view == View.PLAY and touches.has(event.index) and event.position.distance_to(touches[event.index]) > 8.0:
 		tap_possible = false
 	if event.index == stick_pointer:
@@ -6053,7 +6176,7 @@ func _drag(event: InputEventScreenDrag) -> void:
 				change_zoom(old_gap / new_gap)
 		elif touches.size() == 1 and (not tap_possible or event.position.distance_to(tap_start) > 8.0):
 			tap_possible = false
-			if not building or _build_panning() or not template.is_empty():
+			if not building or _build_panning() or not template.is_empty() or touch_build_preview != BuildPreview.NONE:
 				_pan(event.relative)
 			elif event.index == build_finger:
 				_build_drag(tap_start,event.position)
@@ -6063,6 +6186,9 @@ func _build_panning() -> bool:
 
 func _cancel_build_gesture() -> void:
 	editor.cancel()
+	touch_build_preview = BuildPreview.NONE
+	hud.show_build_review()
+	_refresh_build_rotation()
 	if entrance_step == "Path" and build_preview_cell != null:
 		build_preview_cell = null
 		shape_draft.display(shape_draft.tiles)
@@ -6153,6 +6279,6 @@ func _position_christmas_marker() -> void:
 	var position := christmas_parcel.position + Vector3.UP*.74
 	var point := camera.unproject_position(position)
 	var bounds := Rect2(point-christmas_marker.size*.5,christmas_marker.size)
-	christmas_marker.visible = overview and christmas_parcel.visible and not camera.is_position_behind(position) and get_viewport().get_visible_rect().encloses(bounds)
+	christmas_marker.visible = overview and christmas_parcel.visible and not camera.is_position_behind(position) and hud.surface.get_global_rect().encloses(bounds)
 	if christmas_marker.visible:
-		christmas_marker.position = bounds.position
+		christmas_marker.global_position = bounds.position

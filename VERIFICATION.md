@@ -29,9 +29,19 @@ The smoke script uses the main scene and passed 32 checks with the local STL hea
 
 The neutral clothing reference imported into Blender with working head, shoulder and hip pivots and both muzzle shape keys. The Linux executable opened the converted head from its adjacent `stl-fit` folder on the Mobile renderer.
 
-## Remaining iPad checks
+## iPad beta device checks
 
-After installing the Xcode build using the steps in the README, check landscape layout, one-finger pan, pinch, resident selection and buttons, camera switching, simultaneous left-thumb walking and right-side look, cancellation when interrupted, and the nearby bench action. Verify wall drawing, previews and cancellation, camera gestures during a build tool, placement and navigation feedback, and text entry in the resident creator. Run a furnished scene with about 12 visible moving residents and record frame rate in overhead and close-up views during travel and after edits, with a 30 fps minimum target. Record device model, OS, renderer, and any layout or input issues.
+On 2 December 2026, all 48 automated scenarios passed on Linux using Godot 4.7.2. The Mobile renderer displayed the iPad workshop and camera controls in a 1024 × 768 window. The unsigned iPad Xcode export passed checks for the iPad target, landscape orientations, launch screen, app icon, engine libraries, and privacy manifest. The exported game data opened the title, displayed the licences, and created and saved a city in a separate Linux run.
+
+The iPad-specific input regression runs with `godot --headless --fixed-fps 60 --path . --script tests/ipad_controls.gd`. It exercises touch rotation on a selected furnishing and during a drag, confirmed movement, area demolition and Undo, interruption by a pinch or backgrounding, and Postcard pinch and panel ownership. It also checks that the resident creator stays above a simulated keyboard.
+
+After signing and installing from Xcode, complete these on a physical iPad and record its model, OS, renderer, and build number.
+
+- Start and name a city with fingers alone. Open and dismiss the keyboard in the creator, resident search, and sign editors. Check that text and confirmation buttons stay visible. Try both landscape orientations and resize the window on iPadOS 26 or later.
+- Pan and pinch in Town and Build. Draw and trim a shape, place a furnished template, move and rotate a furnishing, and undo a demolition. Open a toolbar button with a finger still on the world and check that only the intended action runs.
+- Select a resident, switch to **Play as**, hold movement while looking around, and use a nearby fixture. Try the same controls after a system gesture or app switch. Check scrolling, the salon, arcade, and postcard saving to Files.
+- Quick-save, background, relaunch, and Resume. Install a newer build with the same bundle identifier and check that the city is still present.
+- On the oldest iPad the beta will support, test a busy furnished town with about 12 visible moving capybaras. Check overhead and close-up views during travel and after a build edit against the 30 fps target.
 
 The plot regression runs with `godot --headless --path . --script tests/plots.gd`. It exercises the home template, bed footprint, move, grouped wall placement, undo, independent plots and reload. The workshop was rendered with the Linux Mobile renderer.
 

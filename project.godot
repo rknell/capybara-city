@@ -18,6 +18,7 @@ window/size/window_height_override=700
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=0
+window/handheld/orientation.ios=4
 
 [input_devices]
 pointing/emulate_mouse_from_touch=false
@@ -25,4 +26,5 @@ pointing/emulate_mouse_from_touch=false
 [rendering]
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2
