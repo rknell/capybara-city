@@ -323,6 +323,8 @@ var sushi_loops := {}
 var movie_screens := {}
 var sushi_plates := Node3D.new()
 var lowered_walls := {}
+var cosmetic_surface_cache := {}
+var cosmetic_candidate_cache := {}
 var visible_story := -1
 var highest_story := 0
 # Existing layouts and routes still use stories while their build tools are parked.
@@ -4312,6 +4314,8 @@ func crossing_fits(cell: Vector2i, axis: int) -> bool:
 	return true
 
 func redraw(upgrade_fixtures := false) -> void:
+	cosmetic_surface_cache.clear()
+	cosmetic_candidate_cache.clear()
 	outdoor_areas.clear()
 	building_owner_at.clear()
 	for id: String in structures:
@@ -5178,6 +5182,9 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 	var n := Node3D.new()
 	parent.add_child(n)
 	if not ghost and not thumbnail:
+		# Parking and other direct redraws also replace live piece nodes.
+		cosmetic_surface_cache.clear()
+		cosmetic_candidate_cache.clear()
 		nodes[key] = n
 	var name_: String = item[0]
 	n.position = center(Vector2i(key.y,key.z))+Vector3.UP*(0.0 if name_ in Landscape.NATURAL else .06)
@@ -5721,3 +5728,49 @@ func add_wall_face(parent: Node3D, material: StandardMaterial3D, side: int, bott
 	face.material_override = material
 	parent.add_child(face)
 	return face
+
+## Visible solid parts, independent of intentionally simplified physics shapes.
+## Keep mesh references so door animation, cutaways and visibility apply immediately.
+func cosmetic_surfaces(key: Vector4i) -> Array:
+	if cosmetic_surface_cache.has(key):
+		return cosmetic_surface_cache[key]
+	var surfaces := []
+	if not nodes.has(key):
+		return surfaces
+	for mesh: MeshInstance3D in nodes[key].find_children("*","MeshInstance3D",true,false):
+		# Curved arches and thin decals must not become solid AABB masks.
+		if not (mesh.mesh is BoxMesh or mesh.mesh == Art.bevel or mesh.mesh is SphereMesh
+				or mesh.mesh is CylinderMesh or mesh.has_meta("cosmetic_kind")):
+			continue
+		var material := mesh.get_active_material(0) as BaseMaterial3D
+		if material != null and material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		var bounds := mesh.get_aabb()
+		if bounds.size.x*bounds.size.y*bounds.size.z < .00001:
+			continue
+		var kind: float = mesh.get_meta("cosmetic_kind",1.0)
+		var top: float = mesh.get_meta("cosmetic_inner_radius",0.0)
+		if mesh.mesh is SphereMesh:
+			kind = 2.0
+		elif mesh.mesh is CylinderMesh:
+			var radius: float = maxf(mesh.mesh.top_radius,mesh.mesh.bottom_radius)
+			if radius <= 0.0:
+				continue
+			kind = 3.0 + .1*mesh.mesh.bottom_radius/radius
+			top = mesh.mesh.top_radius/radius
+		surfaces.append({"mesh":weakref(mesh),"bounds":bounds,"kind":kind,"top":top})
+	cosmetic_surface_cache[key] = surfaces
+	return surfaces
+
+func cosmetic_candidates(cell: Vector2i) -> Array:
+	if cosmetic_candidate_cache.has(cell):
+		return cosmetic_candidate_cache[cell]
+	var candidates := []
+	for x in range(-3,4):
+		for z in range(-3,4):
+			for layer in [1,2,3,4,5,COUNTERTOP_LAYER]:
+				var key := Vector4i(0,cell.x+x,cell.y+z,layer)
+				if nodes.has(key):
+					candidates.append(key)
+	cosmetic_candidate_cache[cell] = candidates
+	return candidates

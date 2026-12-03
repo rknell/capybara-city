@@ -402,6 +402,7 @@ func _update_shot(delta: float) -> void:
 	var offset := Town.OVERHEAD_OFFSET.rotated(Vector3.UP,angle)
 	camera.look_at_from_position(focus+offset,focus)
 	town._update_cutaways()
+	town._update_resident_clipping(delta)
 	var cell := town.editor.cell_at(Vector3(target.x,0.0,target.z))
 	for area: Rect2i in roofs:
 		roofs[area].visible = (subject == null or not area.has_point(cell)) and (

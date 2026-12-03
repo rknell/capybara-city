@@ -20,6 +20,7 @@ var props := {}
 var water: ShaderMaterial
 var lighting_hour := -INF
 var routes: Routes
+var resident_clipping: Node
 
 func build(project: Movie) -> void:
 	for child in get_children():
@@ -35,6 +36,8 @@ func build(project: Movie) -> void:
 	neighborhood = Neighborhood.new()
 	add_child(neighborhood)
 	neighborhood.assemble()
+	resident_clipping = preload("res://scripts/resident_clipping.gd").new()
+	add_child(resident_clipping)
 	editor = Editor.new()
 	editor.path = ""
 	# Passive scenery stays still while the playhead is stopped or seeking.
@@ -138,6 +141,9 @@ func seek(shot_index: int, local_frame: int) -> void:
 		elif lens.mode == "follow" and eye.distance_squared_to(camera.position) > .001:
 			camera.look_at(eye)
 	environment_at(shot,seconds)
+	for model in actors.values():
+		if model.visible:
+			resident_clipping.update_resident(model,editor,0.0)
 	_display_captions(sample.dialogue)
 
 func environment_at(shot: Dictionary, seconds: float) -> void:

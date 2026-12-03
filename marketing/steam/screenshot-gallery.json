@@ -1,0 +1,77 @@
+[
+  {
+    "file": "city-01-full-landscaped-day.png",
+    "title": "A town full of little lives",
+    "description": "A complete landscaped example city, captured directly in the game."
+  },
+  {
+    "file": "city-03-full-landscaped-evening.png",
+    "title": "When the lanterns come on",
+    "description": "The same finished city in evening light."
+  },
+  {
+    "file": "activity-01-building-shape.png",
+    "title": "Make room for your next idea",
+    "description": "Redraw a home with the live shape-building tools."
+  },
+  {
+    "file": "activity-03-furniture-catalogue.png",
+    "title": "Find just the right piece",
+    "description": "The actual furniture catalogue: beds, baths, vanities and more."
+  },
+  {
+    "file": "activity-04-appliance-catalogue.png",
+    "title": "A kitchen, a bathroom, a little routine",
+    "description": "Appliance choices in the in-game build workshop."
+  },
+  {
+    "file": "activity-05-dressing.png",
+    "title": "A cardigan kind of day",
+    "description": "The live wardrobe, outfit thumbnails and capybara preview."
+  },
+  {
+    "file": "activity-06-makeup.png",
+    "title": "A little colour on those cheeks",
+    "description": "Paint and customise makeup in the native makeup editor."
+  },
+  {
+    "file": "activity-07-town-bus.png",
+    "title": "Take the scenic route",
+    "description": "The town bus, driver and surrounding neighbourhood."
+  },
+  {
+    "file": "activity-08-sunset-together.png",
+    "title": "Save a seat for a friend",
+    "description": "The sunset outing and shared-bench interaction."
+  },
+  {
+    "file": "activity-10-plush-claw.png",
+    "title": "One more try for a plushie",
+    "description": "The playable three-dimensional claw-machine activity."
+  },
+  {
+    "file": "activity-11-mandarin-roll.png",
+    "title": "A little arcade detour",
+    "description": "The playable Mandarin Roll minigame."
+  },
+  {
+    "file": "city-02-busy-neighbourhood.png",
+    "title": "The neighbourhood, up close",
+    "description": "A closer view of a decorated, inhabited town."
+  },
+  {
+    "file": "city-04-glowing-gardens.png",
+    "title": "A quiet glow after a busy day",
+    "description": "Garden lights and the finished neighbourhood after dark."
+  },
+  {
+    "file": "scene-01.png",
+    "title": "Coffee with the neighbours",
+    "description": "Live caf\u00e9 service in the example town."
+  },
+  {
+    "file": "scene-02.png",
+    "title": "Room to play",
+    "description": "Residents and playground equipment."
+  }
+]

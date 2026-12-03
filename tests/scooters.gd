@@ -79,6 +79,28 @@ func run() -> void:
 		"the parked scooter keeps its exact position within the tile")
 	check(town.editor.pieces.get(parking_key,[""])[0] == town.editor.BASKET_SCOOTER,
 		"the scooter keeps its design when parked")
+	# Parking near a tile corner must not hide a scooter from nearby riders.
+	var corner_tile := Vector2i(20,8)
+	var corner_key := Vector4i(0,20,8,1)
+	var corner_position := town.editor.center(corner_tile)+Vector3(.35,0,.35)
+	var corner_item := [scooter_tool,0,Vector3(.35,0,.35)]
+	check(town.editor.park_scooter(Vector4i(0,12,8,1),corner_key,corner_item),"park a scooter near a tile corner")
+	rider.position = town.editor.center(corner_tile)-Vector3(.35,0,.35)
+	check(town._nearby_scooter(rider,true) == corner_key,"automatic pickup finds a scooter anywhere on the same tile")
+	rider.position = corner_position+Vector3(.15,0,.15)
+	check(town._nearby_scooter(rider,true) == town.editor.NONE,"automatic pickup ignores a scooter across a tile corner")
+	check(town._nearby_scooter(rider) == corner_key,"a parked scooter remains available across a diagonal tile boundary")
+	var rider_cell := town.editor.cell_at(rider.position)
+	var barriers := [town.editor.edge_key(rider_cell,rider_cell+Vector2i.UP),town.editor.edge_key(rider_cell,rider_cell+Vector2i.LEFT)]
+	for barrier in barriers:
+		town.editor.pieces[barrier] = ["Wall",0]
+	check(town._nearby_scooter(rider) == town.editor.NONE,"pickup respects walls around a nearby parked scooter")
+	for barrier in barriers:
+		town.editor.pieces.erase(barrier)
+	rider.position = corner_position+Vector3(.82,0,0)
+	check(town._nearby_scooter(rider) == corner_key,"a parked scooter remains available across two tile boundaries")
+	# Restore this scooter for the walking-through-pavers check below.
+	check(town.editor.park_scooter(corner_key,Vector4i(0,12,8,1),[scooter_tool,0]),"return the test scooter to the pavers")
 
 	var next_rider := town.residents[1]
 	rider.position = Vector3(-12,0,3)
@@ -90,20 +112,103 @@ func run() -> void:
 	town.set_view(Town.View.TOWN)
 	check(not next_rider.riding_scooter and not town.scooter_rides.has(next_rider),"returning to Town parks the scooter")
 	var route_riders := [town.residents[1],town.residents[2]]
-	for index in route_riders.size():
-		var member: CharacterBody3D = route_riders[index]
-		var tile := Vector2i(14+index*2,8)
-		var target := tile+Vector2i.DOWN
-		member.position = town.editor.center(tile)
-		check(town.home.routines[member].route_to(town.editor.center(target),"Short trip"),"the short outdoor route is reachable")
-	await physics_frame
-	await physics_frame
-	check(route_riders.all(func(member): return member.riding_scooter),"two capybaras independently pick up nearby scooters for one-tile trips")
-	for frame in 15:
+	var member = route_riders[0]
+	var member_routine = town.home.routines[member]
+	var pickup_tile := Vector2i(14,8)
+	member.position = town.editor.center(pickup_tile)
+	for squares in [1,3,5]:
+		check(member_routine.route_to(town.editor.center(pickup_tile+Vector2i.DOWN*squares),"Short trip"),"short route is reachable")
+		var original_route: Array = member_routine.waypoints.duplicate()
+		town._scooter_route_step(member,pickup_tile+Vector2i.DOWN)
+		check(not member.riding_scooter,"a journey of %d squares stays on foot" % squares)
+		check(member_routine.waypoints == original_route,"short journeys keep their route")
+	member.position = town.editor.center(pickup_tile+Vector2i.LEFT)
+	check(member_routine.route_to(town.editor.center(Vector2i(13,13)),"Short adjacent trip"),"five-square adjacent route is reachable")
+	var short_adjacent: Array = member_routine.waypoints.duplicate()
+	check(not town._scooter_route_step(member,Vector2i(13,9)) and member_routine.waypoints == short_adjacent,
+		"a five-square journey never adds a pickup detour")
+	check(member_routine.route_to(town.editor.center(Vector2i(13,16)),"Passing beside a scooter"),"adjacent route is reachable")
+	var side_key := Vector4i(0,14,8,1)
+	var other_side_key := Vector4i(0,12,8,1)
+	town.editor.ridden_scooter_keys[side_key] = true
+	town.editor.ridden_scooter_keys[other_side_key] = true
+	check(not town._scooter_route_step(member,Vector2i(13,9)),"pickup detours skip scooters already in use")
+	town.editor.ridden_scooter_keys.erase(side_key)
+	var blocked_pickup := town.editor.edge_key(Vector2i(13,8),pickup_tile)
+	town.editor.pieces[blocked_pickup] = ["Wall",0]
+	check(not town._scooter_route_step(member,Vector2i(13,9)),"pickup detours never cross a wall")
+	town.editor.pieces.erase(blocked_pickup)
+	town.editor.ridden_scooter_keys.erase(other_side_key)
+	check(town._scooter_route_step(member,Vector2i(13,9)),"an adjacent scooter adds a one-tile pickup detour")
+	check(not member.riding_scooter and member_routine.waypoints[1] == town.editor.center(pickup_tile),
+		"residents walk onto the adjacent tile before mounting")
+	var detour_mounted := false
+	for frame in 240:
 		await physics_frame
-	check(route_riders.all(func(member): return not member.riding_scooter),"autonomous riders park on arrival")
-	check(town.editor.pieces.get(Vector4i(0,14,9,1),[""])[0] == town.editor.CRUISER_SCOOTER
-		and town.editor.pieces.get(Vector4i(0,16,9,1),[""])[0] == town.editor.SPORT_SCOOTER,"each scooter stays at its rider's destination")
+		if member.riding_scooter and not detour_mounted:
+			detour_mounted = true
+			check(town.editor.cell_at(member.position) == pickup_tile,"the detour mounts on the scooter tile")
+		if member_routine.waypoints.is_empty():
+			break
+	await physics_frame
+	check(detour_mounted and member.position.distance_to(town.editor.center(Vector2i(13,16))) < .1,
+		"a one-tile pickup detour still reaches the original destination")
+	check(town.editor.park_scooter(Vector4i(0,13,16,1),Vector4i(0,14,8,1),[town.editor.CRUISER_SCOOTER,0]),
+		"restore the scooter after the adjacent pickup")
+	member.position = town.editor.center(pickup_tile)
+	check(member_routine.route_to(town.editor.center(Vector2i(14,14)),"Long trip"),"long route is reachable")
+	var reserved_key := Vector4i(0,14,8,1)
+	town.editor.ridden_scooter_keys[reserved_key] = true
+	town._scooter_route_step(member,Vector2i(14,9))
+	check(not member.riding_scooter,"residents skip scooters already in use")
+	town.editor.ridden_scooter_keys.erase(reserved_key)
+	member.position = town.editor.center(Vector2i(14,6))
+	check(member_routine.route_to(town.editor.center(Vector2i(14,14)),"Passing a scooter"),"route through the scooter tile is reachable")
+	var passing_route: Array = member_routine.waypoints.duplicate()
+	var picked_up := false
+	for frame in 180:
+		await physics_frame
+		check(member_routine.waypoints.all(func(point): return point in passing_route),"passing pickup preserves the original route")
+		if member.riding_scooter and not picked_up:
+			picked_up = true
+			check(town.editor.cell_at(member.position) == pickup_tile,"pickup happens only on entering the scooter's tile")
+		if member_routine.waypoints.is_empty():
+			break
+	await physics_frame
+	check(picked_up and not member.riding_scooter,"a passing resident rides the scooter and parks on arrival")
+	check(town.editor.park_scooter(Vector4i(0,14,14,1),reserved_key,[town.editor.CRUISER_SCOOTER,0]),"restore the passing scooter for repeated trips")
+	for index in route_riders.size():
+		var route_member: CharacterBody3D = route_riders[index]
+		var tile := Vector2i(14+index*2,8)
+		route_member.position = town.editor.center(tile)
+		check(town.home.routines[route_member].route_to(town.editor.center(tile+Vector2i.DOWN*6),"Long trip"),"the six-square route is reachable")
+	await physics_frame
+	await physics_frame
+	check(route_riders.all(func(resident): return resident.riding_scooter),"two residents pick up same-tile scooters for six-square trips")
+	for frame in 100:
+		await physics_frame
+		if route_riders.all(func(resident): return town.home.routines[resident].waypoints.is_empty()):
+			break
+	await physics_frame
+	check(route_riders.all(func(resident): return not resident.riding_scooter),"autonomous riders park on arrival")
+	check(town.editor.pieces.get(Vector4i(0,14,14,1),[""])[0] == town.editor.CRUISER_SCOOTER
+		and town.editor.pieces.get(Vector4i(0,16,14,1),[""])[0] == town.editor.SPORT_SCOOTER,"each scooter stays at its rider's destination")
+	for trip in 20:
+		for index in route_riders.size():
+			var route_member: CharacterBody3D = route_riders[index]
+			var target := Vector2i(14+index*2,8 if trip%2 == 0 else 14)
+			check(town.home.routines[route_member].route_to(town.editor.center(target),"Repeat scooter trip"),"repeat route is reachable")
+		await physics_frame
+		await physics_frame
+		check(route_riders.all(func(resident): return resident.riding_scooter),"parked scooters are reused on trip %d" % trip)
+		for frame in 100:
+			await physics_frame
+			if route_riders.all(func(resident): return town.home.routines[resident].waypoints.is_empty()):
+				break
+		await physics_frame
+		check(route_riders.all(func(resident): return not resident.riding_scooter),"repeat riders park on arrival")
+		check(town.scooter_rides.is_empty() and town.editor.ridden_scooter_keys.is_empty(),"parking releases every scooter reservation")
+		check(scooter_keys(town).size() == styles.size(),"repeated rides preserve every scooter")
 
 	check(town.editor.pieces.get(Vector4i(0,path_tile.x,path_tile.y,0),[""])[0] == "Pavers"
 		and town.editor.pieces.get(Vector4i(0,path_tile.x,path_tile.y,1),[""])[0] == scooter_tool
@@ -126,6 +231,17 @@ func run() -> void:
 	var editor := reopened.editor
 	check(editor.nodes.has(parking_key) and editor.nodes[parking_key].position.is_equal_approx(parked),
 		"the scooter stays parked after reopening the city")
+	rider = reopened.residents[0]
+	rider.position = parked
+	reopened.pick_resident(rider)
+	reopened.set_view(Town.View.PLAY)
+	for trip in 3:
+		check(reopened.interaction_label() == "Ride e-scooter","a saved scooter remains available after reopening")
+		reopened.hud.interacted.emit()
+		check(rider.riding_scooter,"a saved scooter can be ridden repeatedly")
+		reopened.hud.interacted.emit()
+		check(not rider.riding_scooter and editor.ridden_scooter_keys.is_empty(),"a saved scooter is released after every ride")
+	reopened.set_view(Town.View.TOWN)
 	var heading: float = editor.nodes[parking_key].rotation.y
 	editor.grab(parking_key,true)
 	editor.rotate_in_place()
@@ -135,7 +251,15 @@ func run() -> void:
 	editor.demolish(parking_key)
 	check(parking_key not in scooter_keys(reopened) and scooter_keys(reopened).size() == 3,
 		"the relocated scooter can be demolished at the new location")
+	editor.tool = "Road"
+	editor.start_road(editor.center(Vector2i(1,8)))
+	editor.extend_road(editor.center(Vector2i(6,8)))
+	editor.commit()
 	check(not editor.structure_template(Vector2i(1,1),Town.Facilities.HOME).is_empty(),"the test cottage was built")
+	editor.tool = "Pavers"
+	for y in range(4,8):
+		editor.aim(editor.center(Vector2i(3,y)))
+		editor.commit()
 	editor.tool = scooter_tool
 	place_scooter(reopened,Vector2i(3,4))
 	var doorstep := editor.center(Vector2i(3,4))
@@ -157,6 +281,59 @@ func run() -> void:
 		"entering the cottage dismounts the rider")
 	check(scooter_keys(reopened).all(func(key): return not editor.roof_at(0).has(Vector2i(key.y,key.z))),
 		"the scooter stays outside the cottage")
+	reopened.set_view(Town.View.TOWN)
+	reopened.home.next_decision = 10000.0
+	var routine = reopened.home.routines[rider]
+	check(routine.route_to(editor.center(Vector2i(12,6)),"Leaving the cottage"),"the resident can route out of the cottage")
+	var remounted := false
+	for frame in 180:
+		await physics_frame
+		remounted = remounted or rider.riding_scooter
+		if routine.waypoints.is_empty():
+			break
+	check(remounted,"a resident reuses the parked scooter when leaving a building")
+	# A scooter beside the exit must never divert the resident's route.
+	reopened._park_scooter(rider)
+	routine.queue.clear()
+	routine.stop_using()
+	rider.stand()
+	var source: Vector4i = scooter_keys(reopened).filter(func(key): return editor.pieces[key][0] == scooter_tool and key != Vector4i(0,12,8,1)).front()
+	check(editor.park_scooter(source,Vector4i(0,1,4,1),[scooter_tool,0]),"park beside the entrance")
+	rider.position = editor.center(Vector2i(3,3))
+	check(routine.route_to(editor.center(Vector2i(12,4)),"Leaving after a visit"),"route out past the side parking")
+	var expected_route: Array = routine.waypoints.duplicate()
+	remounted = false
+	for frame in 420:
+		await physics_frame
+		remounted = remounted or rider.riding_scooter
+		check(routine.waypoints.all(func(point): return point in expected_route),"leaving a building never adds a scooter detour")
+		if routine.waypoints.is_empty():
+			break
+	check(not remounted,"a resident leaving a building ignores scooters off their route")
+	check(routine.waypoints.is_empty() and rider.position.distance_to(editor.center(Vector2i(12,4))) < .1,
+		"the resident reaches their original destination on foot")
+
+	for visit in 3:
+		reopened._park_scooter(rider)
+		routine.queue.clear()
+		routine.stop_using()
+		rider.stand()
+		source = scooter_keys(reopened).filter(func(key): return editor.pieces[key][0] == scooter_tool and key != Vector4i(0,12,8,1)).front()
+		check(editor.park_scooter(source,Vector4i(0,2,4,1),[scooter_tool,0]),"park one tile beside the front door")
+		rider.position = editor.center(Vector2i(3,3))
+		check(routine.route_to(editor.center(Vector2i(12,4)),"Leaving after a visit"),"route out past the adjacent parking")
+		remounted = false
+		for frame in 420:
+			await physics_frame
+			if rider.riding_scooter and not remounted:
+				remounted = true
+				check(editor.cell_at(rider.position) == Vector2i(2,4),"front-door pickup mounts on the adjacent tile")
+			if routine.waypoints.is_empty():
+				break
+		await physics_frame
+		check(remounted and not rider.riding_scooter,"the adjacent scooter is reused after building visit %d" % visit)
+		check(rider.position.distance_to(editor.center(Vector2i(12,4))) < .1,"the front-door pickup preserves the original destination")
+
 	reopened.queue_free()
 	await process_frame
 	for suffix in [".home",".plots",".wardrobe"]:

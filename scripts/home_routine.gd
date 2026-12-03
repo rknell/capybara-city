@@ -4108,7 +4108,9 @@ func walk_route(delta: float, speed := 1.0) -> bool:
 		resident.velocity = Vector3.ZERO
 		return true
 	if not home.is_player_controlled(resident) and home.scooter_route_step.is_valid():
-		home.scooter_route_step.call(resident,target)
+		if home.scooter_route_step.call(resident,target):
+			resident.walk(Vector3.ZERO,delta)
+			return true
 	var travel_speed := Resident.SCOOTER_SPEED if resident.riding_scooter else Resident.WALK_SPEED
 	resident.walk(difference.limit_length(travel_speed*delta*speed)/(travel_speed*delta),delta)
 	roll_trolley(delta)

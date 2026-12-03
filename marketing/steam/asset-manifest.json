@@ -1,0 +1,318 @@
+{
+  "prepared": "2026-12-02",
+  "release_type": "full_release",
+  "short_description_characters": 247,
+  "assets": [
+    {
+      "file": "assets/capsules/header.png",
+      "bytes": 544627,
+      "sha256": "4d12d484a224c08258f2db5c43872963c6fcefd88b4c41d8854c4a9b6edd0b86",
+      "dimensions": [
+        920,
+        430
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/capsules/library-capsule.png",
+      "bytes": 662587,
+      "sha256": "58c02279bd40479141c1278acc9c276531d9945ed847f2e0af912c8c814467b0",
+      "dimensions": [
+        600,
+        900
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/capsules/library-header.png",
+      "bytes": 544627,
+      "sha256": "4d12d484a224c08258f2db5c43872963c6fcefd88b4c41d8854c4a9b6edd0b86",
+      "dimensions": [
+        920,
+        430
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/capsules/library-hero.png",
+      "bytes": 2161481,
+      "sha256": "5bf4f3e7d959e9887d195f1ee9c9f1a30cf80296786b3249903a1aa60f30067a",
+      "dimensions": [
+        3840,
+        1240
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/capsules/library-logo.png",
+      "bytes": 60447,
+      "sha256": "5bfc95729d6920a4af330d6e9d84c83030177d0fd8288b91db549897e869238d",
+      "dimensions": [
+        1280,
+        720
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/capsules/main.png",
+      "bytes": 1174066,
+      "sha256": "20c9034e5e12377db992dea881fe5e143ce20010ce6f861fe5a93cccbe031e30",
+      "dimensions": [
+        1232,
+        706
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/capsules/small.png",
+      "bytes": 74227,
+      "sha256": "83a39880181067b8747fbd0d99bf70b8b292e43924f4f03e17173ed795287d41",
+      "dimensions": [
+        462,
+        174
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/capsules/vertical.png",
+      "bytes": 822582,
+      "sha256": "d80240d13eb63981736f199e28567e782c869e68c764bb504b93ebfb58bca7f0",
+      "dimensions": [
+        748,
+        896
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/key-art/splash-key-art-v2.png",
+      "bytes": 1905750,
+      "sha256": "b50e80dedde92baf2f9c24d3aabe55cfac967e34b9d7db9fca507bd49f188fcb",
+      "dimensions": [
+        1536,
+        1024
+      ],
+      "status": "review_candidate",
+      "provenance": "Built-in ImageGen; references: existing boot splash and app icon; promotional art only"
+    },
+    {
+      "file": "assets/launch-page/blossom-crossing-dusk.webp",
+      "bytes": 62088,
+      "sha256": "96c57c100fc9831dd4339fc15cc45880ec1e4beaf12e9aec2aa471db12c05ed4",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/blossom-crossing.webp",
+      "bytes": 111322,
+      "sha256": "3fc7b3ba1605eecff8b0c042d2ff2cc72a1a998331ff4f586c2b3d753e1c3672",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/build-workshop.webp",
+      "bytes": 71660,
+      "sha256": "2a7fcca2060637130f360de3082e0415f0b190fe73750759efdb45150d3294e9",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/cafe-trailer.webp",
+      "bytes": 69930,
+      "sha256": "145ff9e107a4834d1cf210119bc98805cb7529eef85af9aeb72455d1e21e54c3",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/cafe.webp",
+      "bytes": 62658,
+      "sha256": "ae1259870be34986e46916f5352195f5e2d1e3b4e71fba85778897a8711ab8cd",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/cinematic-v4-probe.txt",
+      "bytes": 812,
+      "sha256": "34c4f4c7112f071715d2a392b37a84432d8cb0e75e125e22098bad027aeef539",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/cinematic-v4.mp4",
+      "bytes": 4296500,
+      "sha256": "61aa7abaa54614a26c9637210376a1b073572a6ce6288e97ad344b83cb578675",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/gameplay-v3-probe.txt",
+      "bytes": 815,
+      "sha256": "8bbf84c1a41dbfc5ca878225f865c5953a76de0658846b2a5f67eb5915957e26",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/gameplay-v3.mp4",
+      "bytes": 6705572,
+      "sha256": "0e8a761784af1a53478e8a6aceff366412a4ab6f7b532bb7a811903c3e3dc674",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/garden.webp",
+      "bytes": 64316,
+      "sha256": "b3cbeead291b5b99e69193f60e5f279dcfdc56dde3bf1bf9ed63b1bc6011e543",
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/launch-page/icon.png",
+      "bytes": 18959,
+      "sha256": "e6616c9c96274ffc8846402dbdd9a9e9d68e61b251ab530faeabb40809cc5cd2",
+      "dimensions": [
+        96,
+        96
+      ],
+      "status": "existing_launch_source"
+    },
+    {
+      "file": "assets/screenshots/activity-01-building-shape.png",
+      "bytes": 1399914,
+      "sha256": "b152b04137bca774cdb65c50fccd6d947c6f58d6d1c118fc5c6b30b011ecf123",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/activity-03-furniture-catalogue.png",
+      "bytes": 1147348,
+      "sha256": "4691310373ccbc8c0cf620ac02cb2209f7ff176f80721345ab563bc2c0ce5a19",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/activity-04-appliance-catalogue.png",
+      "bytes": 1142332,
+      "sha256": "d76d11c17b723c399e32be472a5ff0aa54d3782008a9a1157bb147facbfa241a",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/activity-05-dressing.png",
+      "bytes": 940118,
+      "sha256": "c2bfda4cdbc3728de050525c6be27f407183c271a16f131ca427b18e68b35368",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/activity-06-makeup.png",
+      "bytes": 997951,
+      "sha256": "5f92e1870af7c0cdc38213712fc780eb0020f531ab19fae9c608b603493b1b84",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/activity-07-town-bus.png",
+      "bytes": 1297813,
+      "sha256": "d568739c6636f90147fe4e03bc1a2b051a4c9d422787b247abf1c9074d74f0de",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/activity-08-sunset-together.png",
+      "bytes": 1082020,
+      "sha256": "dde58d0a6c7dee920855ed63a9d5e460c6e451626ab3de7ee4e51aa3dc6729c4",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/activity-10-plush-claw.png",
+      "bytes": 708956,
+      "sha256": "72fbcc6b3601caac6071533b60d7ab90ab2f1462318b9e7d5f1c051df7e6c301",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/activity-11-mandarin-roll.png",
+      "bytes": 539197,
+      "sha256": "7817491a09b0987f722ee3071e21706ac266f29a650ba087cf104ae31446df74",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/city-01-full-landscaped-day.png",
+      "bytes": 3040585,
+      "sha256": "8bb62d7ed30116b4c8172053e12418a442bcb47393ac67a987e5fc8e4016d81a",
+      "dimensions": [
+        2560,
+        1440
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/city-02-busy-neighbourhood.png",
+      "bytes": 3179647,
+      "sha256": "778a5c1993dac44f04746f04dc86cdb0b69f4a4afca318ed3896aa78c98cfa1c",
+      "dimensions": [
+        2560,
+        1440
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/city-03-full-landscaped-evening.png",
+      "bytes": 2979816,
+      "sha256": "b8d133c8449f74d2afa88a50f85d769f322d269f09271bd6532ddab7276dd1f9",
+      "dimensions": [
+        2560,
+        1440
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/city-04-glowing-gardens.png",
+      "bytes": 3182307,
+      "sha256": "82b6b88636c0c598337406843f63f7a2d9964c91cbc02d9236bcdebf9962b086",
+      "dimensions": [
+        2560,
+        1440
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/scene-01.png",
+      "bytes": 947680,
+      "sha256": "e75577636911cac3848c39bcd4d795bb8b69c0e772b8aebc1bc1baaf36d0b42e",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/screenshots/scene-02.png",
+      "bytes": 767364,
+      "sha256": "f8db45480cf21766cc91f59a20fcd92f8b33f08a693557239f31d7fa65c9e2ec",
+      "dimensions": [
+        1920,
+        1080
+      ],
+      "status": "review_candidate"
+    }
+  ]
+}

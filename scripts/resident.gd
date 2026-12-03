@@ -90,6 +90,7 @@ var workwear_preferences := {}
 var clothing_mesh: Node3D
 var accessory_mesh: Node3D
 var visual_base := Node3D.new()
+var cosmetic_clearance := Node3D.new()
 var visual: Node3D
 var body: Node3D
 var head_joint: Node3D
@@ -146,7 +147,9 @@ func assemble(label: String, coat: String, _muzzle: String, outfit: Vector2i, ch
 	visual = Node3D.new()
 	visual.scale = Vector3.ONE * size
 	add_child(visual_base)
-	visual_base.add_child(visual)
+	cosmetic_clearance.name = "CosmeticClearance"
+	visual_base.add_child(cosmetic_clearance)
+	cosmetic_clearance.add_child(visual)
 	body = DollBody.instantiate()
 	body.position.y = -LEG_DROP
 	if doll_torso_skin == null:

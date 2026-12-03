@@ -40,6 +40,7 @@ enum BuildPreview { NONE, MOVE, DEMOLISH }
 
 var home := preload("res://scripts/home_life.gd").new()
 var editor := preload("res://scripts/plot_editor.gd").new()
+var resident_clipping := preload("res://scripts/resident_clipping.gd").new()
 var neighborhood := Neighborhood.new()
 var daylight := -1.0
 var mayor_build_type := ""
@@ -197,11 +198,13 @@ var stick := Vector2.ZERO
 var inspected_loose_item: Node3D
 var loose_item_anchor := Vector3.ZERO
 var scooter_rides: Dictionary[Resident, Dictionary] = {}
+var scooter_pickups: Dictionary[Resident, Vector2i] = {}
 
 func _ready() -> void:
 	add_child(neighborhood)
 	neighborhood.assemble()
 	add_child(editor)
+	add_child(resident_clipping)
 	add_child(shape_draft)
 	editor.set_build_preview_sun(neighborhood.sun)
 	editor.open()
@@ -3145,6 +3148,7 @@ func _process(delta: float) -> void:
 		return
 	_update_camera()
 	_update_cutaways()
+	_update_resident_clipping(delta)
 	_position_workplace_markers()
 	_position_christmas_marker()
 	_update_speech_bubbles()
@@ -3256,7 +3260,7 @@ func _position_social_caption(caption: PanelContainer, at: Vector3, rise: float)
 func interaction_label() -> String:
 	return interaction_target().get("label","")
 
-func _nearby_scooter(rider: Resident) -> Vector4i:
+func _nearby_scooter(rider: Resident, same_tile_only := false) -> Vector4i:
 	if showcasing or building or shared_guest or shared_activity.is_valid():
 		return editor.NONE
 	var routine = home.routines[rider]
@@ -3266,12 +3270,27 @@ func _nearby_scooter(rider: Resident) -> Vector4i:
 	if editor.story_of(cell) != 0 or editor.roof_at(0).has(cell):
 		return editor.NONE
 	var nearest := editor.NONE
-	var best := .92*.92
-	for step: Vector2i in [Vector2i.ZERO]+editor.STEPS:
-		var spot := cell+step
+	var best := INF if same_tile_only else .92*.92
+	# Parked scooters keep their exact position, which can be across a corner
+	# or two tile boundaries while still within pickup distance. Search the
+	# reachable neighborhood rather than only the four adjacent tile centers.
+	var reachable := {cell:0}
+	var spots: Array[Vector2i] = [cell]
+	var cursor := 0
+	while not same_tile_only and cursor < spots.size():
+		var spot := spots[cursor]
+		cursor += 1
+		if reachable[spot] >= 3:
+			continue
+		for step: Vector2i in editor.STEPS:
+			var neighbor := spot+step
+			if not reachable.has(neighbor) and home.graph.connected(spot,neighbor) \
+					and home.graph.edge(spot,neighbor).is_empty() and not editor.roof_at(0).has(neighbor):
+				reachable[neighbor] = reachable[spot]+1
+				spots.append(neighbor)
+	for spot: Vector2i in spots:
 		var key := Vector4i(0,spot.x,spot.y,1)
-		if editor.ridden_scooter_keys.has(key) or editor.pieces.get(key,[""])[0] not in editor.SCOOTERS \
-				or (spot != cell and not home.graph.edge(cell,spot).is_empty()):
+		if editor.ridden_scooter_keys.has(key) or editor.pieces.get(key,[""])[0] not in editor.SCOOTERS:
 			continue
 		var distance := rider.position.distance_squared_to(editor.nodes[key].position)
 		if distance < best:
@@ -3280,6 +3299,7 @@ func _nearby_scooter(rider: Resident) -> Vector4i:
 	return nearest
 
 func _mount_scooter(rider: Resident, key: Vector4i) -> void:
+	scooter_pickups.erase(rider)
 	var scooter := Node3D.new()
 	add_child(scooter)
 	scooter.transform = editor.nodes[key].transform
@@ -3290,18 +3310,58 @@ func _mount_scooter(rider: Resident, key: Vector4i) -> void:
 	rider.riding_scooter = true
 	rider.animate_walk(false,0.0)
 
-func _scooter_route_step(rider: Resident, target: Vector2i) -> void:
+func _scooter_route_step(rider: Resident, target: Vector2i) -> bool:
 	var routine = home.routines[rider]
 	if building or editor.story_of(target) != 0 or editor.roof_at(0).has(target) \
 			or routine.has_trolley() or routine.groceries or is_instance_valid(routine.food):
 		_park_scooter(rider)
-		return
+		return false
 	if not rider.riding_scooter:
-		var scooter := _nearby_scooter(rider)
+		# Keep the five-square minimum on the existing journey, before adding
+		# any pickup detour. A pickup never searches beyond an adjacent tile.
+		var remaining := 0.0
+		var previous := rider.position
+		for waypoint: Vector3 in routine.waypoints:
+			remaining += previous.distance_to(waypoint)
+			previous = waypoint
+		if remaining <= editor.STEP*5.0+.0001:
+			return false
+		var scooter := _nearby_scooter(rider,true)
 		if scooter == editor.NONE:
-			return
+			return _scooter_pickup_detour(rider,target)
 		_mount_scooter(rider,scooter)
 	scooter_rides[rider].route_step = true
+	return false
+
+func _scooter_pickup_detour(rider: Resident, target: Vector2i) -> bool:
+	var routine = home.routines[rider]
+	if scooter_pickups.has(rider):
+		if routine.waypoints.has(editor.center(scooter_pickups[rider])):
+			return false
+		scooter_pickups.erase(rider)
+	if showcasing or building or shared_guest or shared_activity.is_valid() \
+			or rider.sitting or not routine.can_chat_in_place():
+		return false
+	var cell := editor.cell_at(rider.position)
+	if editor.story_of(cell) != 0 or editor.roof_at(0).has(cell):
+		return false
+	for step: Vector2i in editor.STEPS:
+		var neighbor := cell+step
+		var key := Vector4i(0,neighbor.x,neighbor.y,1)
+		if editor.pieces.get(key,[""])[0] not in editor.SCOOTERS or editor.ridden_scooter_keys.has(key) \
+				or editor.roof_at(0).has(neighbor) or not home.graph.connected(cell,neighbor) \
+				or not home.graph.edge(cell,neighbor).is_empty():
+			continue
+		# If the scooter is already on the next step, simply keep walking.
+		if neighbor == target:
+			return false
+		var pickup := editor.center(neighbor)
+		var rejoin := editor.center(cell)
+		var detour: Array[Vector3] = [rejoin,pickup,rejoin]
+		routine.waypoints = detour+routine.waypoints
+		scooter_pickups[rider] = neighbor
+		return true
+	return false
 
 func _park_scooter(rider: Resident) -> void:
 	if not scooter_rides.has(rider):
@@ -4810,6 +4870,7 @@ func _pick_town_story(step: int) -> void:
 	_refresh_town_story()
 	_update_camera()
 	_update_cutaways()
+	_update_resident_clipping(0.0)
 	_position_workplace_markers()
 
 func _view_story() -> int:
@@ -6547,3 +6608,15 @@ func _position_christmas_marker() -> void:
 	christmas_marker.visible = overview and christmas_parcel.visible and not camera.is_position_behind(position) and hud.surface.get_global_rect().encloses(bounds)
 	if christmas_marker.visible:
 		christmas_marker.global_position = bounds.position
+
+func _update_resident_clipping(delta: float) -> void:
+	for resident in residents:
+		var routine = home.routines[resident]
+		var contacts := []
+		if routine.timer > 0.0 and routine.waypoints.is_empty() and routine.slot.has("key"):
+			contacts.append(editor.nodes.get(routine.slot.key))
+		if is_instance_valid(routine.manual_seat):
+			contacts.append(routine.manual_seat)
+		if is_instance_valid(resident.cinema_chair):
+			contacts.append(resident.cinema_chair)
+		resident_clipping.update_resident(resident,editor,delta,contacts)

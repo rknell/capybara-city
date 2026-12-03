@@ -32,7 +32,9 @@ static func door(parent: Node3D, style: String, ghost: bool) -> void:
 			for corner: Vector3 in [p,q,q-Vector3.BACK*.162,p,q-Vector3.BACK*.162,p-Vector3.BACK*.162]:
 				mesh.add_vertex(corner)
 	mesh.generate_normals()
-	Art.piece(parent,mesh.commit(),Vector3(0,.75,0),Vector3.ONE,color)
+	var arch := Art.piece(parent,mesh.commit(),Vector3(0,.75,0),Vector3.ONE,color)
+	arch.set_meta("cosmetic_kind",5.0)
+	arch.set_meta("cosmetic_inner_radius",inner_radius/outer_radius)
 	var threshold := Art.box(parent,Vector3(0,.024,0),Vector3(.73,.047,.205),"d5a587")
 	threshold.name = &"DoorLintel"
 	for x in [-.35,.35]:
@@ -58,7 +60,8 @@ static func door(parent: Node3D, style: String, ghost: bool) -> void:
 		for point: Vector3 in [near,far,far-Vector3.BACK*.046,near,far-Vector3.BACK*.046,near-Vector3.BACK*.046]:
 			crown.add_vertex(point)
 	crown.generate_normals()
-	Art.piece(leaf,crown.commit(),Vector3(.29,.737,0),Vector3.ONE,color)
+	var crown_mesh := Art.piece(leaf,crown.commit(),Vector3(.29,.737,0),Vector3.ONE,color)
+	crown_mesh.set_meta("cosmetic_kind",4.0)
 	for x in [.115,.235,.355,.475]:
 		Art.box(leaf,Vector3(x,.43,.025),Vector3(.011,.80,.008),trim)
 	Art.oval(leaf,Vector3(.50,.45,.035),Vector3(.057,.064,.045),"d7a56d")
