@@ -509,13 +509,19 @@ static func draw_laundry_basket(parent: Node3D, placed: bool) -> void:
 			Art.box(parent,Vector3(0,y,side*.197),Vector3(.44,.018,.012),"ddb082")
 			Art.box(parent,Vector3(side*.241,y,0),Vector3(.012,.018,.37),"ddb082")
 		Art.box(parent,Vector3(side*.25,.35,0),Vector3(.014,.047,.13),"936247")
+	var clothes := basket_clothes(parent,Vector3(0,.35,0))
+	for garment: Node3D in clothes.get_children():
+		garment.visible = not placed
+
+static func basket_clothes(parent: Node3D, at: Vector3) -> Node3D:
 	var clothes := Node3D.new()
 	clothes.name = "BasketClothes"
 	parent.add_child(clothes)
+	clothes.position = at
 	for i in Facilities.LAUNDRY_CAPACITY:
-		var garment := Art.oval(clothes,Vector3((i-1)*.10,.35+i*.036,(i%2)*.09-.04),
+		Art.oval(clothes,Vector3((i-1)*.10,i*.036,(i%2)*.09-.04),
 			Vector3(.24,.115,.20),["b3c7df","daa1ad","f1d2a0"][i])
-		garment.visible = not placed
+	return clothes
 
 static func draw_laundry_appliance(parent: Node3D, dryer: bool) -> void:
 	var accent := "e6ae86" if dryer else "91bfb7"

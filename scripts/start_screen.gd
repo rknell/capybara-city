@@ -9,13 +9,31 @@ const Score = preload("res://scripts/town_score.gd")
 const TITLE_FONT = preload("res://assets/plot/sign-editor/DejaVuSerif.ttf")
 const RESTART_FOR_UPDATE := 42 # Exit code read by the Windows launcher.
 const AUDIO_LABELS := {"master_volume":"Master","music_volume":"Music","ambience_volume":"Town ambience"}
+const CITY_NAMES := [
+	"Amberbrook", "Applewick", "Apricot Bay", "Biscuit Hollow", "Blossom Crossing",
+	"Bluebell Cove", "Bramble Bend", "Buttercup Bay", "Cattail Creek", "Cedar Knoll",
+	"Cloverbank", "Cocoa Wharf", "Cricket Glen", "Dandelion Downs", "Fernbridge",
+	"Figwood", "Firefly Ferry", "Foxglove Falls", "Hazelmeadow", "Honeywillow",
+	"Juniper Landing", "Lemonleaf", "Lilac Harbour", "Lotus Bend", "Mapleford",
+	"Marigold Marsh", "Mistwater", "Moonflower Bay", "Mulberry Hill", "Oak Hollow",
+	"Orange Grove", "Peachwater", "Pebbleford", "Poppy Point", "Pumpkin Quay",
+	"Reedmere", "Rosehip Rise", "Sugarplum Springs", "Tea Blossom Bay", "Thimblewick",
+	"Toffee Creek", "Wattlewick", "Willow Lane", "Wren Hollow",
+]
 const LICENCES := [
 	"res://LICENSE",
 	"res://assets/notices/MoltenVK-LICENSE.txt",
+	"res://assets/notices/GodotCpp-LICENSE.txt",
 	"res://assets/plot/sign-editor/DejaVu-LICENSE.txt",
 	"res://assets/plot/sign-editor/Pacifico-OFL.txt",
 ]
 
+var guest_pass := preload("res://scripts/guest_pass.gd").new()
+var coop_session := preload("res://scripts/coop_session.gd").new()
+var coop_panel := preload("res://scripts/coop_panel.gd").new()
+var studio_only := false
+var studio_button: Button
+var together_button: Button
 var save_root := "user://"
 var town: Town
 var backdrop: ColorRect
@@ -66,6 +84,20 @@ func _ready() -> void:
 	_apply_audio_volumes()
 	score = Score.new()
 	add_child(score)
+	add_child(guest_pass)
+	add_child(coop_session)
+	coop_session.setup(self,guest_pass)
+	add_child(coop_panel)
+	coop_panel.setup(coop_session,guest_pass)
+	coop_panel.visibility_changed.connect(func():
+		if coop_panel.visible:
+			_enable_touch_input()
+		elif is_instance_valid(town):
+			_restore_touch_input())
+	guest_pass.updated.connect(_refresh_store_buttons)
+	guest_pass.problem.connect(func(reason: String):
+		if not is_instance_valid(town) and not coop_panel.visible:
+			_refresh(reason))
 	_show_menu()
 	_watch_for_update()
 
@@ -131,6 +163,8 @@ func _show_menu() -> void:
 	resume_button = _button(actions,"Resume",_resume)
 	new_button = _button(actions,"Start a New City",_request_new)
 	load_button = _button(actions,"Load City",_show_load)
+	studio_button = _button(actions,"Movie Studio",_open_starter)
+	together_button = _button(actions,"Play together",coop_panel.open_panel)
 	settings_button = _button(actions,"Settings",_show_settings)
 	if not OS.has_feature("mobile"):
 		_button(actions,"Exit",_exit_game)
@@ -271,7 +305,10 @@ func _refresh(message := "") -> void:
 	resume_button.visible = current.exists
 	resume_button.disabled = not current.error.is_empty()
 	saved_city.visible = current.exists and current.error.is_empty()
-	if saved_city.visible:
+	if not guest_pass.full_game:
+		_primary(together_button)
+		together_button.grab_focus()
+	elif saved_city.visible:
 		saved_city.text = "Last played  ·  "+Save.city_name(current.folder)
 		saved_city.tooltip_text = Save.city_name(current.folder)
 	load_button.disabled = Save.cities(save_root).is_empty()
@@ -284,6 +321,7 @@ func _refresh(message := "") -> void:
 	else:
 		_primary(new_button)
 		new_button.grab_focus()
+	_refresh_store_buttons()
 
 func _open_panel(caption: String) -> void:
 	if details != null:
@@ -297,16 +335,73 @@ func _open_panel(caption: String) -> void:
 	content.add_child(details)
 	_label(details,caption,25)
 
+func _refresh_store_buttons() -> void:
+	if is_instance_valid(new_button):
+		new_button.text = "Start a New City" if guest_pass.full_game else "Unlock Full Game"
+	if is_instance_valid(resume_button):
+		resume_button.text = "Resume" if guest_pass.full_game else "Watch saved movies"
+
+func _open_starter() -> void:
+	var folder := save_root.path_join("studio-starter")
+	if DirAccess.make_dir_recursive_absolute(folder) != OK:
+		_refresh("Could not open the starter set.")
+		return
+	var fresh := not Save.readable(folder,true)
+	var candidate := _open_town(folder,fresh,"Studio backlot")
+	if not candidate:
+		return
+	if fresh and (not candidate.starter_ready or not candidate.quick_save() or not Save.name_city(folder,"Studio backlot")):
+		candidate.free()
+		_refresh("Could not save the starter set.")
+		return
+	_enter_studio_only(candidate,false)
+
+func _enter_studio_only(candidate: Town, viewer: bool) -> void:
+	if candidate == null:
+		return
+	studio_only = true
+	_enter(candidate)
+	town._open_movie_studio(viewer)
+	if is_instance_valid(town.movie_studio):
+		town.movie_studio.closed.connect(_finish_starter,CONNECT_DEFERRED)
+	else:
+		_finish_starter()
+
+func _finish_starter() -> void:
+	if studio_only and is_instance_valid(town):
+		studio_only = false
+		_return_after_guest()
+
+func _return_after_guest() -> void:
+	if not is_instance_valid(town):
+		return
+	if is_instance_valid(game_menu):
+		game_menu.hide()
+	var finished := town
+	town = null
+	remove_child(finished)
+	finished.queue_free()
+	_show_menu()
+
 func _request_new() -> void:
+	if not guest_pass.full_game:
+		guest_pass.purchase()
+		return
 	_open_panel("Name your new city")
+	var name_row := HBoxContainer.new()
+	details.add_child(name_row)
 	name_field = LineEdit.new()
 	name_field.text = Save.DEFAULT_NAME
 	name_field.max_length = Save.NAME_LIMIT
 	name_field.placeholder_text = "City name"
+	name_field.accessibility_name = "City name"
 	name_field.select_all_on_focus = true
 	name_field.custom_minimum_size.y = 49
+	name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_field.text_submitted.connect(func(_value): _create_town())
-	details.add_child(name_field)
+	name_row.add_child(name_field)
+	var unavailable: Array[String] = []
+	_button(name_row,"Random name",HUD._suggest_name.bind(name_field,CITY_NAMES,unavailable))
 	var create := _button(details,"Create City",_create_town)
 	_primary(create)
 	name_field.text_changed.connect(func(value): create.disabled = value.strip_edges().is_empty())
@@ -495,18 +590,28 @@ func _save_settings() -> void:
 func _resume() -> void:
 	var current := Save.selected(save_root)
 	if current.exists and current.error.is_empty():
-		_enter(_open_town(current.folder,false,Save.city_name(current.folder)))
+		var candidate := _open_town(current.folder,false,Save.city_name(current.folder))
+		if guest_pass.full_game:
+			_enter(candidate)
+		else:
+			_enter_studio_only(candidate,true)
 	else:
 		_refresh()
 
 func _load_city(folder: String) -> void:
 	if Save.activate(save_root,folder):
-		_enter(_open_town(folder,false,Save.city_name(folder)))
+		var candidate := _open_town(folder,false,Save.city_name(folder))
+		if guest_pass.full_game:
+			_enter(candidate)
+		else:
+			_enter_studio_only(candidate,true)
 	else:
 		status.text = "This city could not be opened."
 		status.show()
 
 func _create_town() -> void:
+	if not guest_pass.full_game:
+		return
 	var caption := name_field.text.strip_edges()
 	if caption.is_empty():
 		return
@@ -560,7 +665,8 @@ func _enter(candidate: Town) -> void:
 	backdrop.hide()
 	backdrop.queue_free()
 	details = null
-	_restore_touch_input()
+	if not coop_panel.visible:
+		_restore_touch_input()
 
 func _open_game_menu(message := "") -> void:
 	if game_menu == null:
@@ -596,7 +702,7 @@ func _open_game_menu(message := "") -> void:
 		var resume := _button(column,"Keep playing",game_menu.hide)
 		game_menu.about_to_popup.connect(resume.grab_focus)
 		_button(column,"Quick save",func():
-			var saved := town.quick_save()
+			var saved := coop_session.save_shared() if coop_session.active else town.quick_save()
 			game_menu_status.text = "City saved." if saved else "Couldn't save. Check the save folder and try again."
 			if saved and exit_without_saving != null:
 				exit_without_saving.hide())
@@ -605,10 +711,14 @@ func _open_game_menu(message := "") -> void:
 			_button(column,"Save and exit to desktop",_exit_game)
 			exit_without_saving = _button(column,"Exit to desktop without saving",_quit_game)
 			exit_without_saving.hide()
+		_button(column,"Play together",func():
+			game_menu.hide()
+			coop_panel.open_panel())
 		game_audio_sliders = _add_audio_controls(column)
 		game_menu.min_size = Vector2i(330,320)
 	town._release_controls()
-	town.process_mode = Node.PROCESS_MODE_DISABLED
+	if not coop_session.active:
+		town.process_mode = Node.PROCESS_MODE_DISABLED
 	_enable_touch_input()
 	for key: String in game_audio_sliders:
 		game_audio_sliders[key].value = audio_volumes[key]
@@ -618,6 +728,10 @@ func _open_game_menu(message := "") -> void:
 	game_menu.popup_centered()
 
 func _save_and_return() -> void:
+	if not coop_session.role.is_empty():
+		await coop_session.leave()
+		if not is_instance_valid(town):
+			return
 	if not town.quick_save():
 		game_menu_status.text = "Couldn't save. Fix the save problem and try again."
 		return
@@ -629,6 +743,8 @@ func _save_and_return() -> void:
 	_show_menu()
 
 func _exit_game() -> void:
+	if not coop_session.role.is_empty():
+		await coop_session.leave()
 	if town != null and not town.quick_save():
 		_open_game_menu("Couldn't save. Fix the save problem and try again.")
 		return

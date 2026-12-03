@@ -139,23 +139,30 @@ func run() -> void:
 	check(town.interaction_label() != Facilities.PICK_ORANGES,"a fence blocks orange picking")
 	town.editor.demolish(tree_fence)
 	check(town.interaction_label() == Facilities.PICK_ORANGES,"an accessible orange tree offers picking")
+	town.selected.wear(true,Town.Resident.extra_choices().find("Orange"))
 	press_e()
 	check(routine.message == "Picking oranges" and town.interaction_label() == "Stop picking","E starts the picking animation")
 	press_e()
+	await physics_frame
+	check(town.selected.accessory_mesh.visible and routine.food == null,"canceling picking restores the wardrobe orange")
 	check(town.home.leisure.count(town.selected,"oranges") == 0,"canceling picking yields no oranges")
 	check(town.home.orange_tree_total(tree_key) == 0,"canceling picking leaves the tree total at zero")
 	town.hud.interacted.emit()
-	var basket: Node3D = routine.food
-	check(is_instance_valid(basket) and not basket.get_node("Fruit").get_child(0).visible,
-		"picking starts with an empty basket")
-	var filling := false
+	var pile: Node3D = routine.food
+	check(is_instance_valid(pile) and town.selected.head_space.is_ancestor_of(pile)
+		and pile.get_child_count() == 3 and pile.get_children().all(func(fruit): return not fruit.visible),
+		"picking starts with space for three oranges on the head")
+	var counts: Array[int] = []
 	for frame in 120:
 		await physics_frame
-		if basket.get_node("Fruit").get_child(0).visible and not basket.get_node("Fruit").get_child(2).visible:
-			filling = true
+		var count := pile.get_children().filter(func(fruit): return fruit.visible).size()
+		if counts.is_empty() or counts.back() != count:
+			counts.append(count)
 		if routine.timer <= 0:
 			break
-	check(filling and basket == routine.picked_orange_basket,"fruit fills the same basket the resident carries after picking")
+	check(counts == [0,1,2,3] and pile == routine.picked_orange_pile,"the resident adds one orange at a time to the pile")
+	check(pile.get_child(2).position.y > maxf(pile.get_child(0).position.y,pile.get_child(1).position.y),
+		"the third orange rests on top of the first two")
 	check(town.home.leisure.details(town.selected) == "3 oranges","finishing picking puts oranges on the resident card")
 	check(town.home.orange_tree_total(tree_key) == 3,"finishing picking counts the fruit on that tree")
 	var picked_at := town.selected.position
@@ -164,8 +171,9 @@ func run() -> void:
 	for frame in 12:
 		await physics_frame
 	town.stick = Vector2.ZERO
-	check(town.selected.position.distance_to(picked_at) > .1 and routine.picked_orange_basket == basket
-		and basket.get_parent() == town.selected.visual,"manual walking keeps the filled basket with the resident")
+	check(town.selected.position.distance_to(picked_at) > .1 and routine.picked_orange_pile == pile
+		and town.selected.head_space.is_ancestor_of(pile) and not town.selected.accessory_mesh.visible,
+		"manual walking keeps the harvested oranges on the moving head with the wardrobe orange tucked away")
 	var saved := ConfigFile.new()
 	check(town.home.save_state() and saved.load(town.home.path) == OK,"save the harvest")
 	var restored := preload("res://scripts/leisure_activities.gd").new(town.home)
@@ -178,19 +186,27 @@ func run() -> void:
 	town.home.set_food("test-fridge",5)
 	approach(Vector2i(0,11))
 	await physics_frame
-	check(basket == routine.picked_orange_basket and town.interaction_label() == Routine.DROP_ORANGES,
-		"the basket stays with the resident and the nearby fridge accepts oranges")
+	check(pile == routine.picked_orange_pile and town.interaction_label() == Routine.DROP_ORANGES,
+		"the oranges stay on the head until the resident uses the fridge")
+	var top: Node3D = pile.get_child(2)
+	var resting_place := top.position
 	press_e()
+	for frame in 30:
+		await physics_frame
+	check(top.position.distance_to(resting_place) > .1,"the top orange moves off the head toward the fridge")
 	press_e()
-	check(town.home.food_stock("test-fridge") == 5 and routine.picked_orange_basket == basket,
-		"cancelling the drop-off keeps the oranges in the basket")
+	await physics_frame
+	check(town.home.food_stock("test-fridge") == 5 and routine.picked_orange_pile == pile
+		and top.position.is_equal_approx(resting_place) and pile.get_children().all(func(fruit): return fruit.visible),
+		"canceling drop-off returns all three oranges to the head")
 	press_e()
 	for frame in 100:
 		await physics_frame
 		if routine.timer <= 0:
 			break
 	check(town.home.food_stock("test-fridge") == 6 and town.home.leisure.count(town.selected,"oranges") == 2
-		and routine.picked_orange_basket == basket,"a fridge with one free space takes one orange and the basket keeps the rest")
+		and routine.picked_orange_pile == pile and pile.get_child(0).visible and pile.get_child(1).visible
+		and not pile.get_child(2).visible,"a fridge with one free space takes one orange and leaves two on the head")
 
 	town.set_view(Town.View.TOWN)
 	town.town_focus = town.editor.center(Vector2i(15,10))+Vector3.UP*1.2
@@ -259,7 +275,7 @@ func run() -> void:
 	root.add_child(reloaded)
 	check(reloaded.home.orange_tree_total(moved_tree) == 3,"a reloaded town restores the tree's total")
 	check(reloaded.home.food_stock("test-fridge") == 6 and reloaded.home.leisure.count(reloaded.residents[0],"oranges") == 0,
-		"reloading preserves the delivered food and the empty basket")
+		"reloading preserves the delivered food and empty inventory")
 
 	for extension in [".plots",".home",".wardrobe"]:
 		DirAccess.remove_absolute(path+extension)
@@ -308,14 +324,16 @@ func shop_with_trolley(routine: Routine) -> void:
 	var shop = town.home.graph.room_at[anchor]
 	var display: Dictionary = town.home.grocery_product_slots(shop,Facilities.ORANGES).front()
 	approach(display.at)
-	check(town.interaction_label() == Routine.DROP_ORANGES,"the produce display accepts the basket's remaining oranges")
+	check(town.interaction_label() == Routine.DROP_ORANGES,"the produce display accepts the remaining oranges")
 	press_e()
 	for frame in 100:
 		await physics_frame
 		if routine.timer <= 0:
 			break
-	check(town.home.product_stock(shop.register_id,Facilities.ORANGES) == 2 and routine.picked_orange_basket == null,
-		"grocery drop-off stocks the display and clears the empty basket")
+	check(town.home.product_stock(shop.register_id,Facilities.ORANGES) == 2 and routine.picked_orange_pile == null,
+		"grocery drop-off stocks the display and clears the pile from the head")
+	await physics_frame
+	check(town.selected.accessory_mesh.visible,"the wardrobe orange returns after the last delivery")
 	approach(shop.slots["Trolley return"].at)
 	press_e()
 	check(routine.has_trolley(),"the shop trolley can be borrowed before picking a product")

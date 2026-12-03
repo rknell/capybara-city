@@ -6,6 +6,28 @@
 **Audience** · A child who enjoys decorating, dressing characters, and discovering new places to play  
 **Player promise** · Build a town for capybaras you create, then see how they make it their own.
 
+## The story behind Capybara City
+
+Capybara City began with two stickers I found while cleaning my daughter’s room. One capybara was at a sewing machine. The other was in a police uniform. I kept thinking about what the rest of their town might look like.
+
+My daughter loves capybaras, and she can spend hours making rooms and dressing characters in The Sims and Toca Boca World. I wanted to make her a place where she could do those things and then watch the characters get on with their lives. The makeup chair seems to be the place she comes back to most. She can paint a capybara’s face, send them out the door, and spot them later walking around town in the look she gave them.
+
+You can play as any resident or give them space to get on with their day. The capybaras have no assigned genders. They make their own friends, and their needs help decide what they do next. There’s no in-game money, so you can spend as long as you like painting walls, laying out a bedroom, or making a park. The reward is seeing someone use the thing you made.
+
+I wanted ordinary errands to feel like little stories. At the cinema, friends can get their tickets, scoop popcorn or fill a drink, find seats by the same screen, and watch a short film. If popcorn falls on the floor, the attendant comes through with a vacuum. A grocer who runs low on oranges can pick some from a tree and balance them on their head for the walk back to the shop. You can go and pick a few yourself, too.
+
+I was going through a hard time when I made the game. Building a small, kind place where I could explore love and friendship became a way to work through some of what I was feeling. Two capybaras in neighbouring beds can reach over and hold paws. At sunset, one can put an arm around the other, and they take a moment to remember something they enjoyed that day. That scene is about gratitude. I wanted to make a world where there’s time to stop and smell the roses, and pick a few oranges.
+
+## Launch pitch
+
+**Make a little town. Watch your capybaras make a life in it.**
+
+Capybara City is a cozy life sim about making a place for your capybaras to call home. Furnish their cottages, mix a paint colour, make a poster, and draw their makeup by hand. Step in and play as a resident, or sit back as they go about their day, make friends and find their own favourite corners of town. Invite a friend over for movie night and share popcorn on the couch. There’s no money to manage. Take your time, pick a few oranges, and stay to watch the sunset.
+
+**Creator pitch.** Capybara City brings together the home decorating and make-believe play my daughter loves in The Sims and Toca Boca World. Give a capybara a makeover, set up their home, and follow them out the door as they get on with their day. For a short first look, decorate a cottage, try the makeup chair, then see who your capybara spends the evening with.
+
+**Footage and screenshots.** Show furnished rooms with patterns, lights, and personal touches. Put the camera close enough to see what the capybaras are doing. The bench embrace from the existing trailers is the signature shot for short promotional cuts. A longer cut can show the whole sunset outing, from the walk to the bench through the exchange about the sky and what made the day good. Keep the current promotional videos and their scores available while new gameplay cuts are reviewed.
+
 ## 1. Codex Goal
 
 Put this document at the repository root or attach it to the Codex thread. Paste the following as the Goal. Sections 3–9 define the prototype and its completion criteria.
@@ -31,7 +53,9 @@ The loop is **notice → build and style → open or move in → see residents u
 | Several residents want to try makeup | Furnish and staff a makeup shop | Residents arrive, use the chair, and leave wearing blush |
 | A resident needs a check-up | Build a surgery and assign a doctor with a home of their own | Patients arrive, sit in the waiting room and see the doctor |
 
-The free base game should support a satisfying town with homes, essential services, social spaces, clothing and décor. Paid expansions can be new venues with distinctive interactions, such as a squishy shop, or themes usable around town, such as Christmas furniture, trees and tinsel. The catalogue grants unlimited placement of every owned item. Prompts only suggest venues the player can build with the content she owns. Use original fictional venues and names for shipped content unless licensed branding is available. The prototype uses the full built-in catalogue and contains no commerce.
+The storefront game is a free download with a single Full Game unlock for independent play and hosting. An invited friend gets the same creative and gameplay tools as the owner while they play together. Each keeps the shared town and movies. Buying the Full Game lets a guest continue or host from that copy. The standalone desktop playtest includes the full built-in catalogue and offline play.
+
+Future expansions could add venues with distinctive interactions, such as a squishy shop, or themes such as Christmas furniture and tinsel. The catalogue grants unlimited placement of available items. Prompts only suggest venues available in the current town. Use original fictional venues and names for shipped content unless licensed branding is available.
 
 ## 3. Prototype scope and starting town
 

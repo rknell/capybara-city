@@ -2,9 +2,9 @@ extends RefCounted
 
 const EXERCISE_MAT_HEIGHT := .09
 const ESPRESSO_TRAY := Vector3(-.07,.844,.15)
+const BOBA_WORK := Vector3(-.16,.92,-.19)
 const PICNIC_BENCH_OFFSET := .80
-const HELD_ORANGE_BASKET := Vector3(0,.49,.34)
-const BASKET_ORANGES := [Vector3(-.12,.045,.045),Vector3(.12,.045,.045),Vector3(0,.045,-.064)]
+const PILE_ORANGES := [Vector3(-.078,0,0),Vector3(.078,0,0),Vector3(0,.129,0)]
 
 const Bins = preload("res://scripts/bin_art.gd")
 const ArcadePlush = preload("res://scripts/arcade_plush.gd")
@@ -163,17 +163,44 @@ static func cake_slice(parent: Node3D, at: Vector3) -> Node3D:
 	return cake
 
 static func boba_cup(parent: Node3D, at: Vector3, tea := "d6aa85") -> Node3D:
-	var cup := Node3D.new()
-	cup.name = "BobaCup"
-	cup.position = at
-	parent.add_child(cup)
-	Art.disc(cup,Vector3.ZERO,Vector3(.16,.20,.16),tea)
-	Art.disc(cup,Vector3.UP*.102,Vector3(.17,.023,.17),"fff1df")
-	Art.disc(cup,Vector3(.027,.147,0),Vector3(.024,.092,.024),"9e73aa").rotation.z = -.18
+	var cup := hinge(parent,at,"BobaCup")
+	var plastic := Art.material("d5edef45")
+	plastic.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	Art.disc(cup,Vector3.ZERO,Vector3(.17,.10,.17),"d5edef45")
+	var lip := TorusMesh.new()
+	lip.inner_radius = .077
+	lip.outer_radius = .086
+	lip.rings = 24
+	lip.ring_segments = 6
+	Art.piece(cup,lip,Vector3.UP*.097,Vector3.ONE,"f4e9da")
+	var fill := hinge(cup,Vector3.DOWN*.096,"Tea")
+	Art.disc(fill,Vector3.UP*.090,Vector3(.159,.090,.159),tea)
+	Art.disc(fill,Vector3.UP*.177,Vector3(.159,.004,.159),"f1d8b9")
 	for i in 8:
 		var angle := i*TAU/8
-		Art.oval(cup,Vector3(cos(angle)*.078,-.072+(i%2)*.019,sin(angle)*.078),Vector3.ONE*.030,"51373b")
+		Art.oval(cup,Vector3(cos(angle)*.074,-.072+(i%2)*.019,sin(angle)*.074),Vector3.ONE*.032,"51373b")
+	var seal := hinge(cup,Vector3.UP*.102,"Seal")
+	Art.disc(seal,Vector3.ZERO,Vector3(.18,.007,.18),"ba8ab8")
+	Art.disc(seal,Vector3.UP*.008,Vector3(.165,.003,.165),"fff1df")
+	var straw := Art.disc(seal,Vector3(.025,.057,0),Vector3(.026,.052,.026),"9e73aa")
+	straw.name = "Straw"
+	straw.rotation.z = -.18
 	return cup
+
+static func boba_pitcher(parent: Node3D) -> Node3D:
+	var pitcher := hinge(parent,Vector3.ZERO,"BobaPitcher")
+	Art.disc(pitcher,Vector3.ZERO,Vector3(.175,.093,.175),"83b7b0")
+	Art.disc(pitcher,Vector3.UP*.081,Vector3(.182,.012,.182),"d4e7d9")
+	Art.disc(pitcher,Vector3.UP*.094,Vector3(.153,.003,.153),"d6aa85")
+	var handle := TorusMesh.new()
+	handle.inner_radius = .032
+	handle.outer_radius = .047
+	handle.rings = 16
+	handle.ring_segments = 8
+	Art.piece(pitcher,handle,Vector3(-.087,.008,0),Vector3(1,1,1.40),"598b86").rotation.x = PI/2
+	var spout := hinge(pitcher,Vector3(.115,.085,0),"Spout")
+	Art.box(spout,Vector3(-.019,0,0),Vector3(.053,.020,.053),"d4e7d9").rotation.z = .18
+	return pitcher
 
 static func sushi_plate(parent: Node3D, at: Vector3, topping: String) -> Node3D:
 	var plate := Node3D.new()
@@ -288,31 +315,15 @@ static func draw_vegetable(parent: Node3D, at: Vector3, crop: int, size: float) 
 			Vector3(.045,.12,.055)*size,"659548")
 		leaf.rotation.z = side*-.55
 
-static func orange_basket(parent: Node3D) -> Node3D:
-	var basket := Node3D.new()
-	basket.name = "OrangeBasket"
-	basket.position = HELD_ORANGE_BASKET
-	parent.add_child(basket)
-	Art.disc(basket,Vector3(0,-.065,0),Vector3(.44,.045,.23),"a57042")
-	for index in 20:
-		var angle := TAU*index/20.0
-		var strip := Art.box(basket,Vector3(.246*cos(angle),.015,.131*sin(angle)),Vector3(.081,.14,.026),"b9834f" if index%2 == 0 else "a57042")
-		strip.rotation.y = atan2(-.131*cos(angle),-.246*sin(angle))
-	var ring := TorusMesh.new()
-	ring.inner_radius = .90
-	ring.outer_radius = 1.0
-	ring.rings = 32
-	ring.ring_segments = 8
-	for y: float in [-.036,.016,.078]:
-		Art.piece(basket,ring,Vector3(0,y,0),Vector3(.266,.24,.148),"dcac6d")
-	for side: int in [-1,1]:
-		Art.piece(basket,ring,Vector3(side*.273,.078,0),Vector3(.087,.22,.060),"dcac6d")
-	var fruit := Node3D.new()
-	fruit.name = "Fruit"
-	basket.add_child(fruit)
-	for at: Vector3 in BASKET_ORANGES:
-		grocery_item(fruit,Facilities.ORANGES).position = at
-	return basket
+static func orange_pile(mount: Node3D) -> Node3D:
+	var pile := Node3D.new()
+	pile.name = "OrangePile"
+	mount.add_child(pile)
+	for at: Vector3 in PILE_ORANGES:
+		var fruit := grocery_item(pile,Facilities.ORANGES)
+		fruit.position = at
+		fruit.scale = Vector3.ONE * 1.35
+	return pile
 
 static func produce_crate(parent: Node3D) -> Node3D:
 	var crate := Node3D.new()
@@ -763,10 +774,13 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 			Art.box(parent,Vector3(0,EXERCISE_MAT_HEIGHT/2.0,0),Vector3(.69,EXERCISE_MAT_HEIGHT,.73),"a591ca")
 			for z in [-.25,.25]:
 				Art.box(parent,Vector3(0,EXERCISE_MAT_HEIGHT+.002,z),Vector3(.66,.012,.035),"d5c5eb")
-		"Waiting chair","Cinema seat","Reading chair":
+		"Cinema seat":
+			draw_cinema_recliner(parent)
+		"Waiting chair","Reading chair":
 			Art.box(parent,Vector3(0,.18,0),Vector3(.30,.34,.33),"b78b71")
-			Art.box(parent,Vector3(0,.35,0),Vector3(.60,.10,.55),"a66b84" if item == "Cinema seat" else ("d3a279" if item == "Reading chair" else "a0c7bc"))
-			Art.box(parent,Vector3(0,.55,-.23),Vector3(.60,.37,.09),"a66b84" if item == "Cinema seat" else ("d3a279" if item == "Reading chair" else "a0c7bc"))
+			var fabric := "d3a279" if item == "Reading chair" else "a0c7bc"
+			Art.box(parent,Vector3(0,.35,0),Vector3(.60,.10,.55),fabric)
+			Art.box(parent,Vector3(0,.55,-.23),Vector3(.60,.37,.09),fabric)
 		"Bakery oven":
 			Art.box(parent,Vector3(0,.42,0),Vector3(.66,.84,.61),"be8d77")
 			var door := hinge(parent,Vector3(-.26,.45,.33),"OvenDoor")
@@ -1450,6 +1464,21 @@ static func animate_mandarin_roll(cabinet: Node3D, seconds: float) -> void:
 	var progress := fposmod(-seconds,1.2)/1.2
 	bonus.position.x = sin(seconds*3.0)*.207
 	fruit.position = Vector3(sin(seconds*1.9)*progress*.16,lerpf(.545,.725,progress),lerpf(.23,-.15,progress))
+
+static func draw_cinema_recliner(parent: Node3D) -> void:
+	Art.clay_block(parent,Vector3(0,.09,0),Vector3(.64,.17,.55),"4b283b")
+	Art.clay_block(parent,Vector3(0,.23,-.02),Vector3(.69,.23,.56),"814358")
+	Art.clay_block(parent,Vector3(0,.32,.015),Vector3(.61,.13,.61),"b96782")
+	for side in [-1,1]:
+		Art.clay_block(parent,Vector3(side*.335,.40,-.114),Vector3(.11,.28,.40),"814358")
+		Art.clay_block(parent,Vector3(side*.335,.54,-.114),Vector3(.125,.085,.41),"a85670")
+	var back := hinge(parent,Vector3(0,.34,-.205),"ReclinerBack")
+	back.rotation.x = -.095
+	Art.clay_block(back,Vector3(0,.36,-.047),Vector3(.68,.77,.15),"814358")
+	Art.clay_block(back,Vector3(0,.31,.031),Vector3(.58,.61,.15),"b96782")
+	Art.clay_block(back,Vector3(0,.71,.008),Vector3(.63,.22,.16),"c77890")
+	var footrest := hinge(parent,Vector3(0,.35,.282),"ReclinerFootrest")
+	Art.clay_block(footrest,Vector3(0,-.125,.01),Vector3(.54,.26,.10),"a85670")
 
 static func hinge(parent: Node3D, at: Vector3, label: String) -> Node3D:
 	var pivot := Node3D.new()

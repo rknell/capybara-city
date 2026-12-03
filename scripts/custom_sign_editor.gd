@@ -17,6 +17,9 @@ const STICKER_SIZE := Vector2i(68,68)
 const NO_POINTER := -2
 const MOUSE_POINTER := -1
 const INKS := {"Ink":"49312f","Berry":"a53352","Gold":"ae680c","Leaf":"397047","Blue":"345f96"}
+const CHALK_COLOURS := {"White":Signs.CHALK,"Rose":Color("ffaac0"),"Lemon":Color("ffe28d"),
+	"Mint":Color("a6e8c0"),"Sky":Color("a3d9ff"),"Peach":Color("ffba90")}
+const CHALK_WIDTHS := {"Fine":1.6,"Medium":3.5,"Broad":7.0}
 enum { PENCIL, FILL, SPRAY, ERASER, TEXT, STICKER }
 const TOOL_NAMES := ["Pencil","Fill","Spray Paint","Eraser","Text","Stickers"]
 const TOOL_HINTS := [
@@ -32,6 +35,10 @@ var caption: LineEdit
 var canvas: TextureRect
 var status: Label
 var ink_panel: GridContainer
+var chalk_panel: GridContainer
+var width_panel: HBoxContainer
+var clear_button: Button
+var undo_button: Button
 var text_panel: VBoxContainer
 var sticker_panel: GridContainer
 var add_text: Button
@@ -56,6 +63,10 @@ var touch_button: Button
 var last_point := Vector2.INF
 var spray_timer := 0.0
 var spray_random := RandomNumberGenerator.new()
+var chalk_board := false
+var chalk_radius: float = CHALK_WIDTHS.Medium
+var chalk_history: Array[Dictionary] = []
+var moved_text := false
 
 func assemble(town_hud) -> void:
 	hud = town_hud
@@ -96,19 +107,16 @@ func assemble(town_hud) -> void:
 	var sidebar := VBoxContainer.new()
 	sidebar.custom_minimum_size = Vector2(326,300)
 	workspace.add_child(sidebar)
-	ink_panel = GridContainer.new()
-	ink_panel.columns = 2
-	sidebar.add_child(ink_panel)
-	var ink_group := ButtonGroup.new()
-	for color_name: String in INKS:
-		var color_value := Color(INKS[color_name])
-		var button: Button = hud._button(ink_panel,color_name,func(): ink = color_value)
+	ink_panel = _assemble_palette(sidebar,INKS)
+	chalk_panel = _assemble_palette(sidebar,CHALK_COLOURS)
+	width_panel = HBoxContainer.new()
+	sidebar.add_child(width_panel)
+	var widths := ButtonGroup.new()
+	for width_name: String in CHALK_WIDTHS:
+		var button: Button = hud._button(width_panel,width_name,func(): chalk_radius = CHALK_WIDTHS[width_name])
 		button.toggle_mode = true
-		button.button_group = ink_group
+		button.button_group = widths
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var swatch := Image.create_empty(12,12,false,Image.FORMAT_RGBA8)
-		swatch.fill(color_value)
-		button.icon = ImageTexture.create_from_image(swatch)
 	_assemble_text(sidebar)
 	_assemble_stickers(sidebar)
 
@@ -116,12 +124,29 @@ func assemble(town_hud) -> void:
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	body.add_child(actions)
-	hud._button(actions,"Clear paint & stickers",_clear_drawing)
+	undo_button = hud._button(actions,"Undo",_undo_chalk)
+	clear_button = hud._button(actions,"Clear paint & stickers",_clear_drawing)
 	hud._button(actions,"Cancel",close)
 	hud._button(actions,"Duplicate",func(): _submit(true))
 	hud._button(actions,"Save",func(): _submit(false))
 	set_process(false)
 	hide()
+
+func _assemble_palette(sidebar: Control, colours: Dictionary) -> GridContainer:
+	var palette := GridContainer.new()
+	palette.columns = 2
+	sidebar.add_child(palette)
+	var group := ButtonGroup.new()
+	for color_name: String in colours:
+		var color_value := Color(colours[color_name])
+		var button: Button = hud._button(palette,color_name,func(): ink = color_value)
+		button.toggle_mode = true
+		button.button_group = group
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var swatch := Image.create_empty(12,12,false,Image.FORMAT_RGBA8)
+		swatch.fill(color_value)
+		button.icon = ImageTexture.create_from_image(swatch)
+	return palette
 
 func _assemble_text(sidebar: Control) -> void:
 	text_panel = VBoxContainer.new()
@@ -182,19 +207,31 @@ func _assemble_stickers(sidebar: Control) -> void:
 		button.set_pressed_no_signal(index == 0)
 
 func open(item: Array) -> void:
-	var design: Dictionary = item[2] if item.size() > 2 else {}
+	var design: Dictionary = item[2] if item.size() > 2 else Signs.default_design(item[0])
+	chalk_board = item[0] in Signs.CHALK_BOARDS
+	chalk_history.clear()
+	undo_button.disabled = true
+	undo_button.visible = chalk_board
+	clear_button.text = "Wipe board" if chalk_board else "Clear paint & stickers"
+	tool_buttons[PENCIL].text = "Chalk" if chalk_board else TOOL_NAMES[PENCIL]
+	for index in [FILL,SPRAY,STICKER]:
+		tool_buttons[index].visible = not chalk_board
 	title.text = item[0]
 	text_layers = Signs.text_layers(design)
 	selected_text = text_layers.size()-1
 	_rebuild_letters()
 	png = design.get("paint",PackedByteArray())
-	paint = Signs.paint_image(png)
+	paint = Signs.paint_image(png,Signs.SLATE if chalk_board else Signs.PAPER)
 	texture = ImageTexture.create_from_image(paint)
 	canvas.texture = texture
 	paint_changed = false
-	ink = Signs.CAPTION_COLOR
-	for button: Button in ink_panel.get_children():
+	ink = Signs.CHALK if chalk_board else Signs.CAPTION_COLOR
+	var palette := chalk_panel if chalk_board else ink_panel
+	for button: Button in palette.get_children():
 		button.set_pressed_no_signal(button.get_index() == 0)
+	chalk_radius = CHALK_WIDTHS.Medium
+	for button: Button in width_panel.get_children():
+		button.set_pressed_no_signal(button.text == "Medium")
 	sticker = 0
 	for button: Button in sticker_panel.get_children():
 		button.set_pressed_no_signal(button.get_index() == 0)
@@ -204,6 +241,7 @@ func open(item: Array) -> void:
 
 func close() -> void:
 	hide()
+	chalk_history.clear()
 	release_input()
 
 func release_input() -> void:
@@ -219,10 +257,16 @@ func _select_tool(index: int) -> void:
 	tool = index
 	for button in tool_buttons:
 		button.set_pressed_no_signal(button.get_index() == index)
-	ink_panel.visible = tool in [PENCIL,FILL,SPRAY]
+	ink_panel.visible = not chalk_board and tool in [PENCIL,FILL,SPRAY]
+	chalk_panel.visible = chalk_board and tool == PENCIL
+	width_panel.visible = chalk_board and tool in [PENCIL,ERASER]
 	text_panel.visible = tool == TEXT
 	sticker_panel.visible = tool == STICKER
 	status.text = TOOL_HINTS[index]
+	if chalk_board and tool == PENCIL:
+		status.text = "Draw on the slate with your mouse or finger."
+	elif chalk_board and tool == ERASER:
+		status.text = "Rub away chalk with your mouse or finger."
 	if tool == TEXT and text_layers.is_empty():
 		_add_text()
 	_select_text(selected_text)
@@ -240,6 +284,7 @@ func _add_text() -> void:
 		center.y = previous.position.y+previous.pivot_offset.y+Signs.text_extents(previous.size,previous.rotation).y+24.0
 	var layer := {"text":"","font":0,"size":32,"angle":0,"center":center}
 	layer.center = Signs.fit_text(layer).center
+	_remember_chalk_edit()
 	text_layers.append(layer)
 	_rebuild_letters()
 	_select_text(text_layers.size()-1)
@@ -248,6 +293,7 @@ func _add_text() -> void:
 func _remove_text() -> void:
 	if selected_text < 0:
 		return
+	_remember_chalk_edit()
 	text_layers.remove_at(selected_text)
 	_rebuild_letters()
 	_select_text(mini(selected_text,text_layers.size()-1))
@@ -271,9 +317,9 @@ func _rebuild_letters() -> void:
 		var label := Label.new()
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.add_theme_color_override("font_color",Signs.CAPTION_COLOR)
-		label.add_theme_color_override("font_outline_color",Signs.PAPER)
-		label.add_theme_constant_override("outline_size",5)
+		label.add_theme_color_override("font_color",Signs.CHALK if chalk_board else Signs.CAPTION_COLOR)
+		label.add_theme_color_override("font_outline_color",Signs.SLATE if chalk_board else Signs.PAPER)
+		label.add_theme_constant_override("outline_size",2 if chalk_board else 5)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		canvas.add_child(label)
 		letters.append(label)
@@ -307,6 +353,8 @@ func _update_caption(message: String) -> void:
 
 func _change_text(property: String, value: Variant) -> void:
 	if selected_text >= 0:
+		if text_layers[selected_text][property] != value or text_layers[selected_text].text != caption.text:
+			_remember_chalk_edit()
 		if property != "text":
 			text_layers[selected_text].text = caption.text
 		text_layers[selected_text][property] = value
@@ -322,10 +370,40 @@ func _transform_text(property: String, step: int) -> void:
 	_change_text(property,clampi(value,4,Signs.MAX_TEXT_SIZE) if property == "size" else wrapi(value,-180,180))
 
 func _clear_drawing() -> void:
+	if chalk_board:
+		_remember_chalk_edit(true)
+		text_layers.clear()
+		_rebuild_letters()
+		_select_text(-1)
 	png = PackedByteArray()
 	paint_changed = false
-	paint.fill(Signs.PAPER)
+	paint.fill(Signs.SLATE if chalk_board else Signs.PAPER)
 	texture.update(paint)
+
+func _remember_chalk_edit(changes_paint := false) -> void:
+	if not chalk_board:
+		return
+	if chalk_history.size() == 16:
+		chalk_history.pop_front()
+	chalk_history.append({"paint":paint,"png":png,"changed":paint_changed,
+		"layers":text_layers.duplicate(true),"selection":selected_text})
+	# Lettering edits can share the same raster until the next chalk stroke.
+	if changes_paint:
+		paint = paint.duplicate()
+	undo_button.disabled = false
+
+func _undo_chalk() -> void:
+	if chalk_history.is_empty():
+		return
+	var previous: Dictionary = chalk_history.pop_back()
+	paint = previous.paint
+	png = previous.png
+	paint_changed = previous.changed
+	texture.update(paint)
+	text_layers = previous.layers
+	_rebuild_letters()
+	_select_text(previous.selection)
+	undo_button.disabled = chalk_history.is_empty()
 
 func _submit(duplicate: bool) -> void:
 	if tool == TEXT:
@@ -347,6 +425,8 @@ func _canvas_point(at: Vector2) -> Vector2:
 
 func _start_canvas(at: Vector2) -> void:
 	var point := _canvas_point(at)
+	if tool in [PENCIL,ERASER]:
+		_remember_chalk_edit(true)
 	match tool:
 		TEXT:
 			_update_caption(caption.text)
@@ -358,6 +438,7 @@ func _start_canvas(at: Vector2) -> void:
 					_select_text(index)
 					text_drag_offset = center-point
 					last_point = point
+					moved_text = false
 					break
 		STICKER:
 			var stamp := stickers[sticker]
@@ -375,6 +456,9 @@ func _move_canvas(at: Vector2) -> void:
 	var point := _canvas_point(at)
 	if tool == TEXT and last_point.is_finite():
 		var layer: Dictionary = text_layers[selected_text]
+		if not moved_text and point != last_point:
+			_remember_chalk_edit()
+			moved_text = true
 		layer.center = point+text_drag_offset
 		layer.center = Signs.fit_text(layer).center
 		_refresh_letter(selected_text)
@@ -387,16 +471,33 @@ func _stroke(point: Vector2) -> void:
 		return
 	var from := last_point if last_point.is_finite() else point
 	var radius := 11.0 if tool == ERASER else 3.0
+	if chalk_board:
+		radius = chalk_radius*2.0 if tool == ERASER else chalk_radius
 	var spacing := 6.0 if tool == SPRAY else radius*.4
 	var steps := maxi(1,ceili(from.distance_to(point)/spacing))
 	for step in range(1,steps+1):
 		var sample := from.lerp(point,float(step)/steps)
 		if tool == SPRAY:
 			_spray(sample)
+		elif chalk_board and tool == PENCIL:
+			_chalk_dab(sample,radius)
 		else:
-			Salon._dab(paint,sample,Vector2.ONE*radius,Signs.PAPER if tool == ERASER else ink,1.0)
+			var background := Signs.SLATE if chalk_board else Signs.PAPER
+			Salon._dab(paint,sample,Vector2.ONE*radius,background if tool == ERASER else ink,1.0)
 	last_point = point
 	_update_paint()
+
+func _chalk_dab(at: Vector2, radius: float) -> void:
+	var bounds := Rect2i(Vector2i((at-Vector2.ONE*radius).floor()),Vector2i.ONE*(ceili(radius*2)+1))
+	bounds = bounds.intersection(Rect2i(Vector2i.ZERO,paint.get_size()))
+	for y in range(bounds.position.y,bounds.end.y):
+		for x in range(bounds.position.x,bounds.end.x):
+			var coverage := clampf(radius-Vector2(x+.5,y+.5).distance_to(at),0.0,1.0)
+			# Anchor the slate grain to the pixels so overlapping dabs retain their texture.
+			var grain := hash(Vector2i(x,y)) % 251
+			if coverage > 0.0 and grain > 12:
+				var dust := Signs.SLATE.lerp(ink,.52+.48*grain/250.0)
+				paint.set_pixel(x,y,paint.get_pixel(x,y).lerp(dust,coverage))
 
 func _process(delta: float) -> void:
 	if not last_point.is_finite():

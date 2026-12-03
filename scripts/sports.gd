@@ -24,7 +24,7 @@ func _init(world: Node) -> void:
 func eligible(routine, invited: bool) -> bool:
 	return (routine.available_to_chat(true) and routine.can_start_direct_action() and routine.waypoints.is_empty()
 		and not routine.resident.sitting and routine.night_phase == 0
-		and (not invited or (routine.chooses_own_activities and routine.resident != home.controlled)))
+		and (not invited or (routine.chooses_own_activities and not home.is_player_controlled(routine.resident))))
 
 func free_for_outing(routine) -> bool:
 	if not eligible(routine,true):

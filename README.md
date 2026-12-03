@@ -4,7 +4,7 @@ Willow Lane is the first playable neighborhood, built in Godot 4.7.2 stable with
 
 ## Play
 
-The free desktop playtest is available on the [Capybara City website](https://capybaracity.com/#playtest).
+Capybara City is in private alpha. See the story, screenshots, and trailers on the [Capybara City website](https://capybaracity.com/). The [design brief](DESIGN.md#the-story-behind-capybara-city) keeps the creator story and launch pitch.
 
 On Windows 10 or 11 (64-bit), install [CapybaraCity-Setup.exe](https://github.com/rknell/capybara-city/releases/latest/download/CapybaraCity-Setup.exe) once. Open **Capybara City** from the Start menu or desktop to play. The game downloads updates in the background. When an update is ready, choose **Restart now** to save your town and reopen the updated game, or **Keep playing** to install it the next time you open the game. You can play offline. Town saves are stored in `%APPDATA%\Godot\app_userdata\Capybara City` and are preserved during updates.
 
@@ -44,6 +44,7 @@ The second command selects the Compatibility renderer for a desktop without work
 | Action | Desktop | Touch controls |
 | --- | --- | --- |
 | Pan in Town view | Left-drag or right-drag on the town | Drag on the town |
+| Pan while building or reshaping | Hold **Shift** and left-drag with any tool, or select **Pan** and drag | Drag with two fingers, or select **Pan** and drag with one finger |
 | Rotate in Town view | Hold the middle mouse button and drag to orbit and tilt | Open **Camera** to rotate, tilt, or reset the angle |
 | Zoom | Mouse wheel, Mac trackpad pinch or two-finger scroll, or **Camera → Zoom in / Zoom out** | Pinch or use **Camera → Zoom in / Zoom out** |
 | Select a resident | Click the capybara or open **Residents** in the top right | Tap the capybara or open **Residents** in the top right |
@@ -55,9 +56,31 @@ The second command selects the Compatibility renderer for a desktop without work
 | Interact nearby | **E** or click the action | Tap the action |
 | Return overhead | **Town** or **Esc** | Tap **Town** |
 
+Place as many **E-scooters** as you like from **Build → Street → Transport**. Choose the mint original, coral basket scooter, lavender cruiser, or gold sport scooter. In solo play, capybaras pick up nearby scooters even for short outdoor trips, then park them at their destination or outside the entrance. You can also choose **Ride e-scooter** and **Park e-scooter** in **Play as**. Residents can walk straight through parked scooters.
+
 Place a **Bench** from **Build → Facilities**, then select a capybara and choose **Play as**. Walk up to the front of the bench and use **Sit on bench**. Stand up to continue walking, or return overhead with **Town**. Select any resident and choose **Dress** to open the same appearance editor used during creation. Browse clothes, extras, and expressions, pick a preset or recent colour or mix your own under **Fur**, and adjust proportions under **Body**. Drag the capybara preview to see the outfit from different angles. Choose **Save changes** to apply the look or **Cancel** to discard it. Pip wears a doctor’s coat, Clover wears a police uniform, and Bean wears a pumpkin costume. Looks save in the town’s `wardrobe.cfg` and world layouts save in its `plots.cfg`.
 
 Assigned workers and enrolled pupils can choose from three looks under **Dress → Workwear**. The town remembers each resident’s choice for that job or school role. Residents change into their casual outfits at closing and put their workwear back on when their workplace reopens.
+
+## Play together
+
+The standalone desktop playtest connects two computers on the same local network. If the code alone cannot find the room, the joining player can also enter the address shown under the owner’s code.
+
+Open your city, then choose **Menu → Play together → Invite a friend**. Your friend chooses **Play together** on the title screen and enters the eight-character code. Choose **Let friend join** when their request arrives. Both players can use the full town and Movie Studio, control different residents, edit the same set, and save their work. **Ready**, **Action**, and **Cut** send cues to the other player. Either player can leave from the same panel.
+
+The Full Game unlock allows independent city play and hosting. The free download includes a starter movie set, access to an invited owner's game, and playback and export of saved collaborations. After upgrading, a former guest can load their shared city and invite someone else. The private desktop alpha includes the full solo game. Local two-client testing and the Steam and iPad store-build setup are in the [multiplayer guide](server/README.md).
+
+## Direct a movie
+
+Choose **Camera → Movie Studio** in town, or open the standalone Movie Studio starter from the title screen. **The invitation** opens with three storyboard cards and two actors. Press **Play**, pick the second card, then open **Lines** and tap the existing line to rewrite the reply. **Movies → New blank movie** starts a production using the current town, cast and wardrobe. A movie keeps its own copy of that set. In solo play the town pauses while you direct. In a shared session your friend can keep playing in town.
+
+- **Storyboard.** Select **+ Shot** to carry the last camera and actor positions into a new shot. The **Shot** tab changes the title, scene, running time, framing format, time of day, floor and roofs. It also duplicates, reorders or removes shots. **Movies → Duplicate for next episode** keeps the set, cast and edit in a separately saved movie.
+- **Direct actors.** In **Cast**, choose a capybara, set a pose, expression and held prop, and pick a scene partner to look at. **Move to mark** places an actor where you tap. **Walk to mark** uses the selected duration and the set’s walking routes. Put two actors within reach, give one a prop, and use **Hand over** to transfer it on the current frame.
+- **Perform a take.** Press **Record actor take** to play one role against the others. Use WASD or the arrow keys to move. On touch, drag on the left side of the picture to move or the right side to turn. Choose a pose during the take. Press **Stop take**, then replay, keep, retry or discard it. The actor and camera tabs keep previous takes available. An interrupted performance can be recovered as a separate movie when you reopen the production.
+- **Frame and cut.** The **Camera** tab offers wide, two-shot, close-up, over-the-shoulder, follow and director POV views. In **Free camera**, drag to aim, move and adjust the lens, then set a key. **Record moving camera** captures a continuous camera pass. Choose **Cut to** before choosing a framing to switch angles on the playhead. An actor’s walk, speech bubble or voice recording can continue across that cut in the same storyboard card.
+- **Edit timing.** Press **Tracks** to show the camera, selected actor, lines and sound. Tap a cue to select it or drag it to a new frame. The inspector also accepts frame numbers. **‹** and **›** step one frame. Space plays or pauses, and Ctrl/Cmd+Z undoes an edit. A time such as `0:02.15` means two seconds and fifteen frames at 30 fps.
+- **Dialogue and sound.** **Lines** adds timed subtitles, speaker bubbles or narration. **Sound** adds the town score, ambience, WAV, MP3 or Ogg clips, or an opt-in microphone recording while the scene plays. Each sound has start, end, source offset, volume and loop controls. Shared sessions respect the device’s communication restrictions.
+- **Save and export.** Edits autosave in the city’s movie library. **Export → Save editable instructions** writes a portable `.capymovie` containing the set, outfits, performances, captions and imported audio. Open it through **Movies → Import instructions**. Choose **16:9** for widescreen or **9:16** for a vertical video, then **Export → Save 1080p video** or **Save 720p video** to render an MP4 with sound and captions. Desktop exports open in your Videos/Movies folder under **Capybara City** by default. Choose **Show in folder** after export to find the file. On iPad, choose a destination in Files and tap **Share video…** to send the finished MP4. The movie frame excludes the editing controls. Keep the instruction file to change the framing or record another take after export.
 
 ## Build on Willow Lane
 
@@ -78,7 +101,7 @@ Choose **Build** in Town view to open the outdoor tools and the structure picker
 
 Choose a building type, then tap once for a starter rectangle sized for that type or drag between opposite corners. Use **Add space** to attach a wing and **Trim space** to cut a corner. While drawing a shape on desktop, right-click to trim one tile or right-drag to trim a rectangle. Sports venues must keep a full playing rectangle of the size shown in the guide, and a recycling centre needs a 4 × 3 rectangle. The coloured outline shows where the walls will go. **Undo shape** takes back the last stroke. **Save shape** builds the outside walls and fills every tile. Tap a highlighted wall to place the front door, then tap a sidewalk to lay a path to it. If there’s no road yet, tap open ground to lay a shorter path or choose **Path later**. The **Required** tab opens so you can place the essentials for that building.
 
-Click or tap an existing structure in Town or in Outdoor space with no item selected to open its editing tools and stats. Select the active outdoor item again to clear it, or choose **Done** to return to Town. Close the stats window to keep editing, or choose **Manage** to reopen it. On desktop, right-drag to pan while decorating or with **Camera → Pan** active. Middle-drag rotates the camera. On iPad, tap **Pan** in Build to move the camera with one finger. Drag with two fingers to pan or pinch to zoom. **Pan**, **Move**, and **Demolish** keep the current category open. Select the active tool again to return to the piece you were using.
+Click or tap an existing structure in Town or in Outdoor space with no item selected to open its editing tools and stats. Select the active outdoor item again to clear it, or choose **Done** to return to Town. Close the stats window to keep editing, or choose **Manage** to reopen it. On desktop, Shift + left-drag pans with any build tool. Right-drag also pans while decorating, and middle-drag rotates the camera. The **Pan** button in the Build toolbar lets you drag the view with the left mouse button or one finger. Select **Pan** again to resume drawing or placing pieces. On iPad, you can also drag with two fingers to pan or pinch to zoom. **Pan**, **Move**, and **Demolish** keep the current category open.
 
 While editing an indoor structure, use **Path** in **Floor** to connect its door to the sidewalk. Outdoor sites use **Ground** for paths, pavers, dirt, concrete, gravel, brick paving, boardwalk, and bark. Each finish works as a path, and you can mix finishes along the same route. Use **Fences** to add optional fences and gates, **Facilities** for venue equipment, benches, and drinking fountains, and **Outdoors** for landscaping. Choose **Outdoor space** to access the town-wide tools.
 
@@ -183,11 +206,13 @@ Grocery stores and makeup shops get one staff slot per usable register or salon 
 
 Workers head over when a customer reaches the service spot. At grocery stores, shoppers call the cashier when they reach the register. After serving the waiting customers, workers return to their usual activities. Venues that need staffing or repairs are marked unavailable.
 
-When oranges run low, a grocer walks to a reachable orange tree, fills a basket, and carries it back to the produce display. New towns start with a tree in the public garden. Plant more from **Outdoor space → Outdoors → Trees**.
+When oranges run low, a grocer walks to a reachable orange tree, stacks three oranges on their head, and carries them back to the produce display. New towns start with a tree in the public garden. Plant more from **Outdoor space → Outdoors → Trees**.
 
 Add restaurant appliances, including the **Service counter**, from **Restaurant → Appliances**. The **Bus cart** is in **Restaurant → Furniture**. Find potted ferns under **Outdoors** and the hovering **Delivery drone** under **Street**.
 
 Cafés without a food fridge serve coffee. Cafés with a food fridge and restaurants use one stocked portion per diner. Staff shop at the grocery store when food runs low. To send someone sooner, click the fridge and choose **Refill fridge**. Add a cake display from **Appliances** to serve cake at a stocked café. The **Square café table (2×2)** has room for four chairs. Leave a clear aisle to each chair.
+
+For a hand-drawn menu or street ad, open **Build → Signs → Chalkboards**. Mount the **Café chalkboard** on a solid wall, or place the **Chalk A-frame** on a clear sidewalk or outdoor tile. Click or tap either board to draw with coloured chalk or add lettering. Choose **Save** to display your artwork. Both sides of the A-frame show the same design.
 
 | Facility | Required equipment | Resident activity |
 | --- | --- | --- |
@@ -227,7 +252,7 @@ In **Play as**, walk up to a tree and choose **Pose by the tree**. Friends may a
 
 For a playground, farm, community garden, picnic park or hot springs, draw the area. The ground finish and edging mark the saved boundary. Use **Redraw shape** to change the area and **Ground** to change the finish. Fences are optional. Leave a walkable way in from outside, such as a gap or an open gate. Community gardens and picnic parks are staff-free.
 
-In **Play as**, walk up to an orange tree and choose **Pick oranges**. The resident picks three oranges into a basket and carries it until you choose **Drop off oranges** at a grocery produce display or a fridge with room. Any fruit that doesn’t fit stays in the basket. Walk up to any reachable playground equipment and press **E** or tap the ride action. For the seesaw, an available friend joins you on the other side.
+In **Play as**, walk up to an orange tree and choose **Pick oranges**. The resident stacks three oranges on their head as they pick them. They carry the pile until you choose **Drop off oranges** at a grocery produce display or a fridge with room. Any fruit that doesn’t fit stays on their head. Walk up to any reachable playground equipment and press **E** or tap the ride action. For the seesaw, an available friend joins you on the other side.
 
 If you add a gate to a farm, the farmer can open and close it during deliveries. Add a decorative scarecrow under **Farm → Facilities → Farm extras**.
 
@@ -299,6 +324,12 @@ godot --headless --path . --export-release Linux builds/CapybaraCity.x86_64
 The binary has the game data embedded. The build directory is for local output.
 
 For a Windows Steam depot, use the standalone **Windows Desktop** export. Put `CapybaraCityGame.exe`, `CapybaraCityGame.pck`, the game license, and the Godot and font notices in the depot. Set the Steam launch option to `CapybaraCityGame.exe`. SteamPipe delivers the depot and its updates. [SteamPipe documentation](https://partner.steamgames.com/doc/sdk/uploading)
+
+### Movie export packaging
+
+The release workflow bundles a standalone FFmpeg encoder in `media/` beside the game executable on Windows and Linux. Include this folder, its notices and corresponding source archives when preparing a Steam depot. On Linux with a C/C++ toolchain, Make, NASM, pkg-config and curl, run `bash .github/scripts/build-movie-encoder.sh linux builds/movie-encoder` to build the same encoder locally. Editor builds also discover FFmpeg on the system PATH.
+
+For iPad exports, run `bash native/movie_media/build.sh` from a Mac with Xcode and SCons before importing and exporting the Godot project. This builds the device and simulator AVFoundation encoder into `addons/capy_movie_ios/`. Regenerate the Xcode project after building the encoder. Voice recording requests the system microphone permission when you press Record. After saving an MP4, tap **Share video…** to open the iPad share sheet.
 
 ### iPad TestFlight
 

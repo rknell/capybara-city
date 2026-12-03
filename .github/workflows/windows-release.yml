@@ -12,7 +12,31 @@ concurrency:
   group: desktop-release-${{ github.event_name }}
 
 jobs:
+  media:
+    if: github.repository == 'rknell/capybara-city'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        platform: [linux, windows]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install assembler
+        run: sudo apt-get update -q && sudo apt-get install -y nasm
+      - name: Install Windows cross compiler
+        if: matrix.platform == 'windows'
+        run: sudo apt-get install -y g++-mingw-w64-x86-64-posix
+      - name: Build portable movie encoder
+        run: bash .github/scripts/build-movie-encoder.sh "${{ matrix.platform }}" builds/movie-encoder
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: movie-encoder-${{ matrix.platform }}
+          path: builds/movie-encoder
+          if-no-files-found: error
+
   windows:
+    needs: media
     if: github.repository == 'rknell/capybara-city'
     runs-on: windows-2025
     timeout-minutes: 25
@@ -49,6 +73,10 @@ jobs:
           $templates = "$env:APPDATA/Godot/export_templates/$($godotTag.Replace('-', '.'))"
           7z e "$env:RUNNER_TEMP/$archive" 'templates/windows_release_x86_64.exe' "-o$templates" -y
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: movie-encoder-windows
+          path: builds/movie-encoder
       - name: Build the installer and update package
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -58,6 +86,8 @@ jobs:
           }
           $version = $tag.Substring(1)
           $package = New-Item -ItemType Directory builds/windows-package
+          Copy-Item builds/movie-encoder "$($package.FullName)/media" -Recurse
+          $env:PATH = "$($package.FullName)/media;$env:PATH"
           & $env:GODOT_EDITOR --headless --path . --import
           foreach ($test in Get-ChildItem tests -Filter '*.gd') {
             if ($test.Name -eq 'prototype_load.gd') { continue }
@@ -106,6 +136,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: media
     if: github.repository == 'rknell/capybara-city'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -136,7 +167,7 @@ jobs:
       - name: Install AppImage tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y zsync
+          sudo apt-get install -y zsync ffmpeg
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o appimagetool
           curl -fsSL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 -o appimage-runtime
@@ -151,6 +182,16 @@ jobs:
           echo "APPIMAGE_RUNTIME=$RUNNER_TEMP/appimage-runtime" >> "$GITHUB_ENV"
           echo "APPIMAGE_RUNTIME_LICENSE=$RUNNER_TEMP/AppImage-runtime-LICENSE.txt" >> "$GITHUB_ENV"
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: movie-encoder-linux
+          path: builds/movie-encoder
+      - name: Test the bundled Linux movie encoder
+        run: |
+          chmod +x builds/movie-encoder/ffmpeg
+          PATH="$PWD/builds/movie-encoder:$PATH" "$GODOT_BIN" --headless --path . --import
+          CAPY_TEST_MOVIE_OUTPUT="$RUNNER_TEMP/capy-smoke.mp4" PATH="$PWD/builds/movie-encoder:$PATH" "$GODOT_BIN" --headless --path . --script tests/movie_export.gd
+          python3 tests/probe_movie.py "$RUNNER_TEMP/capy-smoke.mp4"
       - name: Build and smoke-test the Linux AppImage
         run: bash .github/scripts/build-appimage.sh
 

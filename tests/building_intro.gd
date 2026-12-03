@@ -57,6 +57,15 @@ func run() -> void:
 	var town := open_town(profile,true)
 	await settle()
 	var hud := town.hud
+	var anchor := town.INTRO_HOME_SITE
+	var planted_tree := Vector4i(0,anchor.x+1,anchor.y+1,1)
+	var planted_flowers := Vector4i(0,anchor.x+1,anchor.y+3,1)
+	for planting in [[planted_tree,"Pine tree"],[planted_flowers,"Lavender bed"]]:
+		var key: Vector4i = planting[0]
+		town.editor.tool = planting[1]
+		town.editor.aim(town.editor.center(Vector2i(key.y,key.z)))
+		town.editor.commit()
+		check(town.editor.pieces.get(key,[""])[0] == planting[1],"plant landscaping on the home or path site")
 	var bean := town.residents[2]
 	check(bean.resident_id == "Bean" and not town.home.has_reachable_bed(bean)
 		and town.home.has_reachable_bed(town.residents[0]),"Bean needs a bed and Pip starts housed")
@@ -67,10 +76,10 @@ func run() -> void:
 	await settle()
 	var home_button: Button = hud.type_choices[town.Facilities.HOME]
 	var home_at := home_button.get_global_rect().get_center()
-	check(hud.type_panel.visible and hud.type_scroll.get_global_rect().has_point(home_at),"Build brings Home into view")
+	check(hud.type_panel.visible and home_button.get_index() == 0
+		and hud.type_scroll.get_global_rect().has_point(home_at),"Home is first and visible when Build opens")
 	tap(home_at)
 	await settle()
-	var anchor := town.INTRO_HOME_SITE
 	var start := tile_at(town,anchor)
 	var end := tile_at(town,anchor+Vector2i(3,2))
 	check(town.site_marker.visible and not hud.over_panel(start) and not hud.over_panel(end)
@@ -89,6 +98,8 @@ func run() -> void:
 	var house_id := town.structure_id
 	check(town.entrance_step == "Door" and town.editor.building_shape(house_id,0).size() == 12
 		and town._intro_bed_key() == town.editor.NONE,"Save shape builds an empty shell and starts the door step")
+	check(not town.editor.pieces.has(planted_tree) and town.editor.pieces.has(planted_flowers),
+		"building clears the planted tree and leaves the flower bed outside")
 
 	town.free()
 	town = open_town(profile,false)
@@ -107,6 +118,7 @@ func run() -> void:
 	await settle()
 	check(town.category == "Required" and town.home.graph.room_has_access(town.home.graph.structure_rooms[house_id]),
 		"connecting the sidewalk opens the required furnishings")
+	check(not town.editor.pieces.has(planted_flowers),"the guided entrance path clears the planted flower bed")
 
 	for fixture in [
 		["Bed","Bed",Vector2i(0,0)],
@@ -153,6 +165,15 @@ func run() -> void:
 	await settle()
 	check(not town.hud.intro_panel.visible and town.editor.structures.has(house_id),
 		"completed cities keep the house and do not repeat the tutorial")
+	hud = town.hud
+	town._edit_structure(house_id)
+	await settle()
+	hud.palette_scroll.scroll_vertical = 150
+	check(hud.palette_scroll.scroll_vertical > 0,"the full home catalogue can scroll")
+	town._edit_structure(house_id)
+	await settle()
+	check(hud.catalog_area == "All rooms" and hud.category_buttons["All items"].button_pressed
+		and hud.palette_scroll.scroll_vertical == 0,"reopening a completed home resets to All rooms and All items at the top")
 	town.free()
 
 	var skip_profile := profile.path_join("skip")

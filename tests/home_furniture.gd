@@ -649,10 +649,9 @@ func check_build_catalog(town: Town) -> void:
 
 	hud.catalog_area_buttons["Kitchen"].pressed.emit()
 	town._edit_structure(cafe)
-	check(hud.catalog_area == "All areas" and hud.category_buttons["All items"].button_pressed
-		and Facilities.ESPRESSO_MACHINE in hud.palette_options and "Fridge" in hud.palette_options,
-		"opening a café starts with all areas and all items regardless of the last building's filter")
-	hud.category_buttons["Required"].pressed.emit()
+	check(hud.catalog_area == "All areas" and hud.category_buttons["Required"].button_pressed
+		and hud.palette_scroll.scroll_vertical == 0,
+		"opening an incomplete café resets to the top of Required regardless of the last building's filter")
 	check(hud.catalog_area_buttons["Venue items"].is_visible_in_tree()
 		and hud.catalog_area_buttons["Venue items"].text == "Café items"
 		and hud.catalog_area_buttons["Shared items"].is_visible_in_tree(),

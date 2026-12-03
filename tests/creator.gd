@@ -67,17 +67,23 @@ func run() -> void:
 	town.hud.creator.hide()
 	town.editor.undo()
 	town._build_action("Build")
+	var resident := town.residents[2]
+	var original_name := resident.resident_name
+	resident.resident_name = "mApLe"
 	await open_creator(town,bed_key)
 	await process_frame
 	await process_frame
 	check(town.hud.creator_model.coat_color == "ecc38e" and not town.hud.creator_model.is_child,"preview starts with the default look")
 	var random_button := town.hud.random_name_button.get_global_rect().get_center()
-	tap(random_button)
-	var first_suggestion := town.hud.creator_name.text
-	tap(random_button)
-	var next_suggestion := town.hud.creator_name.text
-	check(not first_suggestion.is_empty() and not next_suggestion.is_empty() and first_suggestion != next_suggestion,"random name fills the editable field with a fresh suggestion")
-	check(not town.residents.any(func(member): return member.resident_name.nocasecmp_to(next_suggestion) == 0),"random suggestion is available")
+	var unavailable := ["maple"]
+	for index in Town.HUD.CREATOR_NAMES.size() + 2:
+		tap(random_button)
+		var suggestion := town.hud.creator_name.text
+		check(not suggestion.is_empty() and suggestion.to_lower() not in unavailable,"each random capybara name is available and new")
+		check((suggestion in Town.HUD.CREATOR_NAMES) == (index < Town.HUD.CREATOR_NAMES.size() - 1),
+			"random names use the remaining base names before adding a suffix")
+		unavailable.append(suggestion.to_lower())
+	resident.resident_name = original_name
 	town.hud.creator_name.text = " pIP "
 	tap(town.hud.confirm_creation.get_global_rect().get_center())
 	check(town.residents.size() == 3 and not town.hud.creator_error.text.is_empty(),"reject duplicate name")

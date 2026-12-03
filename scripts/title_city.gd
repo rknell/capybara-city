@@ -120,7 +120,16 @@ func _build_city() -> void:
 						layout[key] = [layout[key][0],0,[plan[2],plan[2]]]
 			layout[Vector4i(0,anchor.x+1,anchor.y+1,editor.CEILING_LAYER)] = ["Pendant light",0]
 		if kind == Facilities.CINEMA:
-			layout[Vector4i(0,anchor.x+8,anchor.y+3,editor.CEILING_LAYER)] = ["Flush mount",0]
+			for x in range(5,CINEMA_SIZE.x):
+				for z in CINEMA_SIZE.y:
+					layout[Vector4i(0,anchor.x+x,anchor.y+z,0)] = ["Burgundy diamond carpet",0]
+			for light: Vector2i in [Vector2i(1,1),Vector2i(1,5),Vector2i(3,4)]:
+				layout[Vector4i(0,anchor.x+light.x,anchor.y+light.y,editor.CEILING_LAYER)] = ["Flush mount",0,[90,Color("ffe9ce")]]
+			layout[Vector4i(0,anchor.x+8,anchor.y+3,editor.CEILING_LAYER)] = ["Flush mount",0,[3,Color("b1aedb")]]
+			for x in range(1,5):
+				var wall := Vector4i(0,anchor.x+x,anchor.y,3)
+				layout[wall] = ["White beadboard & sage paint",0]
+				layout[wall+Vector4i(0,0,0,2)] = [editor.MOVIE_POSTERS[x+1],0]
 		if kind == Facilities.BAKERY:
 			layout[Vector4i(0,anchor.x+4,anchor.y+2,1)] = ["Takeaway counter",1]
 		if plan.size() == 5:
@@ -180,6 +189,11 @@ func _build_city() -> void:
 		["Bench",-5,11],["Bench",0,11],["Garden lantern",-8,12],["Garden lantern",2,12],
 		["Tulip planter",-7,11],["Daisy border",-6,13],["Lavender bed",2,13],
 		["Garden lantern",6,15],["Garden lantern",12,15],["Garden lantern",18,15],
+		["Cherry blossom",12,22],["Cherry blossom",28,26],["Clipped hedge",12,25],
+		["Tulip planter",12,24],["Lavender bed",12,26],["Daisy border",28,25],
+		["Garden lantern",19,28],["Tulip planter",12,28],
+		["Lavender bed",20,28],["Clipped hedge",21,28],["Rose garden bench",23,28],
+		["Cherry blossom",26,28],["Wildflower patch",24,28],["Daisy border",25,28],
 		["Wildflower patch",8,10],["Daisy border",10,10],["Cherry blossom",12,10],
 		["Orange tree",19,15],["Cherry blossom",25,12],["Capybara statue",18,15],
 		["Tulip planter",6,11],["Daisy border",16,15],["Lavender bed",21,15],
@@ -197,6 +211,17 @@ func _build_city() -> void:
 		var room = home.graph.structure_rooms.get(id)
 		if room != null:
 			_add_roof(room.cells,roof_colors[id],sites[id].type == Facilities.HOME)
+	var cinema := String(venues.get(Facilities.CINEMA,""))
+	if sites.has(cinema):
+		var lobby: Vector2i = sites[cinema].cell
+		for offset: Vector2i in [Vector2i(1,1),Vector2i(2,3),Vector2i(1,5)]:
+			var lobby_light := OmniLight3D.new()
+			lobby_light.position = editor.center(lobby+offset)+Vector3.UP*1.48
+			lobby_light.light_color = Color("ffe8cf")
+			lobby_light.light_energy = 1.25
+			lobby_light.omni_range = 2.4
+			lobby_light.light_cull_mask = editor.INDOOR_LIGHT_LAYER
+			town.add_child(lobby_light)
 	var grocery = home.graph.structure_rooms.get(venues.get(Facilities.GROCERY,""))
 	if grocery != null:
 		market_register = grocery.register_id

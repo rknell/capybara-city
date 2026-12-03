@@ -34,6 +34,14 @@ func tap(button: Button, index := 0) -> void:
 	touch(index,at,true)
 	touch(index,at,false)
 
+func search(field: LineEdit, query: String) -> void:
+	var at := field.get_global_rect().get_center()
+	touch(0,at,true)
+	touch(0,at,false)
+	check(field.has_focus(),"tapping the search field focuses it")
+	field.text = query
+	field.text_changed.emit(query)
+
 func run() -> void:
 	var town := TOWN.instantiate() as Town
 	var path := "user://ipad-controls-%d" % OS.get_process_id()
@@ -44,6 +52,46 @@ func run() -> void:
 	root.add_child(town)
 	await process_frame
 	town.set_process(false)
+	town._build_action("Build")
+	await process_frame
+	await process_frame
+	var hud := town.hud
+	search(hud.type_search,"  OUTDOOR  ")
+	check(hud.type_choices[Facilities.OUTDOORS].visible and not hud.type_choices[Facilities.HOME].visible,
+		"building type search matches partial names regardless of case and surrounding spaces")
+	tap(hud.assign_room_button)
+	check(not hud.type_choices[Facilities.OUTDOORS].visible and hud.type_empty.visible,
+		"building type search respects room assignment eligibility")
+	tap(hud.assign_room_button)
+	await process_frame
+	tap(hud.type_choices[Facilities.OUTDOORS])
+	check(not hud.type_panel.visible and hud.type_search.text.is_empty(),"a filtered type can be picked and the search resets")
+	await process_frame
+	search(hud.catalog_search,"not a build item")
+	check(hud.catalog_empty.visible and hud.palette_options.is_empty(),"build search shows when there are no matches")
+	search(hud.catalog_search,"cRoSsWaLk")
+	check(hud.palette_options == ["Crosswalk"],"build search finds items outside the selected category")
+	hud.set_process(false)
+	hud._layout_touch_hud(roundi(root.size.y*.43))
+	await process_frame
+	await process_frame
+	check(hud.surface.get_global_rect().encloses(hud.catalog_search.get_global_rect()),
+		"the keyboard leaves build search in view")
+	hud._layout_touch_hud(0)
+	hud.set_process(true)
+	await process_frame
+	await process_frame
+	var clear_at := Vector2(hud.catalog_search.get_global_rect().end.x-12,hud.catalog_search.get_global_rect().get_center().y)
+	touch(0,clear_at,true)
+	touch(0,clear_at,false)
+	check(hud.catalog_search.text.is_empty() and not hud.catalog_empty.visible and "Crosswalk" not in hud.palette_options,
+		"clearing build search restores the original browse view")
+	search(hud.catalog_search,"crosswalk")
+	await process_frame
+	await process_frame
+	tap(hud.choices["Crosswalk"])
+	check(town.category == "Street" and town.editor.tool == "Crosswalk","a search result selects the right placement tool")
+	town._build_action("Done")
 	town._build_action("Build")
 	town.use_structure(Facilities.OUTDOORS)
 	var source := Vector4i(0,-2,0,1)

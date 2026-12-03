@@ -483,6 +483,7 @@ func run() -> void:
 			check(line.size() == 2 and tickets.keys() == [line[0].resident,line[1].resident],
 				"the next guest moves up and collects their ticket in queue order")
 		check(await wait_for(func(): return first.resident.sitting and second.resident.sitting),"friends sit together at "+home.facility_type(id))
+		var cinema_seat: Dictionary = first.slot.duplicate() if id == cinema else {}
 		if id == cafe:
 			check(first.slot.has("chair") and second.slot.has("chair") and first.slot.get("chair") != second.slot.get("chair"),
 				"friends use separate chairs at the café table")
@@ -517,6 +518,17 @@ func run() -> void:
 				return not home.cafe_spills.has(table_key)) and cleaned.has("wiped") and not cleaned.has("drifted"),
 				"the assigned barista wipes the spill before opening the seats")
 		if id == cinema:
+			var recliner: Node3D = editor.nodes[cinema_seat.key]
+			var footrest: Node3D = recliner.get_node("ReclinerFootrest")
+			var back: Node3D = recliner.get_node("ReclinerBack")
+			var guest: Town.Resident = first.resident
+			check(await wait_for(func(): return footrest.rotation.x < -.25 and footrest.rotation.x > -1.4,45),
+				"the cinema footrest lifts through a visible transition")
+			var rising_paw := guest.legs[0].to_global(Vector3(0,-.34,.03)).y
+			check(await wait_for(func(): return footrest.rotation.x < -1.65,65)
+				and back.rotation.x < -.27 and guest.body.rotation.x < -.27
+				and guest.legs[0].to_global(Vector3(0,-.34,.03)).y > rising_paw+.03,
+				"the guest leans back and raises their feet with the recliner")
 			var screen: Vector2i = first.slot.group
 			var joined_screen: Node3D = editor.nodes[Vector4i(0,screen.x,screen.y,1)]
 			check(joined_screen.get_children().all(func(part): return not part is MeshInstance3D or part.position.y >= .75),
@@ -541,6 +553,18 @@ func run() -> void:
 		first.cancel(first.FACILITY+id)
 		check(first.visit_id.is_empty() and second.visit_id.is_empty() and not first.resident.sitting and not second.resident.sitting,"canceling a visit frees both seats")
 		if id == cinema:
+			var footrest: Node3D = editor.nodes[cinema_seat.key].get_node("ReclinerFootrest")
+			var guest: Town.Resident = first.resident
+			check(guest.leaving_cinema_chair and home.service_slot_taken(waiter,cinema_seat,Facilities.CINEMA),
+				"the recliner stays reserved while the guest gets up")
+			var raised_paw := guest.legs[0].to_global(Vector3(0,-.34,.03)).y
+			check(await wait_for(func(): return footrest.rotation.x > -.72 and footrest.rotation.x < -.4,45)
+				and guest.legs[0].to_global(Vector3(0,-.34,.03)).y < raised_paw-.02,
+				"the footrest and paws lower together before the guest stands")
+			check(await wait_for(func(): return not guest.leaving_cinema_chair,65)
+				and is_zero_approx(footrest.rotation.x) and guest.visual.position.is_zero_approx()
+				and not home.service_slot_taken(waiter,cinema_seat,Facilities.CINEMA),
+				"the guest stands in the aisle and the upright seat is available again")
 			check(not editor.nodes[cinema_screen].get_node("CinemaGlow").visible,"the cinema glow turns off when everyone leaves")
 			check(not editor.nodes[cinema_screen].get_node("CinemaPicture").visible,"the picture goes dark when the screening ends")
 			var counter_at: Vector3 = editor.center(home.cinema_ticket_slot(id).at)
@@ -614,6 +638,7 @@ func run() -> void:
 					if snack_seed != 7 and is_instance_valid(pile):
 						check(spill_counts.has(3) and spill_counts.has(6) and spill_counts.has(9) and airborne,
 							"physical kernels fall in three separate drops during the movie")
+						check(first.resident.leaving_cinema_chair,"the guest gets up when the film ends")
 						check(not first.resident.sitting and pile.get_child_count() == 10
 							and absf((pile.get_child(1) as Node3D).position.y-.076) < .08,
 							"the kernels land on the floor and remain there after the film")
@@ -644,6 +669,13 @@ func run() -> void:
 				else:
 					check(await wait_for(func(): return first.resident.sitting)
 						and first.cinema_refreshments == null,"the guest can go straight to the movie without snacks")
+					var solo_guest: Town.Resident = first.resident
+					check(await wait_for(func(): return solo_guest.sit_elapsed > .48,60),
+						"the solo guest starts reclining")
+					first.tick(1.0/60.0,Vector3.RIGHT)
+					check(solo_guest.leaving_cinema_chair and solo_guest.sit_elapsed < .55
+						and solo_guest.position.is_equal_approx(solo_guest.sit_anchor),
+						"steering during a recline starts the reverse animation in place")
 				first.cancel(first.FACILITY+id)
 				check(first.food == null and first.cinema_refreshments == null and first.visit_id.is_empty(),"canceling clears the ticket and snacks")
 		if id == cafe:

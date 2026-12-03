@@ -716,7 +716,7 @@ func blocked(cell: Vector2i) -> bool:
 	if not occupied.has(cell):
 		return false
 	var item: String = pieces[occupied[cell]][0]
-	return item not in [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT] + Facilities.BINS and (enclosed.has(cell) or item not in Editor.OUTDOOR_LIGHTS)
+	return item not in [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT] + Editor.SCOOTERS + Facilities.BINS and (enclosed.has(cell) or item not in Editor.OUTDOOR_LIGHTS)
 
 func id_at(cell: Vector2i) -> int:
 	return (cell.y-BOARD.position.y)*BOARD.size.x + cell.x-BOARD.position.x

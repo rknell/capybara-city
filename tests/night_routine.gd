@@ -140,9 +140,10 @@ func run() -> void:
 	home.laundry_baskets[basket_id] = Facilities.LAUNDRY_CAPACITY
 	for frame in 1250:
 		await physics_frame
-		if home.laundry_baskets.get(basket_id,0) == 0 and home.Routine.LAUNDRY not in first.queue:
+		if not home.laundry_piles.is_empty():
 			break
-	check(home.laundry_baskets.get(basket_id,0) == 0 and first.laundry_step == home.Routine.LaundryStep.WASH,
+	check(home.laundry_baskets.get(basket_id,0) == 0 and home.laundry_piles.size() == 1
+		and not first.laundry_collected and home.Routine.LAUNDRY not in first.queue,
 		"a resident completes a full household load at home in the evening")
 	# Start the dinner scenario at 18:00 so it has time to finish before 20:30.
 	home.game_time = home.CLOSING

@@ -8,7 +8,15 @@ const BEDS := ["Daisy border","Lavender bed","Tulip planter","Wildflower patch"]
 const FOUNTAINS := ["Tiered fountain","Mosaic fountain","Lily fountain","Bamboo fountain"]
 const HEDGE := "Clipped hedge"
 const DECORATIONS := [HEDGE,"Birdhouse","Garden lantern","Capybara statue",Facilities.FERN]
-const ITEMS := TREES + BEDS + FOUNTAINS + DECORATIONS
+const ROCKS := ["Sandstone boulder","Rose granite boulder","Grey river rock","Mossy boulder",
+	"Pebble cluster","Twin boulders","Slate outcrop","Limestone stack"]
+const SHRUBS := ["Olive shrub","Sage shrub","Juniper mound","Blueberry bush",
+	"Pink azalea","Ivory azalea","Coral rose bush","Wild rose thicket"]
+const WILDFLOWERS := ["Meadow daisies","Buttercups","Wild violets","Woodland anemones",
+	"Pink cosmos","Bluebells","Wild lavender","White clover"]
+const GRASSES := ["Meadow grass","Amber tussock","Blue fescue","Broadleaf fern","Maidenhair fern","Cattail clump"]
+const NATURAL := ROCKS + SHRUBS + WILDFLOWERS + GRASSES
+const ITEMS := TREES + BEDS + FOUNTAINS + DECORATIONS + NATURAL
 const WATER := "78c5ce"
 const SPLASH := "c5eef0"
 static var foliage: ArrayMesh
@@ -253,7 +261,9 @@ static func drifting_petals(parent: Node3D) -> void:
 	parent.add_child(petals)
 
 static func draw(n: Node3D, item: String, animate: bool) -> void:
-	if item in TREES:
+	if item in NATURAL:
+		draw_natural(n,item)
+	elif item in TREES:
 		draw_tree(n,item)
 		if animate and item == "Cherry blossom":
 			drifting_petals(n)
@@ -263,6 +273,108 @@ static func draw(n: Node3D, item: String, animate: bool) -> void:
 		draw_fountain(n,item,animate)
 	else:
 		draw_decoration(n,item,animate)
+
+static func draw_natural(n: Node3D, item: String) -> void:
+	if item in ROCKS:
+		draw_natural_rocks(n,ROCKS.find(item))
+	elif item in SHRUBS:
+		draw_natural_shrub(n,SHRUBS.find(item))
+	elif item in WILDFLOWERS:
+		draw_wildflowers(n,WILDFLOWERS.find(item))
+	else:
+		draw_wild_grasses(n,GRASSES.find(item))
+
+static func draw_natural_rocks(n: Node3D, style: int) -> void:
+	var paint: String = ["b8a38c","b58b82","8e9791","8f9077","ad9f91","a0978c","7e898b","c7baa1"][style]
+	var profiles := [
+		[Vector3(.59,.41,.46)],[Vector3(.47,.36,.44)],[Vector3(.55,.24,.36)],[Vector3(.57,.37,.46)],
+		[Vector3(.27,.15,.22),Vector3(.21,.13,.20),Vector3(.15,.09,.16),Vector3(.11,.07,.12)],
+		[Vector3(.40,.30,.37),Vector3(.34,.23,.28)],
+		[Vector3(.38,.32,.40),Vector3(.26,.23,.34),Vector3(.19,.13,.22)],
+		[Vector3(.53,.16,.40),Vector3(.38,.14,.32),Vector3(.24,.11,.23)],
+	]
+	var locations := [Vector2(-.13,-.03),Vector2(.16,.06),Vector2(.00,-.19),Vector2(.09,.21)]
+	var sizes: Array = profiles[style]
+	var rise := 0.0
+	for i in sizes.size():
+		var size: Vector3 = sizes[i]
+		var at: Vector2 = locations[i] if sizes.size() > 1 and style != 7 else Vector2(i*.023,-i*.02)
+		var stone := Art.piece(n,shore_rock,Vector3(at.x,rise+size.y*.42,at.y),size,paint)
+		stone.rotation.y = .17+style*.52+i*.43
+		if style == 7:
+			rise += size.y*.67
+	if style == 3:
+		Art.piece(n,foliage,Vector3(-.05,.286,-.035),Vector3(.32,.09,.29),"798653")
+		Art.piece(n,foliage,Vector3(.075,.25,.055),Vector3(.23,.09,.20),"8a9760")
+
+static func draw_natural_shrub(n: Node3D, style: int) -> void:
+	var leaves: String = ["788551","8c9c79","557660","657b56","627a50","718257","768457","7b895c"][style]
+	var bloom: String = ["","","","7d829e","dd929b","f3dac2","ce8174","e8a4a0"][style]
+	var crown_height: float = [.36,.25,.43,.36,.33,.31,.38,.30][style]
+	var count: int = [5,4,6,5,5,4,6,6][style]
+	for i in count:
+		var angle := i*TAU/count
+		var offset := Vector3(cos(angle),0,sin(angle))*(.105+i%2*.055)
+		var height := crown_height*(.65+i%3*.16)
+		var size := Vector3(.30-i%2*.02,height,.28)
+		Art.piece(n,foliage,offset+Vector3.UP*height*.49,size,leaves).rotation.y = angle
+		if not bloom.is_empty():
+			var at := offset*1.35+Vector3.UP*height*.91
+			if style == 3:
+				for berry in 3:
+					Art.piece(n,foliage,at+Vector3(.027*berry,.015*(berry%2),0),Vector3.ONE*.045,bloom)
+			else:
+				natural_flower(n,at,.118,angle,bloom)
+
+static func natural_flower(n: Node3D, at: Vector3, width: float, angle: float, paint: String) -> void:
+	for petal in 5:
+		var pose := angle+petal*TAU/5
+		var offset := Vector3(cos(pose),.12,sin(pose))*width*.30
+		var flower := Art.piece(n,foliage,at+offset,Vector3(width*.49,width*.20,width*.32),paint)
+		flower.rotation.y = -pose
+	Art.piece(n,foliage,at+Vector3.UP*width*.13,Vector3(width*.26,width*.20,width*.26),"e5bc75")
+
+static func draw_wildflowers(n: Node3D, style: int) -> void:
+	var paint: String = ["fae7cf","edc660","aaa0c8","f0ddd0","df9aa6","859cc8","a794bc","e8ded0"][style]
+	var height: float = [.22,.17,.13,.20,.32,.29,.37,.15][style]
+	var leaves := "798a55"
+	for i: int in [5,6,5,4,5,5,7,7][style]:
+		var angle := i*2.40
+		var at := Vector3(cos(angle),0,sin(angle))*(.055+.032*i)
+		var top := at+Vector3.UP*height*(.72+i%3*.14)
+		tree_limb(n,at,top,.018,leaves)
+		var leaf := Art.piece(n,foliage,at+Vector3(.044,.05,0),Vector3(.14,.041,.067),leaves)
+		leaf.rotation.y = angle
+		if style in [5,6]:
+			for bud in 3:
+				var offset := Vector3(cos(angle+bud*2.4)*.026,-bud*.036,sin(angle+bud*2.4)*.026)
+				Art.piece(n,foliage,top+offset,Vector3(.073,.084,.069),paint)
+		else:
+			natural_flower(n,top,.109+(i%3)*.018,angle,paint)
+
+static func draw_wild_grasses(n: Node3D, style: int) -> void:
+	var paint: String = ["8f9b5f","afa26a","7f9b98","74894e","8b9c60","82925d"][style]
+	var tall: float = [.29,.40,.23,.30,.35,.49][style]
+	for i: int in [7,8,9,5,6,5][style]:
+		var angle := i*2.40
+		var out := Vector3(cos(angle),0,sin(angle))
+		var height := tall*(.62+i%3*.17)
+		var fern := style in [3,4]
+		var start := out*.028
+		var end := out*(.23 if fern else .13)+Vector3.UP*height
+		var blade := Art.piece(n,foliage,start.lerp(end,.54),
+			Vector3(.057 if fern else .069,start.distance_to(end),.041),paint)
+		blade.quaternion = Quaternion(Vector3.UP,(end-start).normalized())
+		if fern:
+			var across := Vector3.UP.cross(out)
+			for leaflet in 4:
+				var width := .105-.014*leaflet
+				var stem := start.lerp(end,.30+leaflet*.17)
+				for side: int in [-1,1]:
+					var leaflet_at := stem+across*side*width*.4
+					Art.piece(n,foliage,leaflet_at,Vector3(width,.037,.060),paint).rotation.y = -angle+side*.45
+		elif style in [1,5] and i%2 == 0:
+			Art.piece(n,foliage,end,Vector3(.046,.116,.049),"a5915d" if style == 1 else "926d50")
 
 static func draw_tree(n: Node3D, item: String) -> void:
 	var bark := "9d674b"

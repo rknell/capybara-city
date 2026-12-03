@@ -3,6 +3,8 @@ extends Node3D
 const POSTCARD_MARKER_MASK := 1 << 19
 const SportsArt = preload("res://scripts/sports_art.gd")
 
+var shared_undo: Callable
+
 signal layout_changed
 signal christmas_season_changed
 const Cottage = preload("res://scripts/cottage_art.gd")
@@ -127,6 +129,13 @@ const APARTMENTS := Signs.APARTMENTS
 const BLANK_ROOM := "Blank room"
 const STEPS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 const STREETS := ["Road","Crosswalk"]
+const E_SCOOTER := "E-scooter"
+const BASKET_SCOOTER := "Coral basket e-scooter"
+const CRUISER_SCOOTER := "Lavender cruiser e-scooter"
+const SPORT_SCOOTER := "Gold sport e-scooter"
+const SCOOTERS := [E_SCOOTER,BASKET_SCOOTER,CRUISER_SCOOTER,SPORT_SCOOTER]
+const SCOOTER_COLOURS := {E_SCOOTER:"53aa92",BASKET_SCOOTER:"db7468",CRUISER_SCOOTER:"9a84cb",SPORT_SCOOTER:"edb54e"}
+const SCOOTER_DECK_HEIGHT := .19
 const STANDS := ["Fast food cart","Grocery stand",Facilities.BOBA_CART]
 const STAFFED_COUNTERS := ["Register","Ticket counter"]
 const OPERATOR_COUNTERS := [Facilities.ESPRESSO_MACHINE,"Return desk"]
@@ -154,7 +163,7 @@ const CAFE_POSTERS := ["Eiffel Tower poster","Sidewalk espresso poster","Morning
 	"Montmartre in bloom poster","Rainy Paris poster","Seine picnic poster","Paris by night poster","Flower market poster"]
 const TEXTURED_POSTERS := MAKEUP_POSTERS + MOVIE_POSTERS + CAFE_POSTERS
 const PRINTED_WALL_DECOR := MAKEUP_POSTERS + Facilities.CLINIC_WALL_DECOR + MOVIE_POSTERS + CAFE_POSTERS
-const SOLID_WALL_DECOR := PRINTED_WALL_DECOR + [Signs.CUSTOM_POSTER]
+const SOLID_WALL_DECOR := PRINTED_WALL_DECOR + Signs.WALL_CUSTOM
 const WALL_DECOR := Christmas.WALL_DECOR + SOLID_WALL_DECOR + Cottage.LIGHTS
 const POSTER_TEXTURES := [
 	preload("res://assets/plot/makeup-posters/lipstick.webp"),
@@ -263,10 +272,15 @@ const BUILD_GROUPS := {
 	"Street": {
 		"Roads": STREETS,
 		"Street carts": ["Fast food cart",Facilities.BOBA_CART,"Grocery stand"],
+		"Transport": SCOOTERS,
 	},
 	"Outdoors": {
 		"Trees": Landscape.TREES,
 		"Garden beds": Landscape.BEDS,
+		"Rocks": Landscape.ROCKS,
+		"Shrubs": Landscape.SHRUBS,
+		"Wildflowers": Landscape.WILDFLOWERS,
+		"Grasses & ferns": Landscape.GRASSES,
 		"Fountains": Landscape.FOUNTAINS,
 		"Accessories": ["Clipped hedge","Birdhouse","Capybara statue",Facilities.FERN] + Facilities.BENCHES,
 		"Lighting": OUTDOOR_LIGHTS,
@@ -281,7 +295,7 @@ const CATALOG := {
 	"Furniture": ["Bed"] + BUILD_GROUPS["Furniture"]["Baths"] + Facilities.BED_VARIANTS + Facilities.WARDROBES + SEATING_AND_TABLES + Facilities.BENCHES + Facilities.COUNTERS + DECOR + BUILD_GROUPS["Furniture"]["Other furniture"],
 	"Facilities": Facilities.PLAY_EQUIPMENT + Facilities.BENCHES + [Facilities.DRINKING_FOUNTAIN,Facilities.WARM_POOL,Facilities.CROP_BED,Facilities.SCARECROW] + Facilities.BINS + Facilities.RINK_ACCESSORIES,
 	"Outdoors": ["Pond","Water"] + Landscape.ITEMS + Facilities.LIGHTS + Facilities.BENCHES,
-	"Street": STREETS + BUILD_GROUPS["Street"]["Street carts"] + [Facilities.DELIVERY_DRONE],
+	"Street": STREETS + BUILD_GROUPS["Street"]["Street carts"] + SCOOTERS + [Facilities.DELIVERY_DRONE],
 	"Signs": Signs.CUSTOM,
 	"Christmas": Christmas.DECOR
 }
@@ -302,6 +316,7 @@ var upper_wall_materials := {}
 var wallpaper_face := QuadMesh.new()
 var poster_materials := {}
 var nodes := {}
+var ridden_scooter_keys := {}
 var bird_perches: Dictionary[Node3D, Vector3] = {}
 var bird_flight_allowed := true
 var sushi_loops := {}
@@ -378,6 +393,7 @@ var occupied_cells := {}
 var rug_cells := {}
 var road_drag_axis := -1
 var road_preview_fits := false
+var road_preview_tiles := {}
 var tool := "Oak floor"
 var filling := false
 var turns := 0
@@ -438,6 +454,9 @@ func _ready() -> void:
 	build_fill_light.light_cull_mask = BUILD_FILL_LAYER
 	var cfg := ConfigFile.new()
 	var err := ERR_FILE_NOT_FOUND if path.is_empty() else cfg.load(path)
+	read_layout(cfg,err)
+
+func read_layout(cfg: ConfigFile, err: Error) -> void:
 	var legacy_bread_displays: Array[Vector4i] = []
 	if err == OK:
 		var saved = cfg.get_value("world","pieces",cfg.get_value("plots","pieces",{}))
@@ -480,16 +499,20 @@ func _ready() -> void:
 				var split_wall: bool = key.w in [2,3] and is_wall_finish(item[0]) and item.size() == 3 and is_wall_finish(item[2])
 				var finished_window: bool = key.w in [2,3] and item[0] in WINDOWS and window_has_finish(item)
 				var named_sign: bool = item.size() == 3 and not default_sign_text(item[0]).is_empty() and valid_sign_text(item[2])
+				var scooter_pose: bool = item[0] in SCOOTERS and item.size() == 3 and valid_scooter_pose(item[2])
+				if item[0] in SCOOTERS and (key.w != 1 or story_of(Vector2i(key.y,key.z)) != 0):
+					save_ok = false
+					continue
 				var festive_tree: bool = item[0] == Christmas.TREE and item.size() == 3 and Christmas.valid_lights(item[2])
 				if EntranceSigns.placards.has(item[0]) and (key.w not in [4,5] or item[1] not in [0,1]):
 					save_ok = false
 					continue
 				if item[0] in Signs.CUSTOM:
-					var correct_layer: bool = key.w in [4,5] if item[0] == Signs.CUSTOM_POSTER else key.w == 1
+					var correct_layer: bool = key.w in [4,5] if item[0] in Signs.WALL_CUSTOM else key.w == 1
 					if not correct_layer or (item.size() == 3 and not Signs.valid_custom_design(item[2])):
 						save_ok = false
 						continue
-				elif item.size() == 3 and not (named_sign or sized_rug or tuned_light or festive_tree or gate_state or split_wall or finished_window or (item[0] in PERSISTENT_PIECES and item[2] is String) or (item[0] == "Register" and item[2] is int) or (item[0] in WIDENABLE_FIXTURES and item[2] == "wide") or (key.w == 1 and wide_tv(item))):
+				elif item.size() == 3 and not (scooter_pose or named_sign or sized_rug or tuned_light or festive_tree or gate_state or split_wall or finished_window or (item[0] in PERSISTENT_PIECES and item[2] is String) or (item[0] == "Register" and item[2] is int) or (item[0] in WIDENABLE_FIXTURES and item[2] == "wide") or (key.w == 1 and wide_tv(item))):
 					save_ok = false
 					continue
 				var at := Vector4i(0,key.y+8*key.x,key.z,key.w)
@@ -1005,6 +1028,7 @@ func reset_preview() -> void:
 	room_floor_preview.clear()
 	room_resize_plan = {}
 	road_drag_axis = -1
+	road_preview_tiles.clear()
 	rug_drag_size = Vector2i.ZERO
 	rug_drag_turns = -1
 	has_point = false
@@ -1126,7 +1150,7 @@ func aim(world: Vector3, toward_camera := Vector3.ZERO, dragged_rug_size := Vect
 			item.append(piece_connections(target,turns,[Landscape.HEDGE],source_key))
 		elif tool in ["Café table","Dining table"]:
 			item.append(carries_item)
-		elif tool == Signs.CUSTOM_GROUND:
+		elif tool in Signs.GROUND_CUSTOM:
 			var design := active_custom_sign_design()
 			if not design.is_empty():
 				item.append(design)
@@ -1313,7 +1337,7 @@ func aim_wall_decor(wall: Vector4i, toward_camera := Vector3.ZERO) -> void:
 	if pieces.has(slot) and slot != source_key:
 		var existing: String = pieces[slot][0]
 		var existing_placard := EntranceSigns.placards.has(existing)
-		if tool == Signs.CUSTOM_POSTER or existing == Signs.CUSTOM_POSTER \
+		if tool in Signs.WALL_CUSTOM or existing in Signs.WALL_CUSTOM \
 				or placard != existing_placard or (placard and moving) or (
 				Signs.designs.has(tool) and (moving or not Signs.designs.has(existing))):
 			status = "This wall section already has a sign or decoration"
@@ -1321,7 +1345,7 @@ func aim_wall_decor(wall: Vector4i, toward_camera := Vector3.ZERO) -> void:
 	target = slot
 	wall_view_direction = toward_camera
 	var item := [tool,wall_decor_turn()]
-	if tool == Signs.CUSTOM_POSTER:
+	if tool in Signs.WALL_CUSTOM:
 		var design := active_custom_sign_design()
 		if not design.is_empty():
 			item.append(design)
@@ -1367,6 +1391,10 @@ func rotate_in_place() -> void:
 		return
 	var item: Array = pieces[source_key].duplicate()
 	item[1] = (item[1]+1)%(2 if EntranceSigns.placards.has(item[0]) else 4)
+	if item[0] in SCOOTERS and item.size() == 3:
+		var pose: Vector3 = item[2]
+		pose.y = wrapf(pose.y+PI/2.0,-PI,PI)
+		item[2] = pose
 	if source_key.w in [1,RUG_LAYER] and not fits(source_key,item):
 		status = "This piece needs clear space to rotate"
 		return
@@ -1946,10 +1974,15 @@ func preview_room_resize(distance: int) -> void:
 		for depth in absi(distance):
 			var tile := interior+normal*(depth+1 if growing else -depth)
 			var floor_key := Vector4i(0,tile.x,tile.y,0)
-			if not on_board(tile) or occupied_cells.has(tile) or rug_cells.has(tile) \
-				or pieces.has(Vector4i(0,tile.x,tile.y,1)) or pieces.has(Vector4i(0,tile.x,tile.y,CEILING_LAYER)):
+			var fixture := floor_key+Vector4i(0,0,0,1)
+			var landscaping := is_clearable_landscaping(fixture,pieces)
+			if not on_board(tile) or construction_occupant_at(tile) != NONE or rug_cells.has(tile) \
+				or (pieces.has(fixture) and not landscaping) \
+				or pieces.has(Vector4i(0,tile.x,tile.y,CEILING_LAYER)):
 				status = "Move items out of the way before resizing the room"
 				return
+			if landscaping:
+				changes[fixture] = null
 			if growing:
 				if not other.has(tile) or asphalt.has(tile):
 					return
@@ -2100,8 +2133,20 @@ func extend_road(world: Vector3) -> void:
 
 func road_cell_clear(cell: Vector2i) -> bool:
 	var key := Vector4i(0,cell.x,cell.y,0)
-	return not occupied_cells.has(cell) and (not pieces.has(key) or pieces[key][0] in STREETS) \
+	return construction_occupant_at(cell) == NONE and (not pieces.has(key) or pieces[key][0] in STREETS) \
 		and not outdoor_areas.values().any(func(area): return area.has(cell))
+
+func construction_occupant_at(cell: Vector2i) -> Vector4i:
+	var key: Vector4i = occupied_cells.get(cell,NONE)
+	return NONE if is_clearable_landscaping(key,pieces) else key
+
+static func is_clearable_landscaping(key: Vector4i, layout: Dictionary) -> bool:
+	return key.w == 1 and layout.get(key,[""])[0] in Landscape.ITEMS \
+		and not floor_at(layout,Vector2i(key.y,key.z))
+
+static func clear_landscaping(layout: Dictionary, cell: Vector2i) -> bool:
+	var key := Vector4i(0,cell.x,cell.y,1)
+	return is_clearable_landscaping(key,layout) and layout.erase(key)
 
 func street_axis(cell: Vector2i, centers: Dictionary) -> int:
 	var horizontal := centers.has(cell+Vector2i.LEFT) or centers.has(cell+Vector2i.RIGHT)
@@ -2121,6 +2166,7 @@ func street_bend(cell: Vector2i, centers: Dictionary) -> Vector2i:
 
 func preview_road() -> void:
 	clear(preview)
+	road_preview_tiles.clear()
 	var centers := road_axes.duplicate()
 	var affected := {}
 	for key in stroke:
@@ -2138,17 +2184,20 @@ func preview_road() -> void:
 		var bend := street_bend(cell,centers) if axis == 2 else Vector2i.ZERO
 		if not affected[cell] and axis == road_axes[cell] and bend == road_bends.get(cell,Vector2i.ZERO):
 			continue
+		road_preview_tiles[cell] = true
 		draw_piece(preview,key,["Road",axis,bend],true)
 		if bend != Vector2i.ZERO:
 			var outside := cell-bend
 			if WORLD.has_point(outside) and road_cell_clear(outside):
 				draw_road_corner(preview,outside,bend,.082)
+				road_preview_tiles[outside] = true
 			else:
 				road_preview_fits = false
 		for direction in STEPS:
 			if (axis == 0 and direction.x != 0) or (axis == 1 and direction.y != 0):
 				continue
 			var lane: Vector2i = cell+direction
+			road_preview_tiles[lane] = true
 			if not WORLD.has_point(cell+direction*2) or not road_cell_clear(lane):
 				road_preview_fits = false
 	status = "Preview · %d road sections" % stroke.size() if road_preview_fits else "The road needs three clear tiles across"
@@ -2221,15 +2270,29 @@ func christmas_placement_error() -> String:
 		return "Open the Christmas parcel to unlock this decoration"
 	return "" if christmas_season else "Christmas decorations can be placed in November and December"
 
+static func valid_scooter_pose(pose: Variant) -> bool:
+	return pose is Vector3 and pose.is_finite() and absf(pose.x) <= STEP/2.0 and absf(pose.z) <= STEP/2.0 and absf(pose.y) <= PI+.00001
+
 func fit_error(key: Vector4i, item: Array, ignored_piece: Vector4i) -> String:
 	var tile := Vector2i(key.y,key.z)
+	if item[0] in SCOOTERS and (story_of(tile) != 0 or roof_at(0).has(tile)):
+		return "Place the e-scooter outdoors at ground level"
 	if key.w == CEILING_LAYER:
 		if not enclosed_rooms.has(tile) or not floor_at(pieces,tile):
 			return "Choose a floor tile in an enclosed room"
 		return "This tile already has a ceiling light" if pieces.has(key) and key != ignored_piece else ""
 	var entrance_sign := EntranceSigns.designs.has(item[0])
+	if item[0] in Landscape.NATURAL and (story_of(tile) > 0 or enclosed_rooms.has(tile) or sidewalks.has(tile)
+			or pieces.has(Vector4i(0,tile.x,tile.y,0))):
+		return "Place this on open grass"
 	if key.w == 1 and entrance_sign and (story_of(tile) > 0 or floor_at(pieces,tile)):
 		return "Place this sign outdoors beside the path"
+	if item[0] == Signs.A_FRAME:
+		if story_of(tile) > 0 or floor_at(pieces,tile) or enclosed_rooms.has(tile):
+			return "Place the A-frame outdoors on the sidewalk or beside the café"
+		for step: Vector2i in STEPS:
+			if crossings.get(tile+step) == step.abs():
+				return "Keep the pedestrian crossing clear"
 	if item[0] == Facilities.DRINKING_FOUNTAIN and (story_of(tile) > 0 or enclosed_rooms.has(tile)):
 		return "Place this fountain outdoors at ground level"
 	if key.w == 1 and (entrance_sign or Signs.designs.has(item[0]) or item[0] == Signs.CUSTOM_GROUND) and (
@@ -2364,12 +2427,20 @@ func commit(type := "", anchor := Vector2i.ZERO) -> String:
 		return ""
 	var next := pieces.duplicate()
 	var merged := NONE
+	var cleared_tiles := {}
 	if tool == "Road":
 		if not road_preview_fits:
 			return ""
 		for key in stroke:
 			if not next.has(key):
 				next[key] = ["Road",maxi(0,road_drag_axis)]
+		if next != pieces:
+			for tile: Vector2i in road_preview_tiles:
+				for x in range(-1,2):
+					for z in range(-1,2):
+						var verge := tile+Vector2i(x,z)
+						if not building_owner_at.has(verge):
+							clear_landscaping(next,verge)
 	elif tool == "Crosswalk":
 		var cell := Vector2i(target.y,target.z)
 		if not road_axes.has(cell) or not crossing_fits(cell,road_axes[cell]):
@@ -2390,7 +2461,9 @@ func commit(type := "", anchor := Vector2i.ZERO) -> String:
 			if not pieces.has(source_key):
 				return ""
 			item = pieces[source_key].duplicate()
-			item[1] = wall_decor_turn() if tool == Signs.CUSTOM_POSTER or EntranceSigns.placards.has(tool) or tool in Cottage.LIGHTS else turns
+			if tool in SCOOTERS:
+				item.resize(2)
+			item[1] = wall_decor_turn() if tool in Signs.WALL_CUSTOM or EntranceSigns.placards.has(tool) or tool in Cottage.LIGHTS else turns
 			next.erase(source_key)
 			if source_key.w == 1 and pieces.has(source_key+COUNTERTOP_OFFSET):
 				next.erase(source_key+COUNTERTOP_OFFSET)
@@ -2434,6 +2507,11 @@ func commit(type := "", anchor := Vector2i.ZERO) -> String:
 			merged = merge_tv(next,target)
 		for edge in stroke:
 			next[edge] = [tool,turns]
+		if target.w == 0 and tool in OUTDOOR_SURFACES:
+			for key: Vector4i in [target]+stroke:
+				var tile := Vector2i(key.y,key.z)
+				if clear_landscaping(next,tile):
+					cleared_tiles[tile] = true
 		next.merge(room_floor_preview)
 	if next != pieces:
 		if not type.is_empty():
@@ -2442,7 +2520,7 @@ func commit(type := "", anchor := Vector2i.ZERO) -> String:
 		if is_wall_finish(tool) and structures.values().any(func(site): return site.type == Facilities.HOME):
 			if pieces.get(target,[""])[0] in [""]+Cottage.DOORS or stroke.any(func(key): return pieces.get(key,[""])[0] in [""]+Cottage.DOORS):
 				next_structures = refit_homes(indoor_areas(pieces,structures),next)
-		apply(next,false,next_structures)
+		apply(next,false,next_structures,cleared_tiles)
 		if target.w in [1,RUG_LAYER,CEILING_LAYER,COUNTERTOP_LAYER]:
 			block_footprint(status)
 		if merged != NONE and status == "Saved":
@@ -2637,7 +2715,7 @@ func update_piece_visibility(key: Vector4i) -> void:
 		above = true
 	var covered := key.w in [4,5] and lowered_walls.has(key-Vector4i(0,0,0,2))
 	var previewed := target != NONE and is_move_source(key)
-	nodes[key].visible = not above and not covered and not previewed \
+	nodes[key].visible = not ridden_scooter_keys.has(key) and not above and not covered and not previewed \
 		and (pieces.get(key,[""])[0] not in Cottage.LIGHTS or exterior_side(key) != 0)
 
 func is_move_source(key: Vector4i) -> bool:
@@ -2959,6 +3037,13 @@ func apply(next: Dictionary, undoing := false, next_structures = null, room_tile
 			if removed_seasonal.has(key) or (pieces.get(key) == christmas_placements[key] and key not in next):
 				seasonal.erase(key)
 	for key: Vector4i in next:
+		if not undoing and key.w == 1:
+			var ground := key-Vector4i(0,0,0,1)
+			if next.has(ground) and (next[key][0] in Landscape.NATURAL
+					or (next[ground] != pieces.get(ground) and next[key] == pieces.get(key)
+						and is_clearable_landscaping(key,pieces))):
+				base.erase(key)
+				continue
 		if next[key][0] in [Landscape.ORANGE_TREE] + TRACKED_AMENITIES and next[key].size() == 2:
 			base[key] = next[key] + [new_piece_id()]
 		if (next[key][0] in LIFTS or key.w == CEILING_LAYER) and not floor_at(next,Vector2i(key.y,key.z)):
@@ -3033,6 +3118,9 @@ func save_layout(base: Dictionary, seasonal: Dictionary, sites: Dictionary, swit
 	return save_ok and cfg.save(path+".tmp") == OK and DirAccess.rename_absolute(path+".tmp",path) == OK
 
 func undo() -> void:
+	if shared_undo.is_valid():
+		shared_undo.call()
+		return
 	if not history.is_empty():
 		apply(history.back().pieces,true,history.back().structures,history.back().room_tiles)
 
@@ -3170,7 +3258,9 @@ func shape_doorways(tiles: Dictionary, outline: Dictionary, old := {}, removed :
 			doorways[edge] = outside
 			continue
 		var surface: String = pieces.get(Vector4i(0,outside.x,outside.y,0),[""])[0]
-		var blocked := [inside,outside].any(func(tile): return occupied_cells.has(tile) and not removed.has(occupied_cells[tile]))
+		var blocked := [inside,outside].any(func(tile):
+			var occupant := construction_occupant_at(tile)
+			return occupant != NONE and not removed.has(occupant))
 		if not on_board(outside) or blocked or asphalt.has(outside) \
 				or surface in ["Water",Facilities.WARM_POOL] or (building_owner_at.has(outside) and not old.has(outside)) \
 				or pieces.get(edge,[""])[0] in WINDOWS + FARM_EDGES or (roof_at(story_of(outside)).has(outside) and not old.has(outside)):
@@ -3268,7 +3358,8 @@ func plan_shape(id: String, tiles: Dictionary, story: int, changes: Dictionary, 
 		var own_old_room: bool = remembered.has(tile) or (legacy and (structures[id].cell == tile or floor_at(pieces,tile) and not existing.has(tile)))
 		if existing.has(tile) and not own_old_room:
 			return "Leave room for the building next door"
-		if old.is_empty() and not own_old_room and (occupied_cells.has(tile) or rug_cells.has(tile) or pieces.has(Vector4i(0,tile.x,tile.y,1))
+		var fixture := Vector4i(0,tile.x,tile.y,1)
+		if old.is_empty() and not own_old_room and (construction_occupant_at(tile) != NONE or rug_cells.has(tile) or (pieces.has(fixture) and not is_clearable_landscaping(fixture,pieces))
 				or pieces.has(Vector4i(0,tile.x,tile.y,CEILING_LAYER)) or christmas_placements.has(Vector4i(0,tile.x,tile.y,1))):
 			return "Move the item or draw around it"
 	for tile: Vector2i in old:
@@ -3310,7 +3401,7 @@ func plan_shape(id: String, tiles: Dictionary, story: int, changes: Dictionary, 
 		for key: Vector4i in pieces:
 			if story_of(Vector2i(key.y,key.z)) != story:
 				continue
-			if shape_removes_item(key,pieces[key],changed_tiles,changes.walls):
+			if not is_clearable_landscaping(key,pieces) and shape_removes_item(key,pieces[key],changed_tiles,changes.walls):
 				changes.removed[key] = true
 		for key: Vector4i in changes.removed.keys():
 			if key.w == 1 and pieces.has(key+COUNTERTOP_OFFSET):
@@ -3368,6 +3459,8 @@ func commit_building_shape(type: String, id: String, tiles: Dictionary, story: i
 		if not tiles.has(tile):
 			next.erase(Vector4i(0,tile.x,tile.y,0))
 	for tile: Vector2i in tiles:
+		if not old.has(tile):
+			clear_landscaping(next,tile)
 		if not floor_at(next,tile):
 			next[Vector4i(0,tile.x,tile.y,0)] = [finishes[0],0]
 	for edge: Vector4i in outline:
@@ -3816,7 +3909,7 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 	for x in range(0 if outdoors else -1,width if outdoors else width+1):
 		for z in range(0 if outdoors else -1,depth if outdoors else depth+maxi(1,path_length)):
 			var cell := anchor+template_tile(Vector2i(x,z),size,turn)
-			if not on_board(cell) or asphalt.has(cell) or occupied_cells.has(cell) \
+			if not on_board(cell) or asphalt.has(cell) or construction_occupant_at(cell) != NONE \
 					or structures.values().any(func(structure): return structure.cell == cell) \
 					or outdoor_areas.values().any(func(area): return area.has(cell)) \
 					or (outdoors and enclosed_rooms.has(cell)):
@@ -3828,7 +3921,7 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 				var key := Vector4i(0,cell.x,cell.y,layer)
 				# Perimeter fences and adjoining walls can stay in place.
 				var outer_edge := outdoors and ((layer == 2 and cell.x == anchor.x) or (layer == 3 and cell.y == anchor.y))
-				if next.has(key) and not outer_edge:
+				if next.has(key) and not outer_edge and not is_clearable_landscaping(key,next):
 					status = "Choose clear tiles for the template"
 					return false
 	var layout := {}
@@ -3925,6 +4018,15 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 				layout[Vector4i(0,3,2,1)] = ["Café table",0]
 				layout[Vector4i(0,2,2,1)] = [Facilities.BISTRO_CHAIR,1]
 				layout[Vector4i(0,3,3,1)] = [Facilities.BISTRO_CHAIR,2]
+				layout[Vector4i(0,0,1,4)] = [Signs.CHALKBOARD,0]
+				if story == 0:
+					# Leave a continuous public sidewalk past the café.
+					var display_tile := Vector2i(width,depth-1) if sidewalks.has(doorstep) else Vector2i(entrance-1,depth)
+					var street := anchor+template_tile(display_tile,size,turn)
+					var frame_key := Vector4i(0,street.x,street.y,1)
+					if not sidewalks.has(street) and not next.has(frame_key) and not building_owner_at.has(street) \
+							and fits(frame_key,[Signs.A_FRAME,turn],NONE):
+						layout[Vector4i(0,display_tile.x,display_tile.y,1)] = [Signs.A_FRAME,0]
 			elif type == Facilities.SUSHI:
 				for x in [2,3]:
 					for z in [0,1]:
@@ -4025,9 +4127,9 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 				item[1] = (item[1]+int(Vector2i(destination.y,destination.z) != cell))%2
 		elif key.w == 1:
 			item[1] = (item[1]+turn)%4
-		if (next.has(destination) and not (story > 0 and key.w == 0 and floor_at(next,cell))) \
+		if (next.has(destination) and not is_clearable_landscaping(destination,next) and not (story > 0 and key.w == 0 and floor_at(next,cell))) \
 				or (key.w == 1 and cells(destination,item).any(func(used: Vector2i):
-					return not on_board(used) or asphalt.has(used) or occupied_cells.has(used) or building_owner_at.has(used))):
+					return not on_board(used) or asphalt.has(used) or construction_occupant_at(used) != NONE or building_owner_at.has(used))):
 			status = "Choose clear tiles for the template"
 			return false
 		placed[destination] = item
@@ -4042,7 +4144,7 @@ func place_recycling_template(next: Dictionary, anchor: Vector2i, turn: int, gui
 	for x in range(bounds.position.x,bounds.end.x):
 		for z in range(bounds.position.y,bounds.end.y):
 			var cell := Vector2i(x,z)
-			if not WORLD.has_point(cell) or asphalt.has(cell) or enclosed_rooms.has(cell) or occupied_cells.has(cell) \
+			if not WORLD.has_point(cell) or asphalt.has(cell) or enclosed_rooms.has(cell) or construction_occupant_at(cell) != NONE \
 					or next.has(Vector4i(0,x,z,0)) or building_owner_at.has(cell):
 				status = clear_site
 				return false
@@ -4148,7 +4250,7 @@ func clear_recycling_kerb(shoulder: Vector2i, toward_road: Vector2i) -> bool:
 		and not crossings.has(shoulder) and not rounded_road_corner(shoulder))
 
 func clear_service_apron(tile: Vector2i, toward_road: Vector2i) -> bool:
-	return (not building_owner_at.has(tile) and not occupied_cells.has(tile)
+	return (not building_owner_at.has(tile) and construction_occupant_at(tile) == NONE
 		and not pieces.has(edge_key(tile,tile+toward_road))
 		and (sidewalks.has(tile) or pieces.get(Vector4i(0,tile.x,tile.y,0),[""])[0] in OUTDOOR_PATHS))
 
@@ -4202,7 +4304,7 @@ func crossing_fits(cell: Vector2i, axis: int) -> bool:
 	for sign_ in [-1,1]:
 		var lane: Vector2i = cell + side*sign_
 		var landing: Vector2i = cell + side*sign_*2
-		var occupied_landing: bool = occupied_cells.has(landing) and pieces[occupied_cells[landing]][0] not in OUTDOOR_LIGHTS
+		var occupied_landing: bool = occupied_cells.has(landing) and pieces[occupied_cells[landing]][0] not in OUTDOOR_LIGHTS + SCOOTERS
 		if asphalt.get(lane) != cell or asphalt.has(landing) or occupied_landing or not WORLD.has_point(landing):
 			return false
 		if pieces.has(edge_key(cell,lane)) or pieces.has(edge_key(lane,landing)):
@@ -4236,7 +4338,7 @@ func redraw(upgrade_fixtures := false) -> void:
 			asphalt[cell] = cell
 		elif key.w == 0 and item[0] in ["Water",Facilities.WARM_POOL]:
 			occupied_cells[Vector2i(key.y,key.z)] = key
-		elif key.w == 1 and item[0] not in LIFTS:
+		elif key.w == 1 and item[0] not in LIFTS and item[0] not in Landscape.NATURAL:
 			for cell in cells(key,item):
 				occupied_cells[cell] = key
 		elif key.w == RUG_LAYER:
@@ -4647,6 +4749,28 @@ func toggle_room_lights(room: Array) -> bool:
 		nodes[key].get_node("LampGlow").visible = on
 	return true
 
+func park_scooter(source: Vector4i, destination: Vector4i, item: Array) -> bool:
+	if source == destination and pieces[source] == item:
+		return true
+	var next := pieces.duplicate()
+	next.erase(source)
+	next[destination] = item
+	if not save_current_layout(next,unpowered_fixtures):
+		return false
+	# Scooters leave walking routes intact, so update the shared indexes in place.
+	var old: Node3D = nodes[source]
+	models.remove_child(old)
+	old.queue_free()
+	nodes.erase(source)
+	pieces.erase(source)
+	occupied_cells.erase(Vector2i(source.y,source.z))
+	pieces[destination] = item
+	occupied_cells[Vector2i(destination.y,destination.z)] = destination
+	draw_piece(models,destination,item,false)
+	nodes[destination].set_meta("piece",item)
+	update_piece_visibility(destination)
+	return true
+
 func save_current_layout(layout: Dictionary, switched_off: Dictionary) -> bool:
 	return save_layout(base_layout(layout),christmas_placements,structures,switched_off,venue_boundaries)
 
@@ -5020,13 +5144,43 @@ func draw_locked_door(key: Vector4i) -> Node3D:
 		panel.add_child(sign)
 	return panel
 
+static func draw_scooter(scooter: Node3D, style: String) -> void:
+	var paint: String = SCOOTER_COLOURS[style]
+	for z: float in [-.38,.49]:
+		Art.disc(scooter,Vector3(0,.12,z),Vector3(.24,.10,.24),"37434b").rotation.z = PI/2.0
+		Art.disc(scooter,Vector3(0,.12,z),Vector3(.12,.108,.12),paint).rotation.z = PI/2.0
+	var deck_width := .37 if style == CRUISER_SCOOTER else .29
+	Art.box(scooter,Vector3(0,.15,.01),Vector3(deck_width,.07,.83),paint)
+	Art.box(scooter,Vector3(0,SCOOTER_DECK_HEIGHT-.012,-.035),Vector3(deck_width-.05,.024,.64),"46555b")
+	Art.box(scooter,Vector3(0,.62,.41),Vector3(.075,1.04,.075),paint).rotation.x = .15
+	var bars := .48 if style == SPORT_SCOOTER else .62
+	Art.box(scooter,Vector3(0,1.13,.49),Vector3(bars,.07,.075),"37434b")
+	Art.box(scooter,Vector3(0,1.10,.54),Vector3(.13,.075,.035),"fff2c6")
+	Art.box(scooter,Vector3(0,.17,-.412),Vector3(.13,.05,.025),"dd6858")
+	match style:
+		BASKET_SCOOTER:
+			Art.box(scooter,Vector3(0,.74,.59),Vector3(.37,.04,.25),"af825e")
+			for side: float in [-1.0,1.0]:
+				for height: float in [.79,.86,.93]:
+					Art.box(scooter,Vector3(side*.18,height,.59),Vector3(.025,.03,.26),"d9ad7f")
+					Art.box(scooter,Vector3(0,height,.59+side*.125),Vector3(.38,.03,.025),"d9ad7f")
+		CRUISER_SCOOTER:
+			for z: float in [-.38,.49]:
+				Art.oval(scooter,Vector3(0,.24,z),Vector3(.16,.095,.29),"eae1f6")
+			Art.oval(scooter,Vector3(0,1.03,.54),Vector3(.19,.19,.15),paint)
+			Art.oval(scooter,Vector3(0,1.03,.605),Vector3(.137,.137,.048),"fff2c6")
+		SPORT_SCOOTER:
+			Art.box(scooter,Vector3(0,.31,.39),Vector3(.17,.32,.12),"37434b").rotation.x = .26
+			for side: float in [-1.0,1.0]:
+				Art.box(scooter,Vector3(side*.144,.15,-.04),Vector3(.02,.027,.61),"fff2c6")
+
 func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail := false) -> void:
 	var n := Node3D.new()
 	parent.add_child(n)
 	if not ghost and not thumbnail:
 		nodes[key] = n
-	n.position = center(Vector2i(key.y,key.z))+Vector3.UP*.06
 	var name_: String = item[0]
+	n.position = center(Vector2i(key.y,key.z))+Vector3.UP*(0.0 if name_ in Landscape.NATURAL else .06)
 	var gate_open := gate_is_open(item)
 	var big_tv := wide_tv(item)
 	var wide_grill := name_ == Facilities.BARBECUE and (item.size() == 3 or thumbnail)
@@ -5063,6 +5217,15 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 	var wood := "b88a65"
 	var caption: String = item[2] if item.size() > 2 and item[2] is String else ""
 	match name_:
+		var scooter_style when scooter_style in SCOOTERS:
+			n.position.y -= .06
+			if not ghost and not thumbnail and item.size() == 3:
+				var pose: Vector3 = item[2]
+				n.position += Vector3(pose.x,0,pose.z)
+				n.rotation.y = pose.y
+			if not thumbnail:
+				n.position.y = walking_rise(n.position)
+			draw_scooter(n,scooter_style)
 		var custom when custom in Signs.CUSTOM:
 			Signs.draw_custom(n,item)
 		var placard when EntranceSigns.placards.has(placard):
@@ -5282,17 +5445,22 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			Art.box(n,Vector3(.4,.40,0),Vector3(1.39,.63,.62),"b992c7" if boba else "d99071")
 			Art.box(n,Vector3(.4,.77,0),Vector3(1.49,.10,.72),"f8dfb5")
 			for x in [-.20,1.0]:
-				Art.box(n,Vector3(x,1.02,-.22),Vector3(.06,.54,.06),"ad805f")
 				Art.oval(n,Vector3(x,.14,.29),Vector3(.28,.28,.13),"70626a")
+			var canopy_y := 1.48 if boba else 1.31
+			var post_height := canopy_y-.77
+			for x in ([.47,1.03] if boba else [-.20,1.0]):
+				Art.box(n,Vector3(x,.75+post_height*.5,-.22),Vector3(.06,post_height,.06),"ad805f")
+			var stripe_width := .15 if boba else .30
+			var first_stripe := .47 if boba else -.20
 			for i in range(5):
-				Art.box(n,Vector3(-.2+i*.30,1.31,0),Vector3(.30,.10,.78),stripe if i%2 == 0 else "fff0ce")
+				Art.box(n,Vector3(first_stripe+i*stripe_width,canopy_y,0),Vector3(stripe_width,.10,.78),stripe if i%2 == 0 else "fff0ce")
 			if grocery:
 				for i in range(4):
 					Art.oval(n,Vector3(.03+i*.23,.88,.06),Vector3(.16,.15,.15),"de8a6f" if i%2 == 0 else "91ad6f")
 			elif boba:
-				FacilityArt.boba_cup(n,Vector3(.13,.92,.08))
-				FacilityArt.boba_cup(n,Vector3(.36,.92,.08),"d8a4ca")
-				FacilityArt.boba_cup(n,Vector3(.59,.92,.08),"a7c095")
+				Art.clay_block(n,FacilityArt.BOBA_WORK+Vector3.DOWN*.10,Vector3(.36,.012,.28),"a5c4b2")
+				FacilityArt.boba_cup(n,Vector3(.65,.92,.08),"d8a4ca")
+				FacilityArt.boba_cup(n,Vector3(.91,.92,.08),"a7c095")
 				Art.box(n,Vector3(.4,.46,.321),Vector3(.51,.36,.025),"fff0ce")
 				FacilityArt.boba_cup(n,Vector3(.4,.46,.35),"e2b4a3")
 			else:
@@ -5341,7 +5509,7 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 		if name_ not in OPENINGS:
 			for mesh: MeshInstance3D in n.find_children("*","MeshInstance3D",true,false):
 				mesh.transparency = .42
-	elif not thumbnail and not gate_open and (key.w in [1,2,3] or name_ in ["Water",Facilities.WARM_POOL]) and name_ not in Cottage.DOORS + [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT] + Facilities.BINS + LIFTS + Christmas.WALL_DECOR:
+	elif not thumbnail and not gate_open and (key.w in [1,2,3] or name_ in ["Water",Facilities.WARM_POOL]) and name_ not in Cottage.DOORS + [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT] + SCOOTERS + Facilities.BINS + LIFTS + Christmas.WALL_DECOR + Landscape.NATURAL:
 		var obstacle := StaticBody3D.new()
 		n.add_child(obstacle)
 		var shape := CollisionShape3D.new()
@@ -5425,6 +5593,9 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 		elif name_ == Signs.CUSTOM_GROUND:
 			box.size = Vector3(.665,.86,.17)
 			shape.position.y = .43
+		elif name_ == Signs.A_FRAME:
+			box.size = Vector3(.67,.77,.42)
+			shape.position.y = .385
 		elif EntranceSigns.designs.has(name_):
 			box.size = Vector3(.52,1.12,.23)
 			shape.position.y = .56

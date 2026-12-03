@@ -238,13 +238,13 @@ static func add_household_projects(home,routine,room,origin: Vector3,projects: D
 	var basket: Dictionary = routine.fullest_laundry_basket(room)
 	if not slots.has(Facilities.LAUNDRY_BASKET):
 		add_household_project(projects,address,"basket","Add a laundry basket at %s’s home for dirty clothes." % name_)
-	elif home.laundry_baskets.get(basket.get("id"),0) >= Facilities.LAUNDRY_CAPACITY or routine.laundry_step != Routine.LaundryStep.WASH:
+	if home.laundry_baskets.get(basket.get("id"),0) >= Facilities.LAUNDRY_CAPACITY or routine.laundry_collected or routine.laundry_step != Routine.LaundryStep.WASH:
 		if not slots.has(Facilities.WASHER) and routine.laundry_step == Routine.LaundryStep.WASH:
-			add_household_project(projects,address,"washer","Add a washer at %s’s home. The laundry basket is full." % name_)
+			add_household_project(projects,address,"washer","Add a washer at %s’s home for the dirty clothes." % name_)
 		elif not slots.has(Facilities.DRYER) and routine.laundry_step <= Routine.LaundryStep.DRY:
 			add_household_project(projects,address,"dryer","Add a dryer at %s’s home so they can finish their laundry." % name_)
 		elif routine.can_do_laundry() and Routine.LAUNDRY not in routine.queue and routine.laundry_step == Routine.LaundryStep.WASH:
-			add_household_project(projects,address,"laundry","Play as %s and choose Do laundry at the washer. The basket is full." % name_,false)
+			add_household_project(projects,address,"laundry","Play as %s and choose Do laundry at the washer." % name_,false)
 
 	if (routine.skincare_in_hand >= 0 or routine.skincare_stored != 0) and home.skincare_vanity(room).is_empty():
 		add_household_project(projects,address,"vanity","Add a bathroom vanity at %s’s home for their skincare products." % name_)

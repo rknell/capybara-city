@@ -38,9 +38,12 @@ const FUR_PATTERNS := [
 ]
 const DEFAULT_FUR_ACCENTS := [Color("594038"), Color("fff0d8")]
 const WALK_SPEED := 3.3
+const SCOOTER_SPEED := 5.8
+const SCOOTER_DECK_HEIGHT := .19
 const HIP_HEIGHT := 0.361
 const HIP_SPACING := 0.152
 const LEG_DROP := 0.075
+const CINEMA_SIT_DOWN_SECONDS := .36
 const REST_ARM_PITCH := -0.50
 const REST_HEAD_YAW := 0.18
 const STICKER_WRIST_POSITION := Vector3(-.4584,.3926,.2168)
@@ -91,6 +94,7 @@ var visual: Node3D
 var body: Node3D
 var head_joint: Node3D
 var head_space: Node3D
+var orange_pile_mount := Node3D.new()
 var ears: Array[Node3D] = []
 var legs: Array[Node3D] = []
 var shoe_mounts: Array[Node3D] = []
@@ -111,12 +115,15 @@ var makeup_image: Image
 var makeup_texture: ImageTexture
 var face_material: ShaderMaterial
 var sitting := false
+var riding_scooter := false
 var sit_anchor := Vector3.ZERO
 var sit_target := Vector3.ZERO
 var sit_duration := 0.0
 var sit_elapsed := 0.0
 var sit_start_yaw := 0.0
 var sit_end_yaw := 0.0
+var cinema_chair: Node3D
+var leaving_cinema_chair := false
 
 func assemble(label: String, coat: String, _muzzle: String, outfit: Vector2i, child: bool) -> void:
 	resident_name = label
@@ -165,6 +172,10 @@ func assemble(label: String, coat: String, _muzzle: String, outfit: Vector2i, ch
 	head_space = head_joint.get_child(0)
 	# Keep the lifted snout underneath the animated head turns and nods.
 	head_space.transform = head_space.transform.rotated(Vector3.RIGHT, deg_to_rad(-9.0))
+	orange_pile_mount.name = "OrangePileMount"
+	orange_pile_mount.position = Vector3(0,1.545,.09)
+	head_space.add_child(orange_pile_mount)
+	orange_pile_mount.child_order_changed.connect(_update_headwear_visibility)
 	for side: int in [-1, 1]:
 		var suffix := "R" if side < 0 else "L"
 		var ear := head_space.get_node("Ear"+suffix) as Node3D
@@ -430,6 +441,9 @@ func _update_outfit() -> void:
 	var stethoscope := accessory_name == STETHOSCOPE
 	var mount := head_space if accessory >= 2 and not stethoscope else body
 	mount.add_child(accessory_mesh)
+	if mount == head_space and accessory > 2:
+		accessory_mesh.name = "Headwear"
+		_update_headwear_visibility()
 	if stethoscope:
 		Wardrobe.build_stethoscope(self,accessory_mesh)
 	else:
@@ -447,6 +461,10 @@ func _update_outfit() -> void:
 		worn.append(Clinic.STICKERS[clinic_sticker-1] + " sticker")
 	outfit_name = "  ·  ".join(worn) if not worn.is_empty() else "No clothes or extras"
 
+func _update_headwear_visibility() -> void:
+	if is_instance_valid(accessory_mesh) and accessory_mesh.name == &"Headwear":
+		accessory_mesh.visible = orange_pile_mount.get_child_count() == 0
+
 func set_clinic_sticker(index: int) -> void:
 	if clinic_sticker != index and index >= 0 and index <= Clinic.STICKERS.size():
 		clinic_sticker = index
@@ -463,7 +481,11 @@ func set_clinic_sticker(index: int) -> void:
 func walk(direction: Vector3, delta: float) -> void:
 	if sitting and direction.length_squared() > 0.01:
 		stand()
-	velocity = direction * WALK_SPEED
+	if leaving_cinema_chair:
+		velocity = Vector3.ZERO
+		animate_walk(false,delta)
+		return
+	velocity = direction * (SCOOTER_SPEED if riding_scooter else WALK_SPEED)
 	if not sitting:
 		move_and_slide()
 		if direction.length_squared() > 0.01:
@@ -472,30 +494,57 @@ func walk(direction: Vector3, delta: float) -> void:
 	animate_walk(moving,delta)
 
 func animate_walk(moving: bool, delta: float) -> void:
+	moving = moving and not riding_scooter
 	blink_clock += delta
 	_update_eyes()
 	pose_ears(fposmod(blink_clock,5.8)-5.2,.15)
 	rest_phase += delta * (11.0 if moving else 2.1)
 	var wave := sin(rest_phase)
 	var seated := float(sitting)
-	if sitting and sit_elapsed < sit_duration:
+	var reclined := 0.0
+	var seat_offset := Vector3.ZERO
+	var cinema_pose := is_instance_valid(cinema_chair) or leaving_cinema_chair
+	if cinema_pose:
+		sit_elapsed = clampf(sit_elapsed + (-delta if leaving_cinema_chair else delta),0.0,sit_duration)
+		seated = smoothstep(0.0,CINEMA_SIT_DOWN_SECONDS,sit_elapsed)
+		reclined = smoothstep(CINEMA_SIT_DOWN_SECONDS,sit_duration,sit_elapsed)
+		var at := sit_anchor.lerp(sit_target,seated)
+		if leaving_cinema_chair:
+			# Keep the route origin in the aisle while the visible resident gets up.
+			seat_offset = at - position
+		else:
+			position = at
+			visual.rotation.y = lerp_angle(sit_start_yaw,sit_end_yaw,seated)
+		if is_instance_valid(cinema_chair):
+			cinema_chair.get_node("ReclinerBack").rotation.x = lerpf(-.095,-.31,reclined)
+			cinema_chair.get_node("ReclinerFootrest").rotation.x = -1.68*reclined
+		if leaving_cinema_chair and sit_elapsed == 0.0:
+			cinema_chair = null
+			leaving_cinema_chair = false
+	elif sitting and sit_elapsed < sit_duration:
 		sit_elapsed = minf(sit_elapsed + delta,sit_duration)
 		seated = smoothstep(0.0,sit_duration,sit_elapsed)
 		position = sit_anchor.lerp(sit_target,seated)
 		visual.rotation.y = lerp_angle(sit_start_yaw,sit_end_yaw,seated)
 	var seated_height := 0.135 - (0.25 - LEG_DROP) * visual.scale.y
 	visual.position.y = lerpf(0.044 * absf(wave) if moving else 0.0,seated_height,seated)
-	body.rotation.x = lerpf(0.048 if moving else 0.0,-0.055,seated)
+	if cinema_pose:
+		visual.position = Vector3.UP * visual.position.y + seat_offset - visual.basis.z.normalized()*.025*reclined
+	body.rotation.x = lerpf(0.048 if moving else 0.0,-0.055,seated) - .25*reclined
 	body.rotation.z = wave * (0.043 if moving else 0.005)
-	head_joint.rotation.x = lerpf(sin(rest_phase * 0.75) * 0.017,-0.045,seated)
+	head_joint.rotation.x = lerpf(sin(rest_phase * 0.75) * 0.017,-0.045,seated) + .19*reclined
 	head_joint.rotation.y = (0.0 if moving else REST_HEAD_YAW) + sin(rest_phase * 0.40) * (0.022 if moving else 0.039)
 	for index in legs.size():
 		var stride := wave * (1.0 if index == 0 else -1.0) if moving else 0.0
 		legs[index].position.y = lerpf(HIP_HEIGHT,.242,seated)
 		legs[index].position.z = lerpf(-.024,.089,seated)
-		legs[index].rotation.x = lerpf(stride * 0.33,-1.15,seated)
+		legs[index].rotation.x = lerpf(stride * 0.33,-1.15,seated) - .30*reclined
 		legs[index].rotation.y = (-0.15 if index == 0 else 0.15) * seated
 		arms[index].rotation.x = lerpf(REST_ARM_PITCH - stride * 0.28,-0.35,seated)
+	if riding_scooter:
+		visual.position.y = SCOOTER_DECK_HEIGHT
+		for arm: Node3D in arms:
+			arm.rotation.x = -1.25
 
 func pose_ears(elapsed: float, strength: float) -> void:
 	for i in ears.size():
@@ -517,10 +566,23 @@ func sit(at: Vector3, duration := 0.0, facing := 0.0) -> void:
 		sit_end_yaw = facing
 	sitting = true
 
+func sit_in_cinema(chair: Node3D) -> void:
+	sit(chair.to_global(Vector3(0,.30,.035)),.94,chair.rotation.y)
+	cinema_chair = chair
+
 func stand() -> void:
 	if sitting:
 		position = sit_anchor
 		sitting = false
+		leaving_cinema_chair = is_instance_valid(cinema_chair) and sit_elapsed > 0.0
+		if leaving_cinema_chair:
+			animate_walk(false,0.0)
+		else:
+			cinema_chair = null
+
+func finish_cinema_exit() -> void:
+	if leaving_cinema_chair:
+		animate_walk(false,sit_elapsed)
 
 func pose_cuddle_paw(arm: Node3D, target: Vector3, reach: float, curl: float) -> void:
 	var rest := arm.get_child(0) as Node3D

@@ -26,6 +26,11 @@ enum ClawStage { AIM, LOWER, LIFT, SLIP, DELIVER, CHUTE, RETURN, WON }
 enum Grip { SLIP, NEAR_MISS, HOLD }
 
 signal pong_finished(points: int)
+signal cabinet_closed
+
+var network_invite: Callable
+var network_side := 0 # 1 simulates the ball, 2 plays the visiting paddle.
+var remote_axis := 0.0
 signal claw_won(kind: int)
 signal mandarin_finished(points: int)
 
@@ -33,6 +38,7 @@ var board := Control.new()
 var title := Label.new()
 var status := Label.new()
 var controls := HBoxContainer.new()
+var invite_button: Button
 var mode_button: Button
 var again_button: Button
 var drop_button: Button
@@ -111,6 +117,9 @@ func assemble(surface: Control) -> void:
 	hold_button(left_controls,"▲","left_up")
 	hold_button(left_controls,"▼","left_down")
 	mode_button = add_button(controls,"2 players",toggle_mode)
+	invite_button = add_button(controls,"Invite friend",func():
+		if network_invite.is_valid(): network_invite.call())
+	invite_button.hide()
 	again_button = add_button(controls,"New game",reset)
 	right_controls = HBoxContainer.new()
 	controls.add_child(right_controls)
@@ -151,6 +160,7 @@ func open(fixture: String) -> void:
 	two_players = false
 	title.text = "Plush Claw" if claw else (Facilities.MANDARIN_ROLL if roll != null else "Pong")
 	mode_button.visible = not claw and roll == null
+	invite_button.visible = mode_button.visible and network_invite.is_valid()
 	left_controls.visible = mode_button.visible
 	drop_button.visible = claw or roll != null
 	drop_button.text = "Drop claw" if claw else "Roll"
@@ -159,6 +169,8 @@ func open(fixture: String) -> void:
 	show()
 
 func close() -> void:
+	if visible:
+		cabinet_closed.emit()
 	release_input()
 	if claw_view != null:
 		claw_view.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -279,7 +291,7 @@ func axis(negative: String, positive: String) -> float:
 	return float(positive in held.values())-float(negative in held.values())
 
 func _physics_process(delta: float) -> void:
-	if not visible or finished:
+	if not visible or finished or network_side == 2:
 		return
 	if roll != null:
 		tick_roll(delta)
@@ -289,6 +301,24 @@ func _physics_process(delta: float) -> void:
 		tick_pong(delta)
 	board.queue_redraw()
 
+func start_network_pong(side: int) -> void:
+	open("Two-player cabinet")
+	network_side = side
+	two_players = true
+	remote_axis = 0.0
+	reset(false)
+	mode_button.hide()
+	invite_button.hide()
+	left_controls.visible = side == 1
+	right_controls.visible = side == 2
+	again_button.visible = side == 1
+	status.text = "First to 5  ·  Your paddle is on the "+("left" if side == 1 else "right")
+
+func end_network_pong() -> void:
+	network_side = 0
+	remote_axis = 0.0
+	again_button.show()
+
 func serve(direction: float) -> void:
 	ball = SIZE*.5
 	velocity = Vector2(direction*263.0,randf_range(-115.0,115.0))
@@ -297,7 +327,10 @@ func serve(direction: float) -> void:
 func tick_pong(delta: float) -> void:
 	var left := axis("left_up","left_down")
 	var right := axis("up","down")
-	if not two_players:
+	if network_side == 1:
+		left = clampf(left+right,-1.0,1.0)
+		right = remote_axis
+	elif not two_players:
 		left = clampf(left+right,-1.0,1.0)
 		right = 0.0
 	paddles.x = clampf(paddles.x+left*315.0*delta,PADDLE,SIZE.y-PADDLE)

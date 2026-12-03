@@ -73,21 +73,22 @@ func run() -> void:
 	town.editor.commit()
 	check(town.editor.pieces.get(tree_key,[]).has(tree),"plant an orange tree with space around it")
 	var picking := false
-	var basket: Node3D
+	var pile: Node3D
 	for frame in 1100:
 		await physics_frame
 		if routine.message == "Picking oranges":
-			picking = routine.orange_tree.get("key") == tree_key and is_instance_valid(routine.orange_basket)
-			basket = routine.orange_basket
+			picking = routine.orange_tree.get("key") == tree_key and is_instance_valid(routine.orange_pile)
+			pile = routine.orange_pile
 		if routine.message == "Delivering oranges to the grocery store":
 			break
-	check(picking and is_instance_valid(basket) and basket == routine.orange_basket
+	check(picking and is_instance_valid(pile) and pile == routine.orange_pile and worker.head_space.is_ancestor_of(pile)
+		and pile.get_child_count() == town.home.HARVEST_SIZE and pile.get_children().all(func(fruit): return fruit.visible)
 		and town.home.product_stock(register,oranges) == 0,
-		"the grocer fills the basket at the reachable tree and carries the same basket to the store")
+		"the grocer picks from the reachable tree and carries all three oranges on their head to the store")
 	check(town.home.orange_tree_total(tree_key) == town.home.HARVEST_SIZE,
 		"the tree counts the harvest before delivery")
 	town.editor.demolish(tree_key)
-	check(routine.orange_basket == null and town.home.product_stock(register,oranges) == 0,"a layout edit cancels an undelivered harvest")
+	check(routine.orange_pile == null and town.home.product_stock(register,oranges) == 0,"a layout edit clears an undelivered pile")
 	town.editor.undo()
 	for frame in 1700:
 		await physics_frame
@@ -95,7 +96,7 @@ func run() -> void:
 			break
 	check(town.home.product_stock(register,oranges) == town.home.HARVEST_SIZE and town.home.product_stock(other_register,oranges) == 0,
 		"the harvest stocks only the grocer's store")
-	check(routine.orange_basket == null,"the grocer puts down the basket after delivery")
+	check(routine.orange_pile == null,"the grocer clears the pile after delivery")
 	check(town.home.orange_tree_total(tree_key) == 2*town.home.HARVEST_SIZE,
 		"undoing removal restores the tree's history and delivery does not count an extra harvest")
 	check(town.home.orange_tree_total(Vector4i(0,blocked.x,blocked.y,1)) == 0,

@@ -34,6 +34,7 @@ signal interacted
 signal ambience_toggled
 signal sky_opened
 signal postcard_opened
+signal movie_studio_opened
 signal zoomed(amount: float)
 signal camera_turned(direction: int)
 signal camera_tilted(direction: int)
@@ -69,7 +70,23 @@ const RESIDENT_ICONS = preload("res://assets/ui/resident-icons.png")
 const NEED_LABELS := {"Happiness":"Happiness","Hunger":"Fullness","Tiredness":"Energy","Boredom":"Fun","Friendship":"Friendship","Hygiene":"Hygiene","Fitness":"Fitness","Health":"Health","Beauty":"Beauty","Skin care":"Skin care"}
 const NEED_COLORS := ["bd655c","d49a59","8d82ad","cc895f","7e9b68","6b9d9a","aa84b1","8ba587","be7299","729d83"]
 const NEED_SYMBOLS := {"Fitness":"◆","Health":"♥","Beauty":"✦","Skin care":"●"}
-const CREATOR_NAMES := ["Maple","Mochi","Pebble","Fern","Biscuit","Juniper","Toffee","Wattle","Poppy","Fig","Hazel","Pudding","Pickle","Cloverleaf","Noodle","Honey","Pecan","Sunny","Olive","Miso","Bramble","Taro","Peaches","Wren"]
+const CREATOR_NAMES := [
+	"Maple", "Mochi", "Pebble", "Fern", "Biscuit", "Juniper", "Toffee", "Wattle",
+	"Poppy", "Fig", "Hazel", "Pudding", "Pickle", "Cloverleaf", "Noodle", "Honey",
+	"Pecan", "Sunny", "Olive", "Miso", "Bramble", "Taro", "Peaches", "Wren",
+	"Acorn", "Alder", "Aspen", "Aster", "Basil", "Birch", "Blossom", "Briar",
+	"Buttercup", "Button", "Cacao", "Caramel", "Cashew", "Chestnut", "Chia", "Chive",
+	"Cinnamon", "Clementine", "Cocoa", "Coconut", "Cookie", "Coriander", "Crumpet", "Custard",
+	"Daffodil", "Dahlia", "Daisy", "Dandelion", "Dewdrop", "Dill", "Domino", "Dumpling",
+	"Elderberry", "Fable", "Fennel", "Flapjack", "Fleur", "Freckle", "Gooseberry", "Guava",
+	"Heather", "Hickory", "Hibiscus", "Huckleberry", "Iris", "Ivy", "Jasmine", "Jellybean",
+	"Kumquat", "Lavender", "Lemon", "Lilac", "Lotus", "Lychee", "Macadamia", "Marigold",
+	"Marmalade", "Milkshake", "Mint", "Moonbeam", "Moss", "Muffin", "Mulberry", "Nutmeg",
+	"Oatcake", "Orchid", "Pancake", "Papaya", "Parsley", "Pawpaw", "Peppermint", "Persimmon",
+	"Petal", "Pippin", "Plum", "Pomelo", "Pretzel", "Pumpkin", "Quince", "Radish",
+	"Ripple", "Rosebud", "Rosemary", "Saffron", "Sage", "Sesame", "Sorrel", "Sprout",
+	"Starfruit", "Sugar Snap", "Sultana", "Tangerine", "Thistle", "Truffle", "Tulip", "Willow",
+]
 
 class ResidentPicker extends VBoxContainer:
 	var caption: Label
@@ -118,7 +135,7 @@ var creator_error: Label
 var creator_view: SubViewport
 var creator_lighting: Environment
 var creator_model: Resident
-var creator_taken_names: Array[String] = []
+var creator_unavailable_names: Array[String] = []
 var creator_scroll: ScrollContainer
 var creator_grid: GridContainer
 var creator_categories: Dictionary[String, Button] = {}
@@ -171,6 +188,8 @@ var build_prompt_warning: Label
 var outdoor_build := false
 var type_panel: PanelContainer
 var type_scroll: ScrollContainer
+var type_search: LineEdit
+var type_empty: Label
 var checklist_panel: PanelContainer
 var checklist_text: RichTextLabel
 var repair_boundary: Button
@@ -225,6 +244,7 @@ var palette_sections := {}
 var palette_item_categories := {}
 var palette_preview_queued := false
 var catalog_empty: VBoxContainer
+var catalog_search: LineEdit
 var catalog_show_all: Button
 var catalog_choices := {}
 var catalog_areas := {}
@@ -585,6 +605,10 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	for action in ["Demolish","Move"]:
 		edit_buttons[action].toggle_mode = true
 		edit_buttons[action].size_flags_vertical = Control.SIZE_SHRINK_END
+	build_pan_button = _button(bar,"Pan",func(): build_action.emit("Pan"))
+	build_pan_button.toggle_mode = true
+	build_pan_button.tooltip_text = "Drag to pan the camera" if touch_layout else "Drag to pan, or Shift + left-drag with any build tool"
+	build_pan_button.size_flags_vertical = Control.SIZE_SHRINK_END
 	var build_info := VBoxContainer.new()
 	build_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	build_info.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -630,9 +654,6 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	manage_button = _button(edit_tools,"Manage",func(): build_action.emit("Manage"))
 	done_building = _button(edit_tools,"Done",func(): build_action.emit("Done"))
 	if touch_layout:
-		build_pan_button = _button(bar,"Pan",func(): build_action.emit("Pan"))
-		build_pan_button.toggle_mode = true
-		bar.move_child(build_pan_button,2)
 		build_clear_button = _button(edit_tools,"Clear tool",func(): build_action.emit("Clear build tool"))
 		edit_tools.move_child(build_clear_button,edit_tools.get_child_count()-2)
 		build_review = HBoxContainer.new()
@@ -649,7 +670,7 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	required.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	category_buttons["Required"] = required
 	catalog_header.hide()
-	var filter_labels: Array = ["All","Freestanding","Placards"]
+	var filter_labels: Array = ["All","Freestanding","Placards","Chalkboards"]
 	for groups: Dictionary in editor.BUILD_GROUPS.values():
 		for label: String in groups:
 			if label not in filter_labels:
@@ -685,12 +706,19 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 			button.custom_minimum_size.y = 36
 		category_buttons[category] = button
 
-	palette_scroll.custom_minimum_size.y = 240
-	palette_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var results := VBoxContainer.new()
+	results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	results.custom_minimum_size.y = 240
+	row_tools.add_child(results)
+	catalog_search = _search_field(results,"Search build items",func(_query):
+		palette_scroll.scroll_vertical = 0
+		_refresh_catalog())
+	catalog_search.text_submitted.connect(func(_query): catalog_search.release_focus())
+	palette_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	palette_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	palette_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	palette_scroll.follow_focus = true
-	row_tools.add_child(palette_scroll)
+	results.add_child(palette_scroll)
 	palette.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	palette.add_theme_constant_override("separation",10)
 	palette_scroll.add_child(palette)
@@ -700,7 +728,7 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	palette_scroll.resized.connect(_queue_palette_previews)
 	catalog_empty = VBoxContainer.new()
 	palette.add_child(catalog_empty)
-	_label(catalog_empty,"No items match these filters.",17)
+	_label(catalog_empty,"No matching build items.",17)
 	catalog_show_all = _button(catalog_empty,"Show all areas",func(): _select_catalog_area(_default_catalog_area()))
 	catalog_show_all.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	catalog_empty.hide()
@@ -758,6 +786,9 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	rug_controls.hide()
 	catalog.add_child(bar)
 	build_panel.hide()
+	build_panel.visibility_changed.connect(func():
+		if not build_panel.is_visible_in_tree():
+			catalog_search.text = "")
 	var prompt_width := 410.0
 	build_prompt_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-prompt_width/2.0,22,prompt_width,0))
 	var prompt_style := _style(Color("eff9ef"),Color("72ac9e"),16,16,10)
@@ -800,6 +831,9 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	_icon_button(picker_header,9,"Close structure picker",func(): build_action.emit("Choose structure"))
 	assign_room_button = _button(picker,"Assign to room",func(): build_action.emit("Assign room type"))
 	assign_room_button.toggle_mode = true
+	type_search = _search_field(picker,"Search building types",func(_query):
+		show_type_picker(editor,assign_room_button.button_pressed))
+	type_search.text_submitted.connect(func(_query): type_search.release_focus())
 	type_scroll = ScrollContainer.new()
 	type_scroll.custom_minimum_size.y = 350
 	type_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -812,6 +846,8 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	type_scroll.add_child(types)
 	var structure_names: Array = [editor.Facilities.OUTDOORS] + editor.Facilities.TYPES.keys() + [editor.APARTMENTS]
 	structure_names.sort_custom(func(a: String, b: String): return a.naturalnocasecmp_to(b) < 0)
+	structure_names.erase(editor.Facilities.HOME)
+	structure_names.push_front(editor.Facilities.HOME)
 	for type: String in structure_names:
 		var caption: String = {
 			editor.APARTMENTS:"Apartment block\nTwo furnished homes",
@@ -822,9 +858,11 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 		type_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		type_button.custom_minimum_size.y = 52
 		type_button.add_theme_constant_override("icon_max_width",48)
+	type_empty = _label(types,"No matching building types.",16)
 	type_panel.hide()
 	type_panel.visibility_changed.connect(func():
 		if not type_panel.is_visible_in_tree():
+			type_search.text = ""
 			return
 		var icon_pieces := {
 			editor.Facilities.SHARED_LOBBY:editor.LIFT,
@@ -1584,6 +1622,7 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 		_button(camera_controls,"Tilt down",func(): camera_tilted.emit(-1))
 		_button(camera_controls,"Reset angle",func(): camera_reset.emit())
 	_button(camera_controls,"Postcard camera",func(): postcard_opened.emit())
+	_button(camera_controls,"Movie Studio",func(): movie_studio_opened.emit())
 	_button(camera_controls,"Look at the sky",func(): sky_opened.emit())
 	ambience_button = _button(camera_controls,"Mute ambience",func(): ambience_toggled.emit())
 	var pan := _button(camera_controls,"Pan",func():
@@ -1608,6 +1647,9 @@ func _layout_touch_hud(keyboard: int) -> void:
 		creator_scroll.custom_minimum_size.y = 104 if keyboard_visible else 342
 		creator_preview.custom_minimum_size.y = 180 if keyboard_visible else 278
 		residents_scroll.custom_minimum_size.y = 140 if keyboard_visible else 344
+		(catalog_search.get_parent() as Control).custom_minimum_size.y = 104 if keyboard_visible else 240
+		type_scroll.custom_minimum_size.y = 140 if keyboard_visible else 350
+		_fit_panel_height.call_deferred(type_panel)
 		_center_creator.call_deferred()
 
 func _center_creator() -> void:
@@ -1759,6 +1801,8 @@ func _piece_preview(editor: Node3D, entry: String, button: Button) -> Texture2D:
 	if entry in editor.Facilities.HOME_DECOR:
 		var tall_decor: bool = entry in [editor.Facilities.VENUS,"Grandfather clock","Folding screen"]
 		return _preview_texture(view,Vector3(0,.58 if tall_decor else .34,0),Vector3(.8,.65,3),1.43 if tall_decor else .99)
+	if entry in editor.Landscape.NATURAL:
+		return _preview_texture(view,Vector3.UP*.18,Vector3(.8,.9,1.6),.78)
 	if editor.EntranceSigns.placards.has(entry):
 		return _preview_texture(view,Vector3(0,.59,.09),Vector3(.28,.20,3),.72)
 	if editor.EntranceSigns.designs.has(entry):
@@ -2027,12 +2071,16 @@ func resident_portrait(resident: Resident) -> Texture2D:
 	return texture
 
 func _resident_search(parent: Control, changed: Callable) -> LineEdit:
+	var search := _search_field(parent,"Search by name",changed)
+	search.hide()
+	return search
+
+func _search_field(parent: Control, placeholder: String, changed: Callable) -> LineEdit:
 	var search := LineEdit.new()
-	search.placeholder_text = "Search by name"
-	search.accessibility_name = search.placeholder_text
+	search.placeholder_text = placeholder
+	search.accessibility_name = placeholder
 	search.clear_button_enabled = true
 	search.text_changed.connect(changed)
-	search.hide()
 	parent.add_child(search)
 	return search
 
@@ -2218,6 +2266,10 @@ func focus_picker_search(at: Vector2, scope: Control = null) -> void:
 		scope = _top_panel_at(at)
 	if scope == null:
 		return
+	if scope == build_panel:
+		_focus_search(catalog_search,at)
+	elif scope == type_panel:
+		_focus_search(type_search,at)
 	for picker in resident_pickers:
 		if scope.is_ancestor_of(picker) and _focus_search(picker.search,at):
 			return
@@ -2346,7 +2398,7 @@ func reveal_resident(index: int) -> void:
 			residents_scroll.ensure_control_visible(names[index])
 
 func open_creator(taken_names: Array[String], bed: String, cell: Vector2i) -> void:
-	creator_taken_names = taken_names
+	creator_unavailable_names = taken_names.duplicate()
 	creator_bed = bed
 	creator_home.text = "Moving into the bed at %d, %d" % [cell.x,cell.y]
 	creator_name.clear()
@@ -2398,23 +2450,27 @@ func close_appearance() -> void:
 		dressing_closed.emit()
 
 func _random_creator_name() -> void:
-	var unavailable := creator_taken_names.duplicate()
-	unavailable.append(creator_name.text.strip_edges().to_lower())
-	var available := CREATOR_NAMES.filter(func(candidate: String): return candidate.to_lower() not in unavailable)
+	_suggest_name(creator_name,CREATOR_NAMES,creator_unavailable_names)
+
+static func _suggest_name(field: LineEdit, candidates: Array, unavailable: Array[String]) -> void:
+	var current := field.text.strip_edges().to_lower()
+	var available := candidates.filter(func(candidate: String):
+		var normalized := candidate.to_lower()
+		return normalized != current and normalized not in unavailable)
 	var suggestion: String
 	if available.is_empty():
-		var base: String = CREATOR_NAMES.pick_random()
+		var base: String = candidates.pick_random()
 		var suffix := 2
 		suggestion = "%s %d" % [base,suffix]
-		while suggestion.to_lower() in unavailable:
+		while suggestion.to_lower() == current or suggestion.to_lower() in unavailable:
 			suffix += 1
 			suggestion = "%s %d" % [base,suffix]
 	else:
 		suggestion = available.pick_random()
-	creator_name.text = suggestion
-	creator_name.caret_column = suggestion.length()
-	if not confirm_creation.disabled:
-		creator_error.text = ""
+	unavailable.append(suggestion.to_lower())
+	field.text = suggestion
+	field.caret_column = suggestion.length()
+	field.text_changed.emit(suggestion)
 
 func _add_creator_card(category: String, index: int, label: String) -> void:
 	var choice := _preview_card(creator_grid,label,func():
@@ -2806,8 +2862,7 @@ func show_tools(category: String, options: Array, active: String, edit_mode := "
 
 func show_pan_active(active: bool) -> void:
 	edit_buttons["Pan"].set_pressed_no_signal(active)
-	if build_pan_button != null:
-		build_pan_button.set_pressed_no_signal(active)
+	build_pan_button.set_pressed_no_signal(active)
 
 func show_build_review(confirmation := "", allowed := true) -> void:
 	if build_review == null:
@@ -2927,6 +2982,7 @@ func show_shag_colour(colour: Color) -> void:
 	shag_colour_popup.popup_centered()
 
 func reset_catalog_browse() -> void:
+	catalog_search.text = ""
 	catalog_area = ""
 	catalog_all_items = false
 	palette_filter = "All"
@@ -2937,6 +2993,8 @@ func _default_catalog_area() -> String:
 	return "" if catalog_areas.is_empty() else catalog_areas.keys()[0]
 
 func _select_catalog_category(category: String) -> void:
+	catalog_search.text = ""
+	catalog_search.release_focus()
 	palette_scroll.scroll_vertical = 0
 	palette_filter = "All"
 	if category == "All items":
@@ -2960,11 +3018,16 @@ func _reveal_catalog_category(category: String) -> void:
 func _select_catalog_area(area: String) -> void:
 	if not catalog_areas.has(area):
 		return
+	var was_searching := not catalog_search.text.strip_edges().is_empty()
+	catalog_search.text = ""
+	catalog_search.release_focus()
 	if palette_category == "Required":
 		catalog_area = area
 		_select_catalog_category("All items")
 		return
 	if area == catalog_area:
+		if was_searching:
+			_refresh_catalog_selection()
 		return
 	catalog_area = area
 	if area == "Exterior" and not catalog_all_items and _area_items(palette_category,catalog_source_options).is_empty():
@@ -2996,7 +3059,9 @@ func _refresh_catalog_selection() -> void:
 
 func _pick_catalog_item(item: String) -> void:
 	var category: String = palette_item_categories.get(item,palette_category)
-	if catalog_all_items and category != palette_category:
+	var searching := not catalog_search.text.strip_edges().is_empty()
+	catalog_search.release_focus()
+	if (catalog_all_items or searching) and not category.is_empty() and category != palette_category:
 		var exterior_filter := palette_filter if catalog_area == "Exterior" else "All"
 		browse_catalog_category.emit(category)
 		if palette_groups.has(exterior_filter) and palette_filter != exterior_filter:
@@ -3018,6 +3083,9 @@ func _area_items(category: String, options: Array) -> Array:
 	return matches
 
 func _refresh_catalog() -> void:
+	var query := catalog_search.text.strip_edges()
+	var searching := not query.is_empty()
+	var searching_all: bool = searching and not (palette_category == "Floor" and catalog_source_options == workshop_editor.FLOOR_FINISHES)
 	var all_items := catalog_all_items and palette_category != "Required"
 	if not catalog_areas.has(catalog_area):
 		catalog_area = _default_catalog_area()
@@ -3037,7 +3105,7 @@ func _refresh_catalog() -> void:
 	for area: String in catalog_area_buttons:
 		var button: Button = catalog_area_buttons[area]
 		button.visible = show_areas and catalog_areas.has(area)
-		button.set_pressed_no_signal(area == catalog_area)
+		button.set_pressed_no_signal(not searching and area == catalog_area)
 	catalog_header.visible = show_areas or catalog_choices.has("Required")
 
 	var exterior_all := all_items and catalog_area == "Exterior"
@@ -3066,8 +3134,8 @@ func _refresh_catalog() -> void:
 				"Exterior lights": workshop_editor.Cottage.LIGHTS,
 			}
 		elif palette_category == "Signs":
-			groups = {"Freestanding":workshop_editor.EntranceSigns.designs.keys(),
-				"Placards":workshop_editor.EntranceSigns.placards.keys()}
+			groups = {"Freestanding":workshop_editor.EntranceSigns.designs.keys() + workshop_editor.Signs.GROUND_CUSTOM,
+				"Placards":workshop_editor.EntranceSigns.placards.keys(),"Chalkboards":workshop_editor.Signs.CHALK_BOARDS}
 		for label: String in groups:
 			var matches := options.filter(func(item): return item in groups[label])
 			if not matches.is_empty() and matches.size() < options.size():
@@ -3084,7 +3152,12 @@ func _refresh_catalog() -> void:
 			palette_filters.move_child(custom_wall_paint_button,-1)
 
 	var sections := {}
-	if all_items:
+	if searching_all:
+		for kind: String in BUILD_RESULT_ORDER:
+			sections[kind] = catalog_choices.get(kind,[]).filter(func(item: String): return item.containsn(query))
+	elif searching:
+		sections[""] = catalog_source_options.filter(func(item: String): return item.containsn(query))
+	elif all_items:
 		for kind: String in BUILD_RESULT_ORDER:
 			if kind == "Christmas" and catalog_area != _default_catalog_area():
 				continue
@@ -3096,15 +3169,15 @@ func _refresh_catalog() -> void:
 	else:
 		sections[""] = palette_groups[palette_filter]
 	_show_catalog_results(sections)
-	custom_wall_paint_button.visible = not all_items and palette_edit_mode.is_empty() \
+	custom_wall_paint_button.visible = not searching and not all_items and palette_edit_mode.is_empty() \
 		and palette_category == "Walls" and workshop_editor.BLACK_WALL in palette_options
 	custom_wall_paint_button.set_pressed_no_signal(workshop_editor.is_custom_wall_paint(catalog_active))
 	requirements_back.visible = palette_category == "Required" and not catalog_required_fixture.is_empty()
-	palette_filters.visible = (exterior_all or not all_items) and (palette_groups.size() > 1 or requirements_back.visible) \
-		or custom_wall_paint_button.visible
+	palette_filters.visible = not searching and ((exterior_all or not all_items) \
+		and (palette_groups.size() > 1 or requirements_back.visible) or custom_wall_paint_button.visible)
 	var all_category: Button = category_buttons["All items"]
 	all_category.visible = not catalog_choices.is_empty()
-	all_category.set_pressed_no_signal(all_items)
+	all_category.set_pressed_no_signal(all_items and not searching)
 	for label: String in workshop_editor.CATALOG:
 		var button: Button = category_buttons[label]
 		button.disabled = not catalog_choices.has(label)
@@ -3113,7 +3186,7 @@ func _refresh_catalog() -> void:
 		var caption: String = OUTDOOR_LABELS.get(label,label) if outdoor_build else ("Floors" if label == "Floor" else label)
 		button.text = BUILD_SYMBOLS[label]+"  "+caption
 		button.visible = not button.disabled
-		button.set_pressed_no_signal(not all_items and label == palette_category)
+		button.set_pressed_no_signal(not searching and not all_items and label == palette_category)
 
 func show_rug_size(category: String) -> void:
 	rug_controls.visible = (category == "Floor" and workshop_editor.tool in workshop_editor.Facilities.RUG_STYLES) or (
@@ -3160,7 +3233,7 @@ func _show_catalog_results(sections: Dictionary) -> void:
 	for item: String in ordered:
 		choices[item].set_pressed_no_signal(palette_edit_mode.is_empty() and item == catalog_active)
 	catalog_empty.visible = ordered.is_empty()
-	catalog_show_all.visible = catalog_area != _default_catalog_area()
+	catalog_show_all.visible = catalog_search.text.strip_edges().is_empty() and catalog_area != _default_catalog_area()
 	catalog_show_all.text = "Show all rooms" if _default_catalog_area() == "All rooms" else "Show all areas"
 	_queue_palette_previews()
 
@@ -3271,10 +3344,16 @@ func show_town_story(story: int, highest: int, in_town: bool) -> void:
 func show_type_picker(editor, assigning: bool) -> void:
 	type_picker_title.text = "Assign room type" if assigning else "Structure type"
 	assign_room_button.set_pressed_no_signal(assigning)
+	var query := type_search.text.strip_edges()
+	var any_visible := false
 	for type: String in type_choices:
 		var parked: bool = not editor.multi_story_building_enabled and type in [editor.APARTMENTS,editor.Facilities.SHARED_LOBBY]
 		parked = parked or (type == editor.APARTMENTS and not editor.furnished_templates_enabled)
-		type_choices[type].visible = not parked and (not assigning or (type in editor.Facilities.TYPES and type not in editor.Facilities.OUTDOOR_VENUES))
+		var button: Button = type_choices[type]
+		button.visible = not parked and (not assigning or (type in editor.Facilities.TYPES and type not in editor.Facilities.OUTDOOR_VENUES)) \
+			and (query.is_empty() or type.containsn(query) or button.text.containsn(query))
+		any_visible = any_visible or button.visible
+	type_empty.visible = not any_visible
 	type_scroll.scroll_vertical = 0
 
 func show_activity_page(open: bool) -> void:

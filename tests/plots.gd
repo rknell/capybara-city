@@ -2,6 +2,7 @@ extends SceneTree
 
 const Editor = preload("res://scripts/plot_editor.gd")
 const Routes = preload("res://scripts/home_routes.gd")
+const Neighborhood = preload("res://scripts/neighborhood.gd")
 var errors := 0
 
 func check(ok: bool, label: String) -> void:
@@ -126,12 +127,207 @@ func run() -> void:
 	await structure_workshop()
 	await expanded_island()
 	birdhouse_life()
+	forest_placement()
+	natural_landscaping()
+	planted_landscaping()
+	decorative_landscaping()
 	street_crossings()
 	path_preference_and_wear()
 	legacy_layout()
 	reshape_house()
 	print("World editor failures: ",errors)
 	quit(int(errors>0))
+
+func forest_placement() -> void:
+	var editor := Editor.new()
+	editor.path = "user://forest-test-%s.cfg" % OS.get_process_id()
+	root.add_child(editor)
+	var neighborhood := Neighborhood.new()
+	root.add_child(neighborhood)
+	neighborhood.assemble()
+	neighborhood.grow_forest(editor)
+	var batch: MultiMesh = neighborhood.forest_batches.keys()[0]
+	var tree: Vector2i = neighborhood.forest_batches[batch].keys()[0]
+	var full_count := batch.visible_instance_count
+	check(full_count > 0 and editor.pieces.is_empty(),"undeveloped land has forest outside the placeable pieces")
+	editor.tool = "Path"
+	editor.aim(editor.center(tree))
+	editor.commit()
+	check(editor.pieces.get(Vector4i(0,tree.x,tree.y,0),[""])[0] == "Path"
+		and batch.visible_instance_count == full_count-1,"a path clears the tree on its tile")
+	editor.undo()
+	check(batch.visible_instance_count == full_count,"undo restores forest on the path tile")
+	var interior := Editor.WORLD.grow(-6)
+	var anchor: Vector2i = neighborhood.forest_batches[batch].keys().filter(
+		func(tile: Vector2i): return interior.has_point(tile)).front()
+	var id := editor.structure_template(anchor,Editor.Facilities.HOME)
+	check(not id.is_empty() and batch.visible_instance_count < full_count,"a furnished home clears its forested footprint")
+	var reload := Editor.new()
+	reload.path = editor.path
+	root.add_child(reload)
+	var reloaded_neighborhood := Neighborhood.new()
+	root.add_child(reloaded_neighborhood)
+	reloaded_neighborhood.assemble()
+	reloaded_neighborhood.grow_forest(reload)
+	var reloaded_batch: MultiMesh = reloaded_neighborhood.forest_batches.keys()[0]
+	check(reloaded_batch.visible_instance_count == batch.visible_instance_count
+		and reloaded_neighborhood.forest_batches[reloaded_batch] == neighborhood.forest_batches[batch],
+		"loading a developed city restores the same forest")
+	reloaded_neighborhood.free()
+	reload.free()
+	neighborhood.free()
+	DirAccess.remove_absolute(editor.path)
+	editor.free()
+
+func natural_landscaping() -> void:
+	var editor := Editor.new()
+	editor.path = "user://landscaping-test-%s.cfg" % OS.get_process_id()
+	root.add_child(editor)
+	var choices := Editor.Landscape.NATURAL
+	check(choices.size() == 30 and choices.all(func(item): return item in Editor.CATALOG["Outdoors"]),
+		"all thirty natural items are in the Outdoors catalogue")
+	for i in choices.size():
+		var tile := Vector2i(i%6,floori(i/6.0))
+		var key := Vector4i(0,tile.x,tile.y,1)
+		editor.tool = choices[i]
+		editor.aim(editor.center(tile))
+		editor.commit()
+		check(editor.pieces.get(key,[""])[0] == choices[i] and editor.nodes.has(key)
+			and editor.nodes[key].get_child_count() > 0 and not editor.occupied_cells.has(tile),
+			"placeable natural scenery with no construction obstruction · " + choices[i])
+	var planted := editor.pieces.duplicate()
+	var reload := Editor.new()
+	reload.path = editor.path
+	root.add_child(reload)
+	check(reload.save_ok and reload.pieces == planted,"all thirty natural items survive reload")
+	reload.free()
+	editor.tool = "Path"
+	editor.paint_area(editor.center(Vector2i.ZERO),editor.center(Vector2i(3,0)))
+	editor.commit()
+	check(range(4).all(func(x):
+		return editor.pieces.get(Vector4i(0,x,0,0),[""])[0] == "Path" and not editor.pieces.has(Vector4i(0,x,0,1)))
+		and editor.pieces.has(Vector4i(0,4,0,1)),"paths clear only the natural items they cover")
+	editor.undo()
+	check(editor.pieces == planted,"undo restores the hand-placed landscaping under a path")
+	var bounds := Rect2i(1,1,4,3)
+	var tiles := Editor.rectangle_tiles(bounds)
+	check(editor.shape_changes("",tiles,0,Editor.Facilities.HOME).removal_count == 0,
+		"drawing a home across natural items needs no removal confirmation")
+	var home := editor.commit_building_shape(Editor.Facilities.HOME,"",tiles,0)
+	check(not home.is_empty() and tiles.keys().all(func(tile): return not editor.pieces.has(Vector4i(0,tile.x,tile.y,1))),
+		"a drawn home clears the natural items inside its footprint")
+	editor.undo()
+	check(editor.pieces == planted,"undo restores the hand-placed landscaping under a drawn home")
+	home = editor.structure_template(Vector2i(1,1),Editor.Facilities.HOME)
+	check(not home.is_empty() and tiles.keys().all(func(tile):
+		return editor.pieces.get(Vector4i(0,tile.x,tile.y,1),[""])[0] not in choices),
+		"a furnished template clears natural items without blocking its fixtures or entrance")
+	editor.undo()
+	editor.tool = "Road"
+	editor.start_road(editor.center(Vector2i(0,1)))
+	editor.extend_road(editor.center(Vector2i(5,1)))
+	editor.commit()
+	check(editor.road_axes.size() == 6 and editor.sidewalks.has(Vector2i(1,3))
+		and not editor.pieces.has(Vector4i(0,1,0,1)) and not editor.pieces.has(Vector4i(0,1,3,1))
+		and editor.pieces.has(Vector4i(0,1,4,1)),"road and sidewalk clear hand-placed landscaping")
+	DirAccess.remove_absolute(editor.path)
+	editor.free()
+
+func planted_landscaping() -> void:
+	var editor := Editor.new()
+	editor.path = ""
+	root.add_child(editor)
+	var choices := Editor.Landscape.TREES + Editor.Landscape.BEDS
+	for index in choices.size():
+		var tile := Vector2i(index%4,1+int(index >= 4))
+		editor.tool = choices[index]
+		editor.aim(editor.center(tile))
+		editor.commit()
+	var planted := editor.pieces.duplicate(true)
+	var orange := Vector4i(0,3,1,1)
+	check(planted.size() == choices.size() and planted.get(orange,[]).size() == 3,
+		"trees and flower beds can be planted, including a harvestable orange tree")
+	var routes := Routes.new(editor)
+	check(routes.blocked(Vector2i(3,1)) and routes.blocked(Vector2i(0,2)),
+		"residents still walk around the orange tree and flower bed")
+	var tiles := Editor.rectangle_tiles(Rect2i(0,0,4,3))
+	var home := editor.commit_building_shape(Editor.Facilities.HOME,"",tiles,0)
+	check(not home.is_empty() and planted.keys().all(func(key): return not editor.pieces.has(key)),
+		"a drawn home clears trees and flower beds without a removal confirmation")
+	editor.undo()
+	check(editor.pieces == planted,"undo restores trees and flower beds with the original orange tree ID")
+	home = editor.structure_template(Vector2i(0,0),Editor.Facilities.HOME)
+	check(not home.is_empty() and planted.keys().all(func(key):
+		return editor.pieces.get(key,[""])[0] not in choices),
+		"a furnished home can build directly over planted trees and flower beds")
+	editor.undo()
+	editor.tool = "Path"
+	editor.paint_area(editor.center(Vector2i(0,1)),editor.center(Vector2i(3,2)))
+	editor.commit()
+	check(planted.keys().all(func(key): return not editor.pieces.has(key)),
+		"a path brush clears both planted trees and flower beds")
+	editor.tool = "Daisy border"
+	editor.aim(editor.center(Vector2i(0,1)))
+	editor.commit()
+	var daisy := Vector4i(0,0,1,1)
+	check(editor.pieces.has(daisy),"legacy landscaping can still sit on existing paving")
+	editor.tool = "Path"
+	editor.aim(editor.center(Vector2i(0,1)))
+	editor.commit()
+	check(not editor.pieces.has(daisy),"re-laying the same path clears a planted flower bed")
+	editor.undo()
+	check(editor.pieces.has(daisy) and editor.pieces.get(Vector4i(0,0,1,0),[""])[0] == "Path",
+		"undo restores a flower bed over existing paving")
+	editor.undo()
+	editor.undo()
+	editor.tool = "Road"
+	editor.start_road(editor.center(Vector2i(0,0)))
+	editor.extend_road(editor.center(Vector2i(3,0)))
+	editor.commit()
+	check(editor.road_axes.size() == 4 and planted.keys().all(func(key): return not editor.pieces.has(key)),
+		"a road and its sidewalks clear trees and flower beds")
+	editor.free()
+
+func decorative_landscaping() -> void:
+	var editor := Editor.new()
+	editor.path = ""
+	root.add_child(editor)
+	var decorations := Editor.Landscape.DECORATIONS + Editor.Landscape.FOUNTAINS
+	for index in decorations.size():
+		editor.tool = decorations[index]
+		editor.aim(editor.center(Vector2i(index%3,floori(index/3.0))))
+		editor.commit()
+	var hedge := Vector4i(0,0,0,1)
+	var neighbor := Vector4i(0,-1,0,1)
+	editor.tool = Editor.Landscape.HEDGE
+	editor.aim(editor.center(Vector2i(-1,0)))
+	editor.commit()
+	var original := editor.pieces.duplicate(true)
+	var connected: Array = editor.rendered_piece(neighbor)
+	check(original.size() == decorations.size()+1 and connected[2].has(true),
+		"all decorative landscaping can be placed, including adjoining hedge tiles")
+	editor.tool = "Path"
+	editor.aim(editor.center(Vector2i.ZERO))
+	editor.commit()
+	check(not editor.pieces.has(hedge) and editor.pieces.has(neighbor)
+		and not editor.rendered_piece(neighbor)[2].has(true),"a path clears its hedge tile and updates the remaining hedge")
+	editor.undo()
+	check(editor.pieces == original and editor.rendered_piece(neighbor) == connected,
+		"undo reconnects the clipped hedge")
+	var tiles := Editor.rectangle_tiles(Rect2i(0,0,4,3))
+	var home := editor.commit_building_shape(Editor.Facilities.HOME,"",tiles,0)
+	check(not home.is_empty() and editor.pieces.has(neighbor)
+		and tiles.keys().all(func(tile): return not editor.pieces.has(Vector4i(0,tile.x,tile.y,1))),
+		"a house clears its hedges, fountains and other decorative landscaping")
+	editor.tool = Editor.Facilities.FERN
+	editor.aim(editor.center(Vector2i(1,1)))
+	editor.commit()
+	editor.tool = "Mint floor"
+	editor.aim(editor.center(Vector2i(1,1)))
+	editor.commit()
+	check(editor.pieces.get(Vector4i(0,1,1,1),[""])[0] == Editor.Facilities.FERN
+		and editor.pieces.get(Vector4i(0,1,1,0),[""])[0] == "Mint floor","repainting an indoor floor keeps its fern")
+	editor.free()
 
 func restaurant_placement() -> void:
 	var town = load("res://scenes/town.tscn").instantiate()
@@ -1193,9 +1389,17 @@ func room_resize_workshop() -> void:
 	motion(last)
 	mouse(last,false)
 	check(editor.pieces == original,"dragging out a wing leaves the saved building intact")
-	check(town.hud.build_prompt_warning.text == "Saving will remove 2 items."
+	var pan_button := town.hud.build_pan_button as Button
+	check(is_instance_valid(pan_button) and pan_button.is_visible_in_tree(),"Pan is visible in the desktop reshape toolbar")
+	var draft: Dictionary = town.shape_draft.tiles.duplicate()
+	var draft_edits: int = town.shape_draft.history.size()
+	var focus: Vector3 = town.town_focus
+	shift_pan(last,last+(last-first))
+	check(town.town_focus != focus and town.shape_draft.tiles == draft and town.shape_draft.history.size() == draft_edits
+		and town.shape_draft.brush == "Add space" and editor.pieces == original,"Shift-drag pans without changing the current reshape draft")
+	check(town.hud.build_prompt_warning.text == "Saving will remove 1 item."
 		and town.hud.shape_buttons["Use shape"].text == "Save shape",
-		"the redraw warns about the plant and paving before saving")
+		"the redraw warns about the paving without counting the outdoor fern")
 	town._build_action("Cancel shape")
 	check(editor.pieces == original and not town.hud.build_prompt_panel.visible,"cancel keeps both items")
 	town._build_action("Redraw shape")
@@ -1218,6 +1422,16 @@ func room_resize_workshop() -> void:
 	town._build_action("Redraw shape")
 	town.camera.look_at_from_position(center+Vector3.UP*9,center,Vector3.FORWARD)
 	town._build_action("Trim space")
+	if is_instance_valid(pan_button):
+		tap(pan_button.get_global_rect().get_center())
+		focus = town.town_focus
+		mouse(first,true)
+		motion(last,last-first)
+		mouse(last,false)
+		check(pan_button.button_pressed and town.town_focus != focus and town.shape_draft.tiles == expanded,
+			"the reshape toolbar pans over the wing without trimming it")
+		tap(pan_button.get_global_rect().get_center())
+		check(not pan_button.button_pressed and town.shape_draft.brush == "Trim space","turning Pan off restores the trim brush")
 	touch(first,true)
 	drag_touch(last,last-first)
 	touch(last,false)
@@ -1410,6 +1624,12 @@ func touch_workshop() -> void:
 	town._build_action("Floor")
 	town._build_action("Path")
 	var path_end: Vector2 = town.camera.unproject_position(town.editor.ORIGIN+Vector3(2.8,.06,2))
+	var path_focus: Vector3 = town.town_focus
+	var path_edits: int = town.editor.history.size()
+	var path_layout: Dictionary = town.editor.pieces.duplicate(true)
+	shift_pan(bench_at,path_end)
+	check(town.town_focus != path_focus and town.editor.history.size() == path_edits and town.editor.pieces == path_layout
+		and town.editor.tool == "Path","Shift-drag pans with the path brush selected even when Shift is released first")
 	mouse(bench_at,true)
 	motion(path_end)
 	mouse(path_end,false)
@@ -1435,8 +1655,9 @@ func touch_workshop() -> void:
 			check(image != null and image.get_used_rect().has_area(),"structure picture renders for " + row.text)
 	var names := type_rows.get_children().map(func(row): return row.text)
 	var sorted := names.duplicate()
+	sorted.erase(Editor.Facilities.HOME)
 	sorted.sort_custom(func(a: String,b: String): return a.naturalnocasecmp_to(b) < 0)
-	check(names == sorted,"the structure picker lists every type alphabetically")
+	check(names == [Editor.Facilities.HOME] + sorted,"the structure picker lists Home first and the other types alphabetically")
 	var scroll_at := type_scroll.get_global_rect().get_center()
 	mouse(scroll_at,true,MOUSE_BUTTON_WHEEL_DOWN)
 	await process_frame
@@ -1642,11 +1863,16 @@ func touch_workshop() -> void:
 		"mouse and touch keep the selected pine tree active when clicking a structure")
 	tap(pine_choice.get_global_rect().get_center())
 	check(town.editor.tool.is_empty() and not pine_choice.button_pressed,"tapping the selected pine tree clears placement")
+	town._build_action("Outdoors")
+	town.hud._filter_palette("Rocks")
+	check(town.hud.palette_options == Editor.Landscape.ROCKS
+		and town.hud._palette_icon("Mossy boulder") != null,"the Outdoors catalogue shows the new rocks with previews")
 	tap(door_at)
 	check(town.structure_type == "Home" and town.hud.catalog_area == "All rooms"
-		and town.hud.category_buttons["All items"].button_pressed and town.build_options("Outdoors") == [Editor.GARDEN_LANTERN] + Editor.Facilities.BENCHES
-		and "Bed" in town.hud.palette_options and town.editor.pieces == before_selection,
-		"tapping a home from outdoor mode opens its full catalogue")
+		and town.hud.category_buttons["Required"].button_pressed
+		and town.build_options("Outdoors") == [Editor.GARDEN_LANTERN] + Editor.Facilities.BENCHES
+		and town.HUD.REQUIREMENT_PREFIX+"Bed" in town.hud.palette_options and town.editor.pieces == before_selection,
+		"tapping an incomplete home from outdoor mode opens its Required catalogue")
 	var chair := Vector4i(0,3,2,1)
 	var chair_layout: Dictionary = town.editor.pieces.duplicate()
 	chair_layout[chair] = ["Spindle chair",2]
@@ -1880,7 +2106,7 @@ func expanded_island() -> void:
 	town._update_camera()
 	await process_frame
 	await process_frame
-	var items: Array = editor.Landscape.ITEMS
+	var items: Array = editor.Landscape.ITEMS.filter(func(item): return item not in editor.Landscape.NATURAL)
 	for index in items.size():
 		var item: String = items[index]
 		var button: Button = town.hud.choices[item]
@@ -2276,11 +2502,20 @@ func drag_touch(at: Vector2, change: Vector2) -> void:
 	event.relative = change
 	root.push_input(event,true)
 
-func mouse(at: Vector2, pressed: bool, button := MOUSE_BUTTON_LEFT) -> void:
+func shift_pan(start: Vector2, end: Vector2) -> void:
+	mouse(start,true,MOUSE_BUTTON_LEFT,true)
+	var release := InputEventKey.new()
+	release.physical_keycode = KEY_SHIFT
+	root.push_input(release,true)
+	motion(end,end-start)
+	mouse(end,false)
+
+func mouse(at: Vector2, pressed: bool, button := MOUSE_BUTTON_LEFT, shift := false) -> void:
 	var event := InputEventMouseButton.new()
 	event.position = at
 	event.button_index = button
 	event.pressed = pressed
+	event.shift_pressed = shift
 	root.push_input(event,true)
 
 func motion(at: Vector2, relative := Vector2.ZERO) -> void:

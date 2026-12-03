@@ -1,0 +1,70 @@
+name: Build unsigned iPad Movie Studio
+on:
+  pull_request:
+    paths:
+      - native/movie_media/**
+      - scripts/movie*.gd
+      - scripts/guest_pass.gd
+      - export_presets.cfg
+      - .github/scripts/export-store.py
+      - .github/workflows/ipad-movie.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build iPad and simulator framework
+        run: |
+          python3 -m venv "$RUNNER_TEMP/movie-tools"
+          "$RUNNER_TEMP/movie-tools/bin/pip" install scons==4.8.1
+          export PATH="$RUNNER_TEMP/movie-tools/bin:$PATH"
+          bash native/movie_media/build.sh
+          test -f addons/capy_movie_ios/libcapy_movie.xcframework/Info.plist
+      - name: Install Godot and the iOS export template
+        run: |
+          cd "$RUNNER_TEMP"
+          prefix=Godot_v4.7.2-stable
+          release=https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+          curl -fLsS --retry 3 "$release/${prefix}_macos.universal.zip" -o godot.zip
+          curl -fLsS --retry 3 "$release/${prefix}_export_templates.tpz" -o templates.tpz
+          shasum -a 512 -c <<'CHECKSUMS'
+          38aa16e5bba2083941fc5b3e54be0089bd4cc35e32415f5b9fd9a8a6a7b9818255d44532ea8ef94b5aef56c4b407c2d634fa4f657e4ebe681ebbf59b7bac69ca  godot.zip
+          ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079  templates.tpz
+          CHECKSUMS
+          ditto -x -k godot.zip engine
+          editor=$(find "$RUNNER_TEMP/engine" -path '*.app/Contents/MacOS/Godot' -print -quit)
+          test -x "$editor"
+          echo "GODOT_EDITOR=$editor" >> "$GITHUB_ENV"
+          target="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+          mkdir -p "$target"
+          unzip -p templates.tpz templates/ios.zip > "$target/ios.zip"
+      - name: Export the unpublished store app
+        run: |
+          python3 .github/scripts/export-store.py ipad --godot "$GODOT_EDITOR" --output "$RUNNER_TEMP/capy-app" \
+            --relay wss://relay.invalid --apple-product example.capy.full --apple-bundle org.example.capymovie --apple-team AAAAAAAAAA 2>&1 | tee "$RUNNER_TEMP/export.log"
+          if grep -E '^(SCRIPT ERROR:|ERROR:)' "$RUNNER_TEMP/export.log"; then exit 1; fi
+          cd "$RUNNER_TEMP/capy-app"
+          grep -q 'libcapy_movie.xcframework' CapybaraCity.xcodeproj/project.pbxproj
+          grep -q 'register_dynamic_symbol.*capy_movie_media_init' CapybaraCity/dummy.cpp
+          /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' CapybaraCity/CapybaraCity-Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.game-center' CapybaraCity/CapybaraCity.entitlements | grep true
+      - name: Link the complete unsigned iPad app
+        run: |
+          xcodebuild -project "$RUNNER_TEMP/capy-app/CapybaraCity.xcodeproj" -scheme CapybaraCity -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO STRIP_INSTALLED_PRODUCT=NO build
+          app="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/CapybaraCity.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+          test -x "$app/$executable"
+          nm "$app/$executable" > "$RUNNER_TEMP/app-symbols.txt"
+          grep -Eq '[[:space:]][Tt] _capy_movie_media_init$' "$RUNNER_TEMP/app-symbols.txt"
+          grep -Eq '[[:space:]][Tt] _capy_store_configure$' "$RUNNER_TEMP/app-symbols.txt"
+          otool -L "$app/$executable" > "$RUNNER_TEMP/app-libraries.txt"
+          for framework in AVFoundation StoreKit GameKit; do grep -q "$framework.framework/" "$RUNNER_TEMP/app-libraries.txt"; done
+          grep -q libswiftCore "$RUNNER_TEMP/app-libraries.txt"

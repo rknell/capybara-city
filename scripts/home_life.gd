@@ -239,6 +239,8 @@ const CHAT_LINES := {
 	],
 }
 var friendships := {}
+var remote_controlled: CharacterBody3D
+var shared_fixture_claims := {}
 var controlled: CharacterBody3D
 
 var recycling := Recycling.new()
@@ -264,6 +266,10 @@ var save_in := SAVE_INTERVAL
 var save_error := false
 var invalid_save_data := false
 var checkpoint_save: Callable
+var scooter_route_step: Callable
+
+func is_player_controlled(member: CharacterBody3D) -> bool:
+	return member != null and (member == controlled or member == remote_controlled)
 
 func setup(world_editor: Node3D, residents: Array) -> void:
 	editor = world_editor
@@ -634,6 +640,13 @@ func refresh() -> void:
 		stands[item[2]] = {
 			"name":item[0], "key":key, "front":fixture_access(key,front), "back":fixture_access(key,-front)
 		}
+		if item[0] == Facilities.BOBA_CART:
+			var stand: Dictionary = stands[item[2]]
+			var space := Vector3(front.x,0,front.y)*.26
+			if stand.front != null:
+				stand.front += space
+			if stand.back != null:
+				stand.back -= space
 	recycling.refresh()
 	bus.refresh()
 	for routine: Routine in routines.values():
@@ -867,7 +880,7 @@ func change_friendship(first: CharacterBody3D, second: CharacterBody3D, amount: 
 	return after-before
 
 func find_social_chat(first: Routine, free_time: bool) -> bool:
-	if first.resident == controlled or not first.available_to_chat() or (free_time and (not first.available_for_free_time() or first.social_cooldown > 0.0)):
+	if is_player_controlled(first.resident) or not first.available_to_chat() or (free_time and (not first.available_for_free_time() or first.social_cooldown > 0.0)):
 		return false
 	var candidates := routines.values().filter(func(other: Routine): return other.can_chat_with(first))
 	if free_time:
@@ -910,7 +923,7 @@ func appoint_mayor(member: Resident) -> bool:
 
 func request_mayor_interview() -> void:
 	var mayor: Routine = routines.get(residents_by_id.get(mayor_id))
-	if mayor == null or mayor.resident == controlled or not mayor.available_to_chat():
+	if mayor == null or is_player_controlled(mayor.resident) or not mayor.available_to_chat():
 		return
 	for guest: Routine in routines.values():
 		if guest.resident != mayor.resident and not mayor_interviews.has(guest.resident.resident_id):
@@ -995,7 +1008,7 @@ func bench_approach_open(bench: Node3D, destination: Vector3) -> bool:
 
 func start_friendly_visit(first: Routine, id: String, preferred := {}, evening_leisure := false, idle_only := false) -> bool:
 	var type := facility_type(id)
-	var manual_ride := type == Facilities.PLAYGROUND and first.resident == controlled and not preferred.is_empty()
+	var manual_ride := type == Facilities.PLAYGROUND and is_player_controlled(first.resident) and not preferred.is_empty()
 	if not first.available_to_chat(manual_ride) or not can_visit(id,first.resident):
 		return false
 	if type == Facilities.HOME_MEAL and (id != home_meal_id(first.resident) or home_meal_fridge(id).is_empty()):
@@ -1808,6 +1821,13 @@ func fitting_customer(id: String) -> Routine:
 			return routine
 	return null
 
+func boba_customer(operator: CharacterBody3D) -> Routine:
+	var stand: Dictionary = stands.get(routines[operator].work_id,{})
+	var line: Array = counter_lines.get(stand.get("key"),[])
+	if not line.is_empty() and is_instance_valid(line[0].boba_order) and line[0].boba_order.worker == operator:
+		return line[0]
+	return null
+
 func service_target(id: String) -> Vector3:
 	if stands.has(id):
 		return stands[id].back
@@ -2314,11 +2334,19 @@ func outdoor_meal_seats(include_tables := true) -> Array[Dictionary]:
 
 func service_slot_taken(guest: CharacterBody3D, option: Dictionary, type := "") -> bool:
 	var chair = option.get("chair")
+	for member in shared_fixture_claims:
+		var claim: Dictionary = shared_fixture_claims[member]
+		if member != guest and claim.key == option.get("chair",option.get("key")) and claim.at == option.get("at"):
+			return true
 	if chair == null and option.has("seat") and Facilities.fixture_kind(editor.pieces.get(option.key,[""])[0]) == "Chair":
 		chair = option.key
 	return routines.values().any(func(routine):
 		if routine.resident == guest:
 			return false
+		if type == Facilities.CINEMA and routine.resident.leaving_cinema_chair:
+			if (is_instance_valid(routine.resident.cinema_chair) and routine.resident.cinema_chair == editor.nodes.get(option.key)
+					or Editor.cell_at(routine.resident.sit_anchor) == option.at):
+				return true
 		if chair != null:
 			if (routine.meal_seat.get("chair") == chair or (routine.manual_seat != null and routine.manual_seat == editor.nodes.get(chair))
 					or (not routine.visit_id.is_empty() and routine.slot.get("chair",routine.slot.get("key")) == chair)):
@@ -3250,10 +3278,10 @@ func plan_evening_visits() -> void:
 	var paired := {}
 	for host: Routine in households.values():
 		var room := bed_plot(host.bed_id)
-		if paired.has(host) or host.resident == controlled or host.wants_bedtime() or host.visit_id == Facilities.MOVIE_NIGHT or not has_reachable_bed(host.resident):
+		if paired.has(host) or is_player_controlled(host.resident) or host.wants_bedtime() or host.visit_id == Facilities.MOVIE_NIGHT or not has_reachable_bed(host.resident):
 			continue
 		for guest: Routine in households.values():
-			if guest == host or paired.has(guest) or guest.resident == controlled or guest.wants_bedtime() or guest.visit_id == Facilities.MOVIE_NIGHT:
+			if guest == host or paired.has(guest) or is_player_controlled(guest.resident) or guest.wants_bedtime() or guest.visit_id == Facilities.MOVIE_NIGHT:
 				continue
 			if not are_friends(host.resident,guest.resident) or not has_reachable_bed(guest.resident) or bed_plot(guest.bed_id) == room:
 				continue
@@ -3612,6 +3640,17 @@ func save_state(bed_changes := {}) -> bool:
 		return true
 	if invalid_save_data:
 		return false
+	var cfg := snapshot_config(bed_changes)
+	if cfg.save(path+".tmp") != OK or DirAccess.rename_absolute(path+".tmp",path) != OK:
+		save_error = true
+		update_bed_assignment_hints()
+		return false
+	if save_error:
+		save_error = false
+		update_bed_assignment_hints()
+	return true
+
+func snapshot_config(bed_changes := {}) -> ConfigFile:
 	var saved := {}
 	for member: CharacterBody3D in households:
 		saved[member.resident_id] = households[member].bed_id
@@ -3675,14 +3714,7 @@ func save_state(bed_changes := {}) -> bool:
 	cfg.set_value("social","friendships",friendships)
 	cfg.set_value("walking","trails",trail_counts)
 	cfg.set_value("walking","trail_idle",trail_idle)
-	if cfg.save(path+".tmp") != OK or DirAccess.rename_absolute(path+".tmp",path) != OK:
-		save_error = true
-		update_bed_assignment_hints()
-		return false
-	if save_error:
-		save_error = false
-		update_bed_assignment_hints()
-	return true
+	return cfg
 
 func availability() -> String:
 	if not graph.rooms.any(func(room): return room.problem.is_empty()):

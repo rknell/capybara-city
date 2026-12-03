@@ -6,7 +6,12 @@ const APARTMENTS := "Apartment block"
 const FISHING_POND := "Fishing pond"
 const CUSTOM_POSTER := "Custom wall poster"
 const CUSTOM_GROUND := "Custom ground sign"
-const CUSTOM := [CUSTOM_POSTER,CUSTOM_GROUND]
+const CHALKBOARD := "Café chalkboard"
+const A_FRAME := "Chalk A-frame"
+const CHALK_BOARDS := [CHALKBOARD,A_FRAME]
+const WALL_CUSTOM := [CUSTOM_POSTER,CHALKBOARD]
+const GROUND_CUSTOM := [CUSTOM_GROUND,A_FRAME]
+const CUSTOM := [CUSTOM_POSTER,CUSTOM_GROUND] + CHALK_BOARDS
 const ART_SIZE := Vector2i(384,256)
 const CAPTION_LIMIT := 56
 const TEXT_LIMIT := 16
@@ -17,6 +22,8 @@ const FONTS := [null,preload("res://assets/plot/sign-editor/DejaVuSerif.ttf"),
 	preload("res://assets/plot/sign-editor/Pacifico-Regular.ttf")]
 const PAPER := Color("fff3d8")
 const CAPTION_COLOR := Color("49312f")
+const SLATE := Color("2c4140")
+const CHALK := Color("fff2d5")
 const STYLES := ["Carved", "Enamel", "Hanging"]
 enum { CARVED, ENAMEL, HANGING }
 
@@ -61,6 +68,7 @@ const OUTDOOR_VENUES := Facilities.OUTDOOR_VENUES + [FISHING_POND]
 
 static var options_by_venue := {}
 static var designs := {}
+static var starter_chalk_paint := PackedByteArray()
 static var pennant_point := PrismMesh.new()
 
 static func _static_init() -> void:
@@ -91,11 +99,30 @@ static func draw(parent: Node3D, entry: String, turn: int, above_door: bool, cap
 	if has_post:
 		draw_board(parent,face-Vector3(0,0,.020),-side,style,accent,data[2],title)
 
-static func paint_image(png: PackedByteArray) -> Image:
+static func default_design(kind: String) -> Dictionary:
+	if kind not in CHALK_BOARDS:
+		return {}
+	if starter_chalk_paint.is_empty():
+		var art := Image.new()
+		art.load_svg_from_string("""<svg xmlns="http://www.w3.org/2000/svg" width="384" height="256">
+			<rect width="384" height="256" fill="#%s"/>
+			<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+			<path stroke="#f7c8ae" d="M163 44 Q183 46 211 43 Q208 69 193 72 L181 72 Q167 70 163 44Z
+				M211 47 Q230 39 224 53 Q221 60 207 61 M155 77 Q186 84 222 75"/>
+			<path stroke="#d5e8cb" d="M179 36 C187 26 174 24 181 16 M192 34 C201 24 189 22 196 14"/>
+			<path stroke="#d5e8cb" d="M139 53 l-14 -2 M142 43 l-9 -5 M240 53 l16 -3 M238 43 l9 -6"/>
+			</g></svg>""" % SLATE.to_html(false))
+		starter_chalk_paint = art.save_png_to_buffer()
+	return {"paint":starter_chalk_paint,"text_layers":[
+		{"text":"Menu" if kind == CHALKBOARD else "Open","font":3,"size":69,"angle":0,"center":Vector2(192,132)},
+		{"text":"Coffee & cake" if kind == CHALKBOARD else "Fresh coffee","font":1,"size":27,"angle":0,"center":Vector2(192,216)},
+	]}
+
+static func paint_image(png: PackedByteArray, background := PAPER) -> Image:
 	var image := Image.new()
 	if png.is_empty():
 		image = Image.create_empty(ART_SIZE.x,ART_SIZE.y,false,Image.FORMAT_RGBA8)
-		image.fill(PAPER)
+		image.fill(background)
 	elif (png.size() <= ART_SIZE.x*ART_SIZE.y*5 and png.slice(16,24) == PackedByteArray(
 			[0,0,ART_SIZE.x >> 8,ART_SIZE.x & 255,0,0,ART_SIZE.y >> 8,ART_SIZE.y & 255]) \
 			and image.load_png_from_buffer(png) == OK):
@@ -159,39 +186,79 @@ static func fit_text(layer: Dictionary) -> Dictionary:
 		extents = text_extents(bounds,angle)
 	return {"size":size,"bounds":bounds,"center":layer.center.clamp(extents,Vector2(ART_SIZE)-extents)}
 
+static func _chalk_faces(parent: Node3D, mounted: bool, side: int, size: Vector2) -> Array[Transform3D]:
+	var faces: Array[Transform3D] = []
+	if mounted:
+		var pose := Transform3D(Basis(Vector3.UP,PI if side < 0 else 0.0),Vector3(0,.62,side*.077))
+		Art.box(parent,pose.origin,Vector3(.74,.51,.038),"a36e50")
+		Art.box(parent,pose*Vector3(0,0,.019),Vector3(size.x+.016,size.y+.016,.006),"74503a")
+		Art.box(parent,pose*Vector3(0,-.249,.034),Vector3(.75,.034,.084),"c89365")
+		for x in [-.347,.347]:
+			Art.oval(parent,pose*Vector3(x,.230,.020),Vector3(.015,.015,.009),"edc98b")
+		for i in 2:
+			var chalk := Art.box(parent,pose*Vector3(-.22+i*.082,-.224,.054),Vector3(.063,.014,.014),
+				CHALK.to_html(false) if i == 0 else "f0ad9e")
+			chalk.rotation.y = (.10 if i == 0 else -.12)*side
+		faces.append(pose.translated_local(Vector3(0,0,.023)))
+	else:
+		for facing in [1,-1]:
+			var tilt := Basis(Vector3.UP,PI if facing < 0 else 0.0)*Basis(Vector3.RIGHT,-.24)
+			var pose := Transform3D(tilt,Vector3(0,.01,facing*.191))
+			var panel := Art.box(parent,Vector3(0,.477,0),Vector3(.62,size.y+.079,.043),"c18c60")
+			panel.transform = pose*panel.transform
+			for x in [-.31,.31]:
+				var leg := Art.box(parent,Vector3(x,.365,0),Vector3(.05,.739,.052),"a57451")
+				leg.transform = pose*leg.transform
+			faces.append(pose.translated_local(Vector3(0,.477,.0225)))
+		for x in [-.308,.308]:
+			Art.box(parent,Vector3(x,.25,0),Vector3(.021,.026,.268),"9d7950")
+		Art.disc(parent,Vector3(0,.713,0),Vector3(.05,.34,.05),"d5ab71").rotation.z = PI*.5
+	return faces
+
 static func draw_custom(parent: Node3D, item: Array) -> void:
-	var mounted: bool = item[0] == CUSTOM_POSTER
-	var design: Dictionary = item[2] if item.size() > 2 else {}
+	var mounted: bool = item[0] in WALL_CUSTOM
+	var chalk: bool = item[0] in CHALK_BOARDS
+	var design: Dictionary = item[2] if item.size() > 2 else default_design(item[0])
 	var lettering := text_layers(design)
-	var size := Vector2(.55,.366667) if mounted else Vector2(.62,.413333)
-	var y := .59 if mounted else .63
 	var side := -1 if mounted and item[1]%2 == 1 else 1
-	var z := side*.064 if mounted else 0.0
-	if not mounted:
-		for x: float in [-.22,.22]:
-			Art.box(parent,Vector3(x,.24,0),Vector3(.065,.48,.09),"987157")
-			Art.box(parent,Vector3(x,.025,0),Vector3(.13,.05,.17),"795442")
-	var board := Art.box(parent,Vector3(0,y,z),Vector3(size.x+.045,size.y+.045,.032),
-		"b68669" if mounted else "875338")
-	var face := QuadMesh.new()
-	face.size = size
+	var size := Vector2(.55,.366667) if mounted else Vector2(.62,.413333)
+	var faces: Array[Transform3D] = []
+	if chalk:
+		size = Vector2(.672,.448) if mounted else Vector2(.576,.384)
+		faces = _chalk_faces(parent,mounted,side,size)
+	else:
+		var y := .59 if mounted else .63
+		var z := side*.064 if mounted else 0.0
+		if not mounted:
+			for x: float in [-.22,.22]:
+				Art.box(parent,Vector3(x,.24,0),Vector3(.065,.48,.09),"987157")
+				Art.box(parent,Vector3(x,.025,0),Vector3(.13,.05,.17),"795442")
+		var board := Art.box(parent,Vector3(0,y,z),Vector3(size.x+.045,size.y+.045,.032),
+			"b68669" if mounted else "875338")
+		for facing: int in ([side] if mounted else [1,-1]):
+			faces.append(Transform3D(Basis(Vector3.UP,PI if facing == -1 else 0.0),
+				board.position+Vector3(0,0,facing*.017)))
+	var mesh := QuadMesh.new()
+	mesh.size = size
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var png: PackedByteArray = design.get("paint",PackedByteArray())
 	if png.is_empty():
-		material.albedo_color = PAPER
+		material.albedo_color = SLATE if chalk else PAPER
 	else:
 		var image := paint_image(png)
 		if image != null:
+			if chalk:
+				image.generate_mipmaps()
 			material.albedo_texture = ImageTexture.create_from_image(image)
-	for facing: int in ([side] if mounted else [1,-1]):
+	for pose in faces:
 		var print_face := MeshInstance3D.new()
-		print_face.mesh = face
+		print_face.mesh = mesh
 		print_face.material_override = material
-		print_face.position = board.position+Vector3(0,0,facing*.017)
-		print_face.rotation.y = PI if facing == -1 else 0.0
+		print_face.transform = pose
 		parent.add_child(print_face)
-		for layer: Dictionary in lettering:
+		for index in lettering.size():
+			var layer: Dictionary = lettering[index]
 			var fitted := fit_text(layer)
 			var offset: Vector2 = fitted.center-Vector2(ART_SIZE)*.5
 			var pixel_size := size.x/ART_SIZE.x
@@ -200,12 +267,11 @@ static func draw_custom(parent: Node3D, item: Array) -> void:
 			label.font = text_font(layer.font)
 			label.font_size = fitted.size
 			label.pixel_size = pixel_size
-			label.modulate = CAPTION_COLOR
-			label.outline_modulate = PAPER
-			label.outline_size = 5
-			label.position = print_face.position+Vector3(offset.x*facing,-offset.y,
-				facing*(1.0+lettering.find(layer)*.05))*pixel_size
-			label.basis = Basis(Vector3.UP,print_face.rotation.y)*Basis(Vector3.BACK,-deg_to_rad(layer.angle))
+			label.modulate = CHALK if chalk else CAPTION_COLOR
+			label.outline_modulate = SLATE if chalk else PAPER
+			label.outline_size = 2 if chalk else 5
+			label.transform = pose.translated_local(Vector3(offset.x,-offset.y,1.0+index*.05)*pixel_size)
+			label.basis = pose.basis*Basis(Vector3.BACK,-deg_to_rad(layer.angle))
 			parent.add_child(label)
 
 static func draw_board(parent: Node3D, face: Vector3, side: int, style: int, accent: String, strokes: Array, title: String) -> void:

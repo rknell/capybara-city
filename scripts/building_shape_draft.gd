@@ -6,6 +6,7 @@ var tiles := {}
 var original := {}
 var history: Array[Dictionary] = []
 var brush := "Add space"
+var panning := false
 
 func _ready() -> void:
 	var material := StandardMaterial3D.new()
@@ -23,6 +24,7 @@ func start(existing: Dictionary) -> void:
 	original = existing
 	tiles = existing
 	brush = "Add space"
+	panning = false
 	history.clear()
 	show()
 	display(tiles)

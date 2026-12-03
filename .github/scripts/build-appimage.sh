@@ -10,6 +10,11 @@ mkdir -p "$app_dir/notices" "$output_dir"
 "${GODOT_BIN:-godot}" --headless --path . --import
 "${GODOT_BIN:-godot}" --headless --path . --export-release Linux "$app_dir/CapybaraCity.x86_64"
 ln -s CapybaraCity.x86_64 "$app_dir/AppRun"
+if [[ ! -f builds/movie-encoder/ffmpeg ]]; then
+  bash .github/scripts/build-movie-encoder.sh linux builds/movie-encoder
+fi
+cp -a builds/movie-encoder "$app_dir/media"
+chmod +x "$app_dir/media/ffmpeg"
 cp LICENSE "$app_dir/LICENSE.txt"
 cp launcher/notices/Godot-{LICENSE,COPYRIGHT}.txt "${APPIMAGE_RUNTIME_LICENSE:?}" "$app_dir/notices/"
 if [[ -d assets/plot/sign-editor ]]; then

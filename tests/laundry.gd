@@ -103,19 +103,43 @@ func run() -> void:
 	town.interact()
 	housemate.request(Routine.LAUNDRY)
 	check(Routine.LAUNDRY in routine.queue and Routine.LAUNDRY not in housemate.queue,"only one resident can claim the household load")
+	var basket_front := Editor.center(BASKET+Vector2i.RIGHT)
+	var washer_front := Editor.center(WASHER+Vector2i.RIGHT)
+	check(home.laundry_baskets.get(basket_id,0) == Facilities.LAUNDRY_CAPACITY and not routine.laundry_collected,
+		"starting at the washer leaves the clothes in the basket")
 	var seen: Array[String] = []
-	var emptied := false
-	for frame in 1200:
+	for frame in 500:
 		await physics_frame
-		if routine.laundry_step == Routine.LaundryStep.DRY:
-			emptied = emptied or (home.laundry_baskets.get(basket_id,0) == 0 and not clothes.get_child(0).visible)
 		if routine.timer > 0.0 and routine.message not in seen:
 			seen.append(routine.message)
+		if routine.laundry_collected:
+			break
+	check(host.position.distance_to(basket_front) < .12 and routine.laundry_collected
+		and home.laundry_baskets.get(basket_id,0) == 0 and not clothes.get_child(0).visible,
+		"the resident reaches the rotated basket and collects the clothes there")
+	home.collect_daily_laundry()
+	var carried := false
+	var drum: Node3D = editor.nodes[Vector4i(0,WASHER.x,WASHER.y,1)].get_node("LaundryDrum")
+	for frame in 1200:
+		await physics_frame
+		if host.position.distance_to(basket_front) > .25 and host.position.distance_to(washer_front) > .25:
+			var bundle := host.visual.get_node_or_null("BasketClothes") as Node3D
+			carried = carried or (bundle != null and bundle.is_visible_in_tree())
+		if routine.timer > 0.0 and routine.message not in seen:
+			seen.append(routine.message)
+			if routine.message == "Loading the washer":
+				check(carried and host.position.distance_to(washer_front) < .12 and is_zero_approx(drum.rotation.z),
+					"the resident carries the clothes to the washer before the drum starts")
+			if routine.message == "Washing clothes":
+				check(not is_instance_valid(routine.food) or not routine.food.is_visible_in_tree(),
+					"the resident lets go of the clothes before washing")
 		if routine.queue.is_empty():
 			break
-	check(seen == ["Washing clothes","Drying clothes","Folding clothes","Putting clothes away"],"the resident completes all four stages in order")
+	check(seen == ["Picking up clothes","Loading the washer","Washing clothes","Drying clothes","Folding clothes","Putting clothes away"],
+		"the resident collects and loads the clothes before washing, drying, folding and putting them away")
 	check(routine.message == "Clothes put away" and home.laundry_piles.is_empty(),"a reachable wardrobe takes the folded clothes")
-	check(emptied and not housemate.can_do_laundry(),"one wash empties the basket for the entire household")
+	check(home.laundry_baskets.get(basket_id,0) == 1 and clothes.get_child(0).visible and not housemate.can_do_laundry(),
+		"the wash leaves clothes added to the basket after pickup for a future load")
 
 	# Block just the wardrobe's front, leaving the washer and dryer reachable.
 	place(editor,"Chair",WARDROBE+Vector2i.LEFT,0)
@@ -125,6 +149,22 @@ func run() -> void:
 	home.collect_daily_laundry()
 	routine.choose_activity()
 	check(routine.queue.has(Routine.LAUNDRY),"a resident with free time starts laundry on a new day")
+	for frame in 500:
+		await physics_frame
+		if routine.message == "Taking laundry to the washer" and host.position.distance_to(basket_front) > .25:
+			break
+	routine.cancel(Routine.LAUNDRY)
+	check(routine.queue.is_empty() and routine.laundry_collected and home.laundry_baskets.get(basket_id,0) == 0
+		and home.save_state(),"interrupting the trip to the washer preserves the collected load")
+	town.free()
+	town = open_town()
+	editor = town.editor
+	home = town.home
+	host = town.residents[0]
+	routine = home.routines[host]
+	check(routine.laundry_collected and routine.can_do_laundry() and home.laundry_baskets.get(basket_id,0) == 0,
+		"reloading keeps the collected load available without a second full basket")
+	routine.choose_activity()
 	for frame in 750:
 		await physics_frame
 		if routine.laundry_step == Routine.LaundryStep.DRY:

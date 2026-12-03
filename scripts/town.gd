@@ -150,6 +150,12 @@ var intro_site_clear := false
 var city_name := "Capybara City"
 var showcasing := false
 var wardrobe_save_path := "user://wardrobe.cfg"
+var shared_guest := false
+var remote_pickup: Resident
+var shared_activity: Callable
+var shared_pong_result: Callable
+var shared_sport: Callable
+var shared_actor_driver: Callable
 var checkpoint_folder := ""
 var checkpoint_sequence := 0
 var previous_view := View.TOWN
@@ -158,6 +164,7 @@ var ambience_volume := 100
 var last_audible_ambience := 100
 var garden := Garden.new()
 var postcard := Postcard.new()
+var movie_studio
 var camera: Camera3D
 var hud: HUD
 var marker: MeshInstance3D
@@ -169,6 +176,7 @@ var cutaway_room = null
 var cutaway_edges := {}
 var yaw := PI
 var pitch := 0.38
+var framed_boba_order: Node3D
 var touches: Dictionary[int, Vector2] = {}
 var touch_buttons: Dictionary[int, Button] = {}
 var button_touch_starts: Dictionary[int, Vector2] = {}
@@ -182,11 +190,13 @@ var stick_pointer := -1
 var look_pointer := -1
 var mouse_start := Vector2.ZERO
 var mouse_dragging := false
+var mouse_panning := false
 var mouse_button := MOUSE_BUTTON_NONE
 var stick_origin := Vector2.ZERO
 var stick := Vector2.ZERO
 var inspected_loose_item: Node3D
 var loose_item_anchor := Vector3.ZERO
+var scooter_rides: Dictionary[Resident, Dictionary] = {}
 
 func _ready() -> void:
 	add_child(neighborhood)
@@ -235,6 +245,7 @@ func _ready() -> void:
 	postcard.assemble(hud)
 	postcard.closed.connect(_close_postcard)
 	hud.postcard_opened.connect(_open_postcard)
+	hud.movie_studio_opened.connect(_open_movie_studio)
 	hud.sky_opened.connect(_open_sky_postcard)
 	hud.ambience_toggled.connect(_toggle_ambience)
 	arcade_games = ArcadeGames.new()
@@ -315,6 +326,7 @@ func _ready() -> void:
 	home.friendship_changed.connect(_show_friendship_change)
 	home.clinic_sticker_awarded.connect(_show_clinic_sticker)
 	home.setup(editor,residents)
+	home.scooter_route_step = _scooter_route_step
 	if not checkpoint_folder.is_empty():
 		home.checkpoint_save = quick_save
 		hud.game_menu_button.show()
@@ -332,6 +344,8 @@ func _ready() -> void:
 	editor.allow_wall_paint = _can_paint_wall_face
 	if starting_new:
 		starter_ready = _finish_starter_town(cottage)
+	if not showcasing:
+		neighborhood.grow_forest(editor)
 	var previous_intro_pending: bool = wardrobe.get_value("tutorial","building_pending",false) == true
 	intro_active = wardrobe.get_value("tutorial","bean_home_pending",previous_intro_pending) == true
 	known_structure_types = home.graph.structure_types
@@ -595,7 +609,7 @@ func build_options(which: String) -> Array:
 			options = options + editor.EntranceSigns.options_by_venue[editor.APARTMENTS]
 		var placards := options.map(func(option): return option + editor.EntranceSigns.PLACARD_SUFFIX)
 		if build_story > 0:
-			return placards + [editor.Signs.CUSTOM_POSTER]
+			return placards + editor.Signs.WALL_CUSTOM
 		return options + placards + editor.Signs.CUSTOM
 	if which == "Required":
 		if structure_type not in Facilities.TYPES:
@@ -677,7 +691,7 @@ func _build_catalog_areas(options: Dictionary) -> Dictionary:
 			continue
 		for item: String in options[kind]:
 			if outdoor or item in editor.EXTERIOR_WALL_FINISHES + editor.DOORS + editor.WINDOWS \
-					+ editor.EXTERIOR_LIGHTS + editor.OUTDOOR_PATHS + Facilities.BENCHES or (kind == "Signs" and item != editor.Signs.CUSTOM_POSTER):
+					+ editor.EXTERIOR_LIGHTS + editor.OUTDOOR_PATHS + Facilities.BENCHES or (kind == "Signs" and item not in editor.Signs.WALL_CUSTOM):
 				if item not in exterior:
 					exterior.append(item)
 	if structure_type == Facilities.HOME:
@@ -701,7 +715,7 @@ func _build_catalog_areas(options: Dictionary) -> Dictionary:
 	var venue_families: Array = venue.get("fixtures",[]) + venue.get("furniture",[])
 	var venue_extras: Array = {
 		Facilities.SUSHI: Facilities.TRACK,
-		Facilities.CAFE: editor.CAFE_POSTERS,
+		Facilities.CAFE: editor.CAFE_POSTERS + editor.Signs.CHALK_BOARDS,
 		Facilities.CINEMA: editor.MOVIE_POSTERS,
 		"Doctor": Facilities.CLINIC_WALL_DECOR,
 		Facilities.MAKEUP: editor.MAKEUP_POSTERS,
@@ -723,7 +737,7 @@ func _build_catalog_areas(options: Dictionary) -> Dictionary:
 	if not specialised.is_empty():
 		areas["Venue items"] = specialised
 	if structure_type == Facilities.CAFE:
-		areas["Service counter"] = [Facilities.ESPRESSO_MACHINE,Facilities.CAKE_DISPLAY,"Register"] + Facilities.BINS + Facilities.FRIDGES
+		areas["Service counter"] = [Facilities.ESPRESSO_MACHINE,Facilities.CAKE_DISPLAY,"Register",editor.Signs.CHALKBOARD] + Facilities.BINS + Facilities.FRIDGES
 		areas["Seating"] = Facilities.CAFE_TABLES + ["Chair"] + Facilities.CHAIR_VARIANTS + editor.CAFE_POSTERS
 	elif structure_type == Facilities.CINEMA:
 		areas["Screening room"] = ["Movie screen","Cinema seat"] + editor.MOVIE_POSTERS
@@ -789,8 +803,6 @@ func _show_structure_picker(open: bool) -> void:
 	else:
 		choosing_room_type = false
 	hud.type_panel.visible = open
-	if open and intro_active and intro_home_id.is_empty():
-		hud.type_scroll.ensure_control_visible.call_deferred(hud.type_choices[Facilities.HOME])
 	if category == "Shape":
 		if open or not room_assignment_type.is_empty():
 			hud.hide_build_prompt()
@@ -798,13 +810,13 @@ func _show_structure_picker(open: bool) -> void:
 			_show_shape_tools()
 	_update_build_checklist()
 
-func _update_build_checklist() -> void:
+func _update_build_checklist() -> bool:
 	hud.relink_area.visible = _has_edit_scope() and _indoor_structure() and category != "Shape" \
 		and entrance_step.is_empty() and not hud.type_panel.visible and venue_edit_mode.is_empty() and not _building_intro_home()
 	hud.relink_area.disabled = not editor.save_ok
 	if category == "Shape" or not entrance_step.is_empty() or hud.type_panel.visible or structure_type not in Facilities.TYPES:
 		hud.checklist_panel.hide()
-		return
+		return false
 	var lines := home.building_checklist(structure_id,structure_type,build_story)
 	var gaps := editor.venue_gaps(structure_id)
 	hud.repair_boundary.visible = not gaps.is_empty() and venue_edit_mode.is_empty()
@@ -820,7 +832,7 @@ func _update_build_checklist() -> void:
 			hud.show_checklist(["Tap the new area. The venue keeps its staff and settings."])
 		else:
 			hud.show_checklist(["Review the highlighted area, then confirm the relink."])
-		return
+		return false
 	if not gaps.is_empty():
 		lines = ["! Needs repair · %d boundary %s" % [gaps.size(),"gap" if gaps.size() == 1 else "gaps"],
 			"Restore the orange gaps or relink this venue to a rebuilt area."]
@@ -832,8 +844,9 @@ func _update_build_checklist() -> void:
 		if complete:
 			lines.append("✓ All requirements met")
 		hud.show_checklist(lines)
+	return complete
 
-func use_structure(type: String, id := "", just_built := false, story := -1, browse_all := false) -> void:
+func use_structure(type: String, id := "", just_built := false, story := -1, opening_existing := false) -> void:
 	entrance_step = ""
 	shape_draft.hide()
 	build_preview_cell = null
@@ -843,7 +856,7 @@ func use_structure(type: String, id := "", just_built := false, story := -1, bro
 	venue_edit_mode = ""
 	relink_tiles.clear()
 	var previous_id := structure_id
-	if browse_all or structure_type != type or previous_id != id:
+	if opening_existing or structure_type != type or previous_id != id:
 		hud.reset_catalog_browse()
 	structure_type = type
 	structure_id = id
@@ -860,7 +873,8 @@ func use_structure(type: String, id := "", just_built := false, story := -1, bro
 		hud.story_up.disabled = build_story == editor.MAX_STORIES-1
 	_refresh_build_catalog_options()
 	hud.type_panel.hide()
-	_update_build_checklist()
+	var requirements_met := _update_build_checklist()
+	var show_required := opening_existing and not requirements_met and hud.catalog_choices.has("Required")
 	hud.template_button.visible = editor.furnished_templates_enabled and type in Facilities.TYPES and id.is_empty()
 	hud.template_button.text = "Use template" if hud.outdoor_build else "Furnished template"
 	hud.redraw_button.visible = _uses_shape() and not id.is_empty()
@@ -868,7 +882,7 @@ func use_structure(type: String, id := "", just_built := false, story := -1, bro
 	hud.build_title.text = type
 	_refresh_venue_guide()
 	if not editor.venue_gaps(id).is_empty():
-		_build_action("Walls")
+		_build_action("Required" if show_required else "Walls")
 		hud.build_status.text = "Choose Repair boundary to restore the highlighted gaps"
 		return
 	if _uses_shape() and editor.building_shape(id,build_story).is_empty():
@@ -878,12 +892,14 @@ func use_structure(type: String, id := "", just_built := false, story := -1, bro
 		return
 	if _activate_sampled_tool():
 		return
-	if type in Facilities.OUTDOOR_VENUES and type != Facilities.FARM:
-		_build_action("Facilities",true,browse_all)
+	if show_required:
+		_build_action("Required")
+	elif type in Facilities.OUTDOOR_VENUES and type != Facilities.FARM:
+		_build_action("Facilities",true,opening_existing)
 	elif type == Facilities.OUTDOORS:
 		_build_action("Outdoors")
 	else:
-		_build_action("Floor",true,browse_all)
+		_build_action("Floor",true,opening_existing)
 
 func _uses_shape() -> bool:
 	return _indoor_structure() or structure_type in Facilities.OUTDOOR_VENUES
@@ -926,7 +942,7 @@ func _show_shape_tools(message := "") -> void:
 		var quantity := "%d item%s" % [shape_removal_count,"" if shape_removal_count == 1 else "s"]
 		warning = "Saving will remove %s." % quantity
 	hud.shape_buttons["Use shape"].text = "Save area" if outdoor else "Save shape"
-	hud.show_shape_tools(shape_draft.brush,has_tiles,not shape_draft.history.is_empty(),
+	hud.show_shape_tools("Pan" if shape_draft.panning else shape_draft.brush,has_tiles,not shape_draft.history.is_empty(),
 		has_tiles and edited and editor.save_ok,furnished)
 	if template == editor.APARTMENTS:
 		hud.shape_buttons["Cancel shape"].text = "Back"
@@ -948,7 +964,9 @@ func _show_shape_tools(message := "") -> void:
 		heading = "Draw area" if shape_draft.original.is_empty() else "Redraw area"
 	if message.is_empty():
 		var minimum := editor.shape_minimum(structure_type,build_story)
-		if furnished:
+		if shape_draft.panning:
+			message = "Drag to look around. Select Pan again to keep building."
+		elif furnished:
 			if template == Facilities.RECYCLING:
 				message = "Leave one sidewalk tile between the garage and a straight road."
 			elif template == Facilities.BUS_DEPOT:
@@ -958,8 +976,6 @@ func _show_shape_tools(message := "") -> void:
 			else:
 				message = "Choose clear tiles for the furnished %s." % template.to_lower()
 			message += " Tap to preview, then tap the same tile to place." if touch_layout else " Click to place."
-		elif shape_draft.brush == "Pan":
-			message = "Drag to look around. Tap Pan again to draw."
 		elif not has_tiles and structure_type == Facilities.BUS_DEPOT:
 			message = "Draw a 3 × 3 area beside the sidewalk on a straight road, with room to park behind the sidewalk."
 		elif not has_tiles and structure_type == Facilities.RECYCLING:
@@ -975,7 +991,7 @@ func _show_shape_tools(message := "") -> void:
 	hud.show_build_prompt(heading,message,1 if starter and not furnished else 0,warning)
 
 func _shape_stroke(start: Vector2, end: Vector2, tap: bool, released: bool) -> void:
-	if shape_draft.brush == "Pan":
+	if shape_draft.panning:
 		return
 	var trimming := shape_draft.brush == "Trim space" or mouse_button == MOUSE_BUTTON_RIGHT
 	if trimming and shape_draft.tiles.is_empty():
@@ -1010,8 +1026,12 @@ func _shape_action(action: String) -> bool:
 	if category != "Shape":
 		return false
 	match action:
-		"Add space","Trim space","Pan":
-			shape_draft.brush = "Add space" if action == "Pan" and shape_draft.brush == "Pan" else action
+		"Pan":
+			shape_draft.panning = not shape_draft.panning
+			_show_shape_tools()
+		"Add space","Trim space":
+			shape_draft.panning = false
+			shape_draft.brush = action
 			_show_shape_tools()
 		"Undo shape":
 			shape_draft.undo()
@@ -1165,12 +1185,15 @@ func _place_entrance(at: Vector2) -> void:
 	if cells.is_empty():
 		_show_entrance_prompt("Choose a sidewalk or open ground the path can reach.")
 		return
+	var cleared_tiles := {}
 	for cell: Vector2i in cells:
+		if editor.clear_landscaping(next,cell):
+			cleared_tiles[cell] = true
 		var key := Vector4i(0,cell.x,cell.y,0)
 		if not editor.sidewalks.has(cell) and not next.has(key):
 			next[key] = ["Path",0]
 	if next != previous:
-		editor.apply(next)
+		editor.apply(next,false,null,cleared_tiles)
 		if is_same(editor.pieces,previous):
 			_show_entrance_prompt(editor.status)
 			return
@@ -1206,7 +1229,8 @@ func _entrance_path(destination: Vector2i) -> Array[Vector2i]:
 
 func _entrance_path_tile(cell: Vector2i) -> bool:
 	if not editor.WORLD.has_point(cell) or editor.asphalt.has(cell) or home.graph.enclosed.has(cell) \
-			or editor.building_owner_at.has(cell) or home.graph.blocked(cell):
+			or editor.building_owner_at.has(cell) or (home.graph.blocked(cell) and
+				not editor.is_clearable_landscaping(Vector4i(0,cell.x,cell.y,1),editor.pieces)):
 		return false
 	var surface := home.graph.surface(cell)
 	return surface.is_empty() or surface in editor.OUTDOOR_PATHS
@@ -1321,7 +1345,7 @@ func _piece_in_structure(key: Vector4i, item: Array, room_tiles := {}) -> bool:
 			return editor.story_of(cell) == 0 and owner.is_empty() and not home.graph.enclosed.has(cell) \
 				and editor.STEPS.any(func(step): return home.graph.enclosed.has(cell+step) \
 					and _structure_edit_owner(cell+step) == structure_id)
-		if (item[0] in editor.OUTDOOR_SURFACES or item[0] == editor.Signs.CUSTOM_GROUND or editor.EntranceSigns.designs.has(item[0])) and owner.is_empty() and editor.story_of(cell) == 0 and not home.graph.enclosed.has(cell):
+		if (item[0] in editor.OUTDOOR_SURFACES or item[0] in editor.Signs.GROUND_CUSTOM or editor.EntranceSigns.designs.has(item[0])) and owner.is_empty() and editor.story_of(cell) == 0 and not home.graph.enclosed.has(cell):
 			return true
 		return owner == structure_id or (owner.is_empty() and room_tiles.has(cell)))
 
@@ -1669,6 +1693,9 @@ func _facility_action(action: String) -> void:
 			_open_visitor_picker(false)
 		"Visit":
 			if hud.facility_visit.disabled:
+				return
+			if type != Facilities.GROCERY and _shared_request(facility_guest,"sport" if type in Facilities.SPORTS else "visit",id):
+				_close_furniture()
 				return
 			if type in Facilities.SPORTS:
 				facility_sport_notice = home.sports.start(id,facility_guest)
@@ -2073,6 +2100,8 @@ func _build_action(action: String, choose_shag_colour := true, browse_all := fal
 			_deselect_build_tool()
 			return
 		"Build":
+			for rider: Resident in scooter_rides.keys():
+				_park_scooter(rider)
 			building = true
 			set_view(View.TOWN)
 			selected = null
@@ -2240,6 +2269,10 @@ func _show_build_tools() -> void:
 	_refresh_build_rotation()
 
 func _sign_placement_hint() -> String:
+	if editor.tool == editor.Signs.A_FRAME:
+		return "Tap a clear sidewalk or outdoor tile. Tap the A-frame to draw."
+	if editor.tool == editor.Signs.CHALKBOARD:
+		return "Tap a solid wall. Rotate to switch sides. Tap the chalkboard to draw."
 	if editor.tool == editor.Signs.CUSTOM_POSTER or editor.EntranceSigns.placards.has(editor.tool):
 		return "Tap a solid wall. Use Rotate to switch sides."
 	if editor.tool == editor.Signs.CUSTOM_GROUND:
@@ -2407,12 +2440,18 @@ func quick_save() -> bool:
 	return true
 
 func set_view(next: int) -> void:
+	if next in [View.PLAY,View.DRESS] and selected != null and selected == home.remote_controlled:
+		hud.save_warning.text = "Your friend is using this capybara"
+		hud.save_warning.show()
+		return
 	_end_pickup()
 	located_site.clear()
 	_close_furniture()
 	hud.show_residents(false)
 	if next != View.TOWN and selected == null:
 		return
+	if view == View.PLAY and next != View.PLAY:
+		_park_scooter(selected)
 	if view == View.PLAY and next != View.PLAY and home.routines[selected].manual_seat != null:
 		home.routines[selected].stand_up()
 	if next == View.DRESS and view != View.DRESS:
@@ -2447,6 +2486,30 @@ func _set_ambience_volume(value: int) -> void:
 func _toggle_ambience() -> void:
 	_set_ambience_volume(0 if ambience_volume > 0 else last_audible_ambience)
 	ambience_changed.emit(ambience_volume)
+
+func _open_movie_studio(read_only := false) -> void:
+	if showcasing or is_instance_valid(movie_studio):
+		return
+	_clear_pointers()
+	hud.close_camera_menu()
+	hud.hide()
+	var previous_mode := process_mode
+	var shell = get_parent()
+	var shared = shell.coop_session if shell != null and "coop_session" in shell else null
+	if not is_instance_valid(shared) or not shared.active:
+		process_mode = PROCESS_MODE_DISABLED
+	movie_studio = preload("res://scripts/movie_studio.gd").new()
+	movie_studio.process_mode = PROCESS_MODE_ALWAYS
+	add_child(movie_studio)
+	movie_studio.closed.connect(func():
+		var finished = movie_studio
+		movie_studio = null
+		finished.queue_free()
+		process_mode = PROCESS_MODE_DISABLED if is_instance_valid(shared) and shared.role=="guest" and not shared.active else previous_mode
+		hud.show()
+		_update_camera()
+		_update_cutaways())
+	movie_studio.enter(self,read_only)
 
 func _open_postcard() -> void:
 	if postcard.active or showcasing or view not in [View.TOWN,View.FOLLOW]:
@@ -2534,11 +2597,14 @@ func change_zoom(amount: float) -> void:
 		zoom = clampf(zoom * amount, 6.0, 54.0)
 
 func _physics_process(delta: float) -> void:
-	if arcade_games.visible:
+	if arcade_games.visible and not shared_activity.is_valid():
 		home.tick_save(delta)
 		return
 	if salon.workspace.visible and salon.visible:
 		return
+	if shared_guest or shared_activity.is_valid():
+		for rider: Resident in scooter_rides.keys():
+			_park_scooter(rider)
 	home.fade_trails(delta)
 	var preview: Array[Resident] = []
 	if (hud.chat_panel.visible and hud.chat_line.text.is_empty() and chat_target != null
@@ -2547,12 +2613,14 @@ func _physics_process(delta: float) -> void:
 		preview = [selected,chat_target]
 		for member in preview:
 			home.routines[member].chat_preview = true
-	home.decide(delta)
-	var can_steer := not postcard.active and view == View.PLAY and not poster_modal.visible and not hud.resident_dialog.visible \
-		and not get_viewport().gui_get_focus_owner() is LineEdit
+	if not shared_guest:
+		home.decide(delta)
+	var can_steer := not is_instance_valid(movie_studio) and not postcard.active and view == View.PLAY and not poster_modal.visible and not hud.resident_dialog.visible \
+		and not custom_sign_editor.visible and not get_viewport().gui_get_focus_owner() is LineEdit
 	for resident in residents:
 		resident.release_sleeping_paw()
-		if resident == carried:
+		var host_activity := shared_actor_driver.is_valid() and bool(shared_actor_driver.call(resident))
+		if resident == carried or resident == remote_pickup or (resident == home.remote_controlled and not host_activity) or (shared_guest and (resident != home.controlled or host_activity)):
 			continue
 		var direction := Vector3.ZERO
 		if resident == selected and can_steer:
@@ -2578,16 +2646,29 @@ func _physics_process(delta: float) -> void:
 			resident.position = previous
 			home.routines[resident].waypoints.clear()
 		resident.visual_base.position.y = 0.0
+		if resident.riding_scooter:
+			scooter_rides[resident].route_step = false
 		home.routines[resident].tick(delta,direction)
 		if not direction.is_zero_approx():
 			resident.position = constrain_street_step(previous,resident.position)
 		resident.position = _keep_on_island(resident.position,.36)
-		if not resident.sitting and resident.visual.rotation.x > -1.0:
+		if is_instance_valid(resident.cinema_chair) or resident.leaving_cinema_chair:
+			var standing := 1.0 - smoothstep(0.0,Resident.CINEMA_SIT_DOWN_SECONDS,resident.sit_elapsed)
+			resident.visual_base.position.y = editor.walking_rise(resident.sit_anchor)*standing
+		elif not resident.sitting and resident.visual.rotation.x > -1.0:
 			resident.visual_base.position.y = editor.walking_rise(resident.position)
+		if resident.riding_scooter:
+			var ride := scooter_rides[resident]
+			if editor.roof_at(0).has(editor.cell_at(resident.position)) or (resident != home.controlled and not ride.route_step):
+				_park_scooter(resident)
+			else:
+				var scooter: Node3D = ride.model
+				scooter.position = resident.position + Vector3.UP * resident.visual_base.position.y
+				scooter.rotation.y = resident.visual.rotation.y
 		home.routines[resident].update_clothes_bag()
 		home.leisure.update_plush(resident)
 		home.bakery.update_carry(home.routines[resident])
-		home.routines[resident].update_picked_orange_basket()
+		home.routines[resident].update_picked_orange_pile()
 		if direction.length_squared() > .01:
 			home.record_walk(previous,resident.position)
 	home.recycling.tick_machines(delta)
@@ -2598,7 +2679,8 @@ func _physics_process(delta: float) -> void:
 	for member in preview:
 		home.routines[member].chat_preview = false
 	for routine in home.routines.values():
-		routine.record_activity()
+		if routine.resident != home.remote_controlled and (not shared_guest or routine.resident == home.controlled):
+			routine.record_activity()
 	_update_clinic_scales()
 	editor.animate_cottage_doors(residents,delta)
 	home.close_farm_gates()
@@ -3058,7 +3140,7 @@ func _process(delta: float) -> void:
 	garden.step(delta,home.game_time,home.HOUR,focus,not indoors and not building and view != View.DRESS)
 	if ambience != null:
 		ambience.step(delta,focus,-camera.global_basis.z,home.game_time,home.HOUR,indoors,
-			view == View.DRESS or arcade_games.visible or salon.visible)
+			is_instance_valid(movie_studio) or view == View.DRESS or arcade_games.visible or salon.visible)
 	if showcasing:
 		return
 	_update_camera()
@@ -3174,8 +3256,109 @@ func _position_social_caption(caption: PanelContainer, at: Vector3, rise: float)
 func interaction_label() -> String:
 	return interaction_target().get("label","")
 
+func _nearby_scooter(rider: Resident) -> Vector4i:
+	if showcasing or building or shared_guest or shared_activity.is_valid():
+		return editor.NONE
+	var routine = home.routines[rider]
+	if rider.sitting or not routine.can_chat_in_place() or routine.has_trolley() or routine.groceries:
+		return editor.NONE
+	var cell := editor.cell_at(rider.position)
+	if editor.story_of(cell) != 0 or editor.roof_at(0).has(cell):
+		return editor.NONE
+	var nearest := editor.NONE
+	var best := .92*.92
+	for step: Vector2i in [Vector2i.ZERO]+editor.STEPS:
+		var spot := cell+step
+		var key := Vector4i(0,spot.x,spot.y,1)
+		if editor.ridden_scooter_keys.has(key) or editor.pieces.get(key,[""])[0] not in editor.SCOOTERS \
+				or (spot != cell and not home.graph.edge(cell,spot).is_empty()):
+			continue
+		var distance := rider.position.distance_squared_to(editor.nodes[key].position)
+		if distance < best:
+			nearest = key
+			best = distance
+	return nearest
+
+func _mount_scooter(rider: Resident, key: Vector4i) -> void:
+	var scooter := Node3D.new()
+	add_child(scooter)
+	scooter.transform = editor.nodes[key].transform
+	editor.draw_scooter(scooter,editor.pieces[key][0])
+	scooter_rides[rider] = {"source":key,"model":scooter,"route_step":false}
+	editor.ridden_scooter_keys[key] = true
+	editor.update_piece_visibility(key)
+	rider.riding_scooter = true
+	rider.animate_walk(false,0.0)
+
+func _scooter_route_step(rider: Resident, target: Vector2i) -> void:
+	var routine = home.routines[rider]
+	if building or editor.story_of(target) != 0 or editor.roof_at(0).has(target) \
+			or routine.has_trolley() or routine.groceries or is_instance_valid(routine.food):
+		_park_scooter(rider)
+		return
+	if not rider.riding_scooter:
+		var scooter := _nearby_scooter(rider)
+		if scooter == editor.NONE:
+			return
+		_mount_scooter(rider,scooter)
+	scooter_rides[rider].route_step = true
+
+func _park_scooter(rider: Resident) -> void:
+	if not scooter_rides.has(rider):
+		return
+	var ride: Dictionary = scooter_rides[rider]
+	var source: Vector4i = ride.source
+	var scooter: Node3D = ride.model
+	var at := scooter.position
+	var heading := wrapf(scooter.rotation.y,-PI,PI)
+	scooter.queue_free()
+	scooter_rides.erase(rider)
+	editor.ridden_scooter_keys.erase(source)
+	rider.riding_scooter = false
+	if not rider.sitting and rider.visual.rotation.x > -1.0:
+		rider.animate_walk(false,0.0)
+	var style: String = editor.pieces.get(source,[""])[0]
+	if style not in editor.SCOOTERS:
+		return
+	editor.update_piece_visibility(source)
+	if shared_guest or shared_activity.is_valid():
+		return
+	var cell := editor.cell_at(at)
+	var turn := posmod(roundi(heading/(PI/2.0)),4)
+	var item := [style,turn]
+	var spot := cell
+	var destination := Vector4i(0,cell.x,cell.y,1)
+	if not editor.fits(destination,item,source) or home.graph.bus_parking.has(cell):
+		var nearest := INF
+		for y in range(editor.WORLD.position.y,editor.WORLD.end.y):
+			for x in range(editor.WORLD.position.x,editor.WORLD.end.x):
+				var candidate := Vector4i(0,x,y,1)
+				var tile := Vector2i(x,y)
+				var distance := at.distance_squared_to(editor.center(tile))
+				if distance < nearest and editor.fits(candidate,item,source) and not home.graph.bus_parking.has(tile):
+					destination = candidate
+					spot = tile
+					nearest = distance
+		if nearest == INF:
+			home.routines[rider].message = "The e-scooter was returned to its last parking spot."
+			return
+	var offset := at-editor.center(spot) if spot == cell else Vector3.ZERO
+	item.append(Vector3(offset.x,heading,offset.z))
+	if not editor.park_scooter(source,destination,item):
+		home.routines[rider].message = "The e-scooter was returned to its last parking spot."
+
 func interaction_target() -> Dictionary:
+	if shared_guest and selected != null and view == View.PLAY and shared_sport.is_valid():
+		var field: String = shared_sport.call(selected)
+		if not field.is_empty():
+			return {"action":"Leave sport","id":field,"label":"Leave game"}
+		if shared_actor_driver.is_valid() and shared_actor_driver.call(selected):
+			return {"action":"Cancel shared shopping","label":"Cancel shopping"}
 	if view != View.PLAY or selected == null or hud.grocery_panel.visible or hud.fridge_panel.visible or hud.chat_panel.visible:
+		return {}
+	if selected.riding_scooter:
+		return {"label":"Park e-scooter","action":"Park scooter"}
+	if selected.leaving_cinema_chair:
 		return {}
 	var routine = home.routines[selected]
 	if routine.nearby_chat:
@@ -3188,6 +3371,8 @@ func interaction_target() -> Dictionary:
 		return {"label":"Stop eating" if routine.timer > 0 else "Cancel meal","action":"Cancel"}
 	if not routine.queue.is_empty() and routine.queue[0] == home.Routine.BOBA_WALK:
 		return {"label":"Finish boba","action":"Cancel"}
+	if is_instance_valid(routine.boba_order):
+		return {"label":"Cancel order","action":"Cancel"}
 	if not routine.queue.is_empty() and routine.queue[0] in [home.Routine.LAUNDRY,home.Routine.PUT_AWAY]:
 		return {"label":"Cancel laundry","action":"Cancel"}
 	if routine.playground_single and not routine.visit_id.is_empty():
@@ -3223,6 +3408,9 @@ func interaction_target() -> Dictionary:
 		return {"label":Facilities.TYPES[sport].activity,"action":"Start sport","id":venue}
 	if not home.can_visit(venue,selected):
 		venue = ""
+	var scooter := _nearby_scooter(selected)
+	if scooter != editor.NONE:
+		return {"label":"Ride e-scooter","action":"Ride scooter","key":scooter}
 	var target := {}
 	var best := INF
 	for step: Vector2i in editor.STEPS:
@@ -3486,12 +3674,21 @@ func interact() -> void:
 		return
 	var routine = home.routines[selected]
 	match target.action:
+		"Ride scooter":
+			_mount_scooter(selected,target.key)
+			routine.waypoints.clear()
+		"Park scooter":
+			_park_scooter(selected)
+			selected.velocity = Vector3.ZERO
 		"Start sport":
+			if _shared_request(selected,"sport",target.id):
+				return
 			var notice := home.sports.start(target.id,selected)
 			if not notice.is_empty():
 				routine.activity_error = notice
 		"Leave sport":
-			home.sports.finish(routine.sport_id)
+			if not _shared_request(selected,"leave_sport",target.get("id",routine.sport_id)):
+				home.sports.finish(routine.sport_id)
 		"Gate":
 			_toggle_gate(target.key)
 		"Room lights":
@@ -3510,6 +3707,8 @@ func interact() -> void:
 		Facilities.MOVIE_NIGHT:
 			if not home.start_friendly_visit(routine,Facilities.MOVIE_NIGHT,target.slot):
 				routine.message = "No friends are free to join movie night."
+		"Cancel shared shopping":
+			_shared_request(selected,"cancel_buy")
 		"Cancel":
 			routine.cancel(routine.queue[0])
 		"Stand":
@@ -3559,6 +3758,9 @@ func _open_arcade_game(id: String, seat: Dictionary) -> void:
 	arcade_games.open(seat.activity)
 
 func _finish_pong(points: int) -> void:
+	if arcade_games.network_side != 0 and shared_pong_result.is_valid():
+		shared_pong_result.call(points)
+		return
 	var routine = home.routines[selected]
 	routine.needs.Boredom = 100.0
 	if arcade_games.two_players:
@@ -3605,7 +3807,7 @@ func _available_chat_guests() -> Array[Resident]:
 	return guests
 
 func _open_chat() -> void:
-	if selected == null or building or carried != null:
+	if selected == null or building or carried != null or selected.riding_scooter:
 		return
 	var routine = home.routines[selected]
 	var nearby := _nearby_chat_guest()
@@ -3682,9 +3884,13 @@ func nearby_stand() -> String:
 			return id
 	return ""
 
+func _shared_request(member: Resident, action: String, target: Variant = null) -> bool:
+	return shared_activity.is_valid() and shared_activity.call(member,action,target)
+
 func _home_action(action: String) -> void:
 	if selected == null:
 		return
+	_park_scooter(selected)
 	if action in ["Find home","Find business"]:
 		_locate_assignment(action)
 	elif action == "Do makeup":
@@ -3697,6 +3903,8 @@ func _home_action(action: String) -> void:
 		_end_pickup()
 	elif action == "Move in":
 		_open_resident_beds()
+	elif action in home.Routine.ACTIVITIES.values() + ["Invite a friend to eat","Work",home.Routine.LAUNDRY] and _shared_request(selected,"home",action):
+		pass
 	elif action == "Invite a friend to eat":
 		var routine = home.routines[selected]
 		var id := home.home_meal_id(selected)
@@ -3755,23 +3963,30 @@ func _focus_location(location: Dictionary) -> void:
 	_update_cutaways()
 
 func _begin_pickup() -> void:
-	if building or carried != null:
+	if building or carried != null or selected == home.remote_controlled or selected == remote_pickup:
 		return
 	set_view(View.TOWN)
+	_park_scooter(selected)
 	home.bus.dismount(selected)
 	home.recycling.cancel(selected)
 	home.sports.finish(home.routines[selected].sport_id)
 	carried = selected
+	_shared_request(carried,"pickup",true)
 	if home.routines[carried].nearby_chat:
 		home.routines[carried].resolve_chat(false)
 	var routine = home.routines[carried]
+	var boba_customer = home.boba_customer(carried)
+	if boba_customer != null:
+		boba_customer.finish(false)
 	routine.cancel(home.Routine.WATER_PLANTER)
 	routine.cancel(home.Routine.WATCH_GARDEN)
 	routine.cancel(home.Routine.WATCH_SUNSET)
 	var skincare_customer = home.skincare_customer(routine.work_id)
 	if skincare_customer != null and skincare_customer.skincare_visit != null and skincare_customer.skincare_visit.attendant == carried:
 		skincare_customer.stop_using()
-	if routine.fitting != null or routine.outing_partner != null or home.facility_type(routine.visit_id) in [Facilities.GYM,Facilities.SKINCARE]:
+	var visit_type: String = home.facility_type(routine.visit_id)
+	if is_instance_valid(routine.boba_order) or routine.fitting != null or routine.outing_partner != null or (carried.sitting and visit_type == Facilities.CINEMA) \
+			or visit_type in [Facilities.GYM,Facilities.SKINCARE]:
 		routine.finish(false)
 	elif not routine.gym_activity.is_empty():
 		routine.stop_using()
@@ -3782,6 +3997,7 @@ func _begin_pickup() -> void:
 	if home.facility_type(routine.work_id) == Facilities.CLOTHES_SHOP:
 		routine.ClothesVisit.reset_pose(carried)
 		routine.fitting_compliment = ""
+	carried.finish_cinema_exit()
 	routine.being_carried = true
 	carry_visual_height = carried.visual.position.y
 	carried.visual.position.y += .65
@@ -3792,6 +4008,7 @@ func _begin_pickup() -> void:
 func _end_pickup() -> void:
 	if carried == null:
 		return
+	_shared_request(carried,"pickup",false)
 	home.routines[carried].being_carried = false
 	carried.visual.position.y = carry_visual_height
 	carried = null
@@ -3812,8 +4029,10 @@ func _drop_at(at: Vector2) -> void:
 		hud.carry_status.text = "%s can only visit homes where they’re friends with everyone." % carried.resident_name
 		return
 	var routine = home.routines[carried]
+	var routed := _shared_request(carried,"drop",cell)
 	_end_pickup()
-	routine.relocate(spot)
+	if not routed:
+		routine.relocate(spot)
 	home.save_in = 0.0
 
 func _update_resident_summaries() -> void:
@@ -3876,7 +4095,7 @@ func _update_home_card() -> void:
 	laundry.visible = not basket.is_empty() or can_do_laundry or doing_laundry
 	laundry.disabled = not can_do_laundry or doing_laundry
 	laundry.text = "Laundry"
-	if not basket.is_empty() and routine.laundry_step == home.Routine.LaundryStep.WASH and not doing_laundry:
+	if not basket.is_empty() and routine.laundry_step == home.Routine.LaundryStep.WASH and not routine.laundry_collected and not doing_laundry:
 		laundry.text = "Laundry %d/%d" % [home.laundry_baskets.get(basket.id,0),Facilities.LAUNDRY_CAPACITY]
 	var invite: Button = hud.home_buttons["Invite a friend to eat"]
 	invite.visible = has_bed
@@ -4003,7 +4222,8 @@ func _grocery_action(action: String) -> void:
 			home.restock_grocery(grocery_plot)
 		_:
 			if action in home.PRODUCTS and not hud.grocery_choices[action].disabled:
-				home.routines[residents[grocery_buyer]].buy(grocery_plot,action)
+				if not _shared_request(residents[grocery_buyer],"buy",[grocery_plot,action]):
+					home.routines[residents[grocery_buyer]].buy(grocery_plot,action)
 	_update_grocery()
 
 func _open_stand(key: Vector4i) -> bool:
@@ -4238,7 +4458,7 @@ func _stand_action(action: String) -> void:
 				_close_furniture()
 			return
 		"Visit":
-			if not hud.stand_visit.disabled:
+			if not hud.stand_visit.disabled and not _shared_request(stand_guest,"stand",stand_id):
 				home.routines[stand_guest].request(home.Routine.VISIT+stand_id)
 	_update_stand()
 
@@ -4678,10 +4898,20 @@ func _update_camera() -> void:
 		return
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	var target := selected.position + Vector3.UP * 1.20
+	var distance := 4.20
+	var order = home.routines[selected].boba_order
+	if is_instance_valid(order):
+		if framed_boba_order != order:
+			framed_boba_order = order
+			yaw = order.global_rotation.y-1.42
+			pitch = .38
+		var close_up := 1.0-smoothstep(order.SECONDS-.42,order.SECONDS,order.elapsed)
+		target = target.lerp(order.to_global(Vector3(0,.90,0)),close_up)
+		distance = lerpf(distance,2.70,close_up)
 	if is_equal_approx(selected.visual.rotation.x,-PI/2):
 		target = selected.visual.global_position + Vector3.UP * .58
 	var offset := Vector3(0, sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
-	var desired := target + offset * 4.20
+	var desired := target + offset * distance
 	var ray := PhysicsRayQueryParameters3D.create(target, desired, 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	if not hit.is_empty():
@@ -4923,7 +5153,7 @@ func _select_at(at: Vector2) -> void:
 		if _open_light(picked):
 			return
 		_close_light()
-		if not _open_poster(picked) and not _open_amenity(picked) and not _open_orange_tree(picked):
+		if not _open_poster(picked) and not _open_custom_sign(picked) and not _open_amenity(picked) and not _open_orange_tree(picked):
 			hud.orange_tree_panel.hide()
 			hud.amenity_panel.hide()
 		return
@@ -5001,7 +5231,7 @@ func _assemble_poster_modal() -> void:
 
 func _open_poster(key: Vector4i) -> bool:
 	var item: Array = editor.pieces.get(key,[""])
-	if item[0] not in editor.SOLID_WALL_DECOR:
+	if item[0] not in editor.PRINTED_WALL_DECOR and item[0] != editor.Signs.CUSTOM_POSTER:
 		return false
 	_clear_pointers()
 	poster_title.text = item[0]
@@ -5109,7 +5339,7 @@ func _save_custom_sign(design: Dictionary, duplicate: bool) -> void:
 	var item: Array = editor.pieces[custom_sign_key]
 	if not building:
 		_build_action("Build")
-	var mounted: bool = item[0] == editor.Signs.CUSTOM_POSTER
+	var mounted: bool = item[0] in editor.Signs.WALL_CUSTOM
 	var owner := ""
 	if mounted:
 		var tile := Vector2i(custom_sign_key.y,custom_sign_key.z)
@@ -5188,6 +5418,7 @@ func _clear_pointers() -> void:
 	stick = Vector2.ZERO
 	mouse_button = MOUSE_BUTTON_NONE
 	mouse_dragging = false
+	mouse_panning = false
 	hud.show_stick(false, Vector2.ZERO, Vector2.ZERO)
 
 func _notification(what: int) -> void:
@@ -5207,6 +5438,7 @@ func _release_controls() -> void:
 		custom_sign_editor.release_input()
 
 func _input(event: InputEvent) -> void:
+	if is_instance_valid(movie_studio): return
 	if hud != null and ((event is InputEventMouseButton and event.pressed)
 			or (event is InputEventScreenTouch and event.pressed)
 			or event is InputEventMagnifyGesture or event is InputEventPanGesture):
@@ -5353,7 +5585,7 @@ func _input(event: InputEvent) -> void:
 		if event.position.distance_to(mouse_start) > 6:
 			mouse_dragging = true
 		if mouse_dragging:
-			if _mouse_builds() and not _build_panning() and template.is_empty():
+			if _mouse_builds() and template.is_empty():
 				_build_drag(mouse_start,event.position)
 			elif view == View.PLAY:
 				_look(event.relative)
@@ -5838,7 +6070,7 @@ func _finish_placement(at: Vector2, dragged: bool, by_touch := false) -> void:
 		if _open_custom_sign(pressed_piece) or (not replacing_placard and not editor.can_replace_style(pressed_piece,editor.tool) and _open_sign_text(pressed_piece)):
 			return
 	if not dragged and category not in BUILD_EDIT_MODES and editor.tool.is_empty() \
-			and released_piece == pressed_piece and (_open_poster(released_piece) or _open_light(released_piece)):
+			and released_piece == pressed_piece and (_open_poster(released_piece) or _open_custom_sign(released_piece) or _open_light(released_piece)):
 		return
 	if not dragged and category not in BUILD_EDIT_MODES and selected_build_piece != editor.NONE \
 			and not editor.can_replace_style(selected_build_piece,editor.tool) and _open_shag_colour(selected_build_piece):
@@ -5976,7 +6208,7 @@ func _build_drag(start: Vector2, end: Vector2) -> void:
 	hud.build_status.text = editor.status
 
 func _mouse_builds() -> bool:
-	return building and (mouse_button == MOUSE_BUTTON_LEFT or (
+	return building and not mouse_panning and (mouse_button == MOUSE_BUTTON_LEFT or (
 		mouse_button == MOUSE_BUTTON_RIGHT and category == "Shape" and not _build_panning()
 		and template.is_empty() and room_assignment_type.is_empty() and venue_edit_mode.is_empty()))
 
@@ -5991,25 +6223,29 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 					_cancel_build_gesture()
 				else:
 					_finish_placement(event.position,mouse_dragging)
-			elif not event.canceled and not mouse_dragging and mouse_button == MOUSE_BUTTON_LEFT and not hud.over_panel(event.position):
+			elif not building and not event.canceled and not mouse_dragging and mouse_button == MOUSE_BUTTON_LEFT and not hud.over_panel(event.position):
 				_select_at(event.position)
 			mouse_button = MOUSE_BUTTON_NONE
+			mouse_panning = false
 			if event.button_index == MOUSE_BUTTON_RIGHT and not build_gesture and not event.canceled and not mouse_dragging \
 					and event.position.distance_to(mouse_start) <= 6 and not hud.over_panel(event.position):
 				_rotate_at(event.position)
 		return
 	if hud.over_panel(event.position) or view == View.DRESS:
 		return
-	if event.button_index == MOUSE_BUTTON_RIGHT and mouse_button == MOUSE_BUTTON_LEFT:
-		_rotate_at(event.position)
-		get_viewport().set_input_as_handled()
-		return
 	match event.button_index:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			if view != View.PLAY:
 				change_zoom(HUD.ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / HUD.ZOOM_STEP)
 		MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT:
-			if touch_build_preview != BuildPreview.NONE:
+			if mouse_panning:
+				return
+			if event.button_index == MOUSE_BUTTON_RIGHT and mouse_button == MOUSE_BUTTON_LEFT:
+				_rotate_at(event.position)
+				get_viewport().set_input_as_handled()
+				return
+			mouse_panning = building and event.button_index == MOUSE_BUTTON_LEFT and (event.shift_pressed or _build_panning())
+			if touch_build_preview != BuildPreview.NONE and not mouse_panning:
 				_cancel_touch_build()
 			mouse_button = event.button_index
 			mouse_start = event.position
@@ -6135,7 +6371,7 @@ func _touch(event: InputEventScreenTouch) -> void:
 				_cancel_touch_build()
 			tap_possible = touches.size() == 1
 			tap_start = event.position
-			if building and tap_possible and touch_build_preview == BuildPreview.NONE:
+			if building and tap_possible and not _build_panning() and touch_build_preview == BuildPreview.NONE:
 				build_finger = event.index
 				if template.is_empty():
 					_begin_build(event.position)
@@ -6211,7 +6447,7 @@ func _drag(event: InputEventScreenDrag) -> void:
 				_build_drag(tap_start,event.position)
 
 func _build_panning() -> bool:
-	return category == "Pan" or (category == "Shape" and shape_draft.brush == "Pan") or (not entrance_step.is_empty() and entrance_panning)
+	return category == "Pan" or (category == "Shape" and shape_draft.panning) or (not entrance_step.is_empty() and entrance_panning)
 
 func _cancel_build_gesture() -> void:
 	editor.cancel()

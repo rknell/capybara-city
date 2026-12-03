@@ -176,7 +176,7 @@ func tick(delta: float, previous_time: float) -> void:
 func prepare_driver(depot: Dictionary, worker: CharacterBody3D, delta: float) -> bool:
 	var routine = home.routines[worker]
 	if depot.driver == null:
-		if (worker == home.controlled or worker.sitting or home.game_time < depot.retry_at
+		if (home.is_player_controlled(worker) or worker.sitting or home.game_time < depot.retry_at
 				or not routine.queue.is_empty() or routine.has_trolley() or not routine.can_chat_in_place()
 				or not home.available_for_service(worker)):
 			return false
@@ -294,7 +294,7 @@ func update_waiters(delta: float) -> void:
 		return
 	for guest: CharacterBody3D in home.routines:
 		var routine = home.routines[guest]
-		if (guest == home.controlled or waiting.has(guest) or guest.sitting or not guest.visible
+		if (home.is_player_controlled(guest) or waiting.has(guest) or guest.sitting or not guest.visible
 				or routine.waypoints.is_empty() or not routine.can_chat_in_place() or routine.has_trolley()
 				or not home.available_for_service(guest)):
 			continue

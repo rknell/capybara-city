@@ -198,8 +198,20 @@ func run() -> void:
 
 	screen = open_menu(profile)
 	await click(screen.new_button)
+	var create := screen.details.get_child(2) as Button
+	var random_name := screen.name_field.get_parent().get_child(1) as Button
+	screen.name_field.clear()
+	screen.name_field.text_changed.emit("")
+	check(create.disabled,"clearing the city name disables creation")
+	var suggestions := {}
+	for index in 4:
+		await click(random_name)
+		var suggestion := screen.name_field.text
+		check(suggestion in Menu.CITY_NAMES and not suggestions.has(suggestion),"each random city name is a fresh suggestion")
+		suggestions[suggestion] = true
+	check(not create.disabled and screen.name_field.editable,"a random suggestion enables city creation and can be edited")
 	screen.name_field.text = "  Peachwater  "
-	await click(screen.details.get_child(2))
+	await click(create)
 	var starter := screen.town
 	if starter == null:
 		check(false,"named city opens the starter town")
@@ -394,6 +406,13 @@ func check_update_prompt() -> void:
 
 func check_recovery_and_game_menu() -> void:
 	var screen := open_menu(profile.path_join("empty"))
+	var multiplayer := screen.coop_panel
+	screen.together_button.pressed.emit()
+	await process_frame
+	await process_frame
+	check(multiplayer.visible and multiplayer.invitation.is_visible_in_tree() and multiplayer.size.y < 450,
+		"Play together opens a compact join dialog on its first use")
+	multiplayer.hide()
 	screen._resume()
 	var town := screen.town
 	if town == null:
@@ -410,6 +429,16 @@ func check_recovery_and_game_menu() -> void:
 	town.hud.game_menu_button.pressed.emit()
 	check(screen.game_menu.visible and town.process_mode == Node.PROCESS_MODE_DISABLED,"the game menu pauses the town")
 	var actions := screen.game_menu_status.get_parent()
+	for item in actions.get_children():
+		if item is Button and item.text == "Play together":
+			item.pressed.emit()
+			break
+	await process_frame
+	await process_frame
+	check(multiplayer.visible and multiplayer.host_button.is_visible_in_tree() and multiplayer.size.y < 450,
+		"the in-town menu opens a compact invite dialog")
+	multiplayer.hide()
+	town.hud.game_menu_button.pressed.emit()
 	actions.get_child(2).pressed.emit()
 	check(screen.game_menu_status.text == "City saved.","Quick save confirms when the checkpoint is written")
 	var expected_time := town.home.game_time

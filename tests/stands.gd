@@ -11,6 +11,15 @@ func check(ok: bool, description: String) -> void:
 		failures += 1
 		printerr("FAIL ",description)
 
+func head_gap(vertices: PackedVector3Array, worker_in_cart: Transform3D, customer_in_cart: Transform3D) -> float:
+	var worker_front := -INF
+	var customer_front := INF
+	for point: Vector3 in worker_in_cart * vertices:
+		worker_front = maxf(worker_front,point.z)
+	for point: Vector3 in customer_in_cart * vertices:
+		customer_front = minf(customer_front,point.z)
+	return customer_front-worker_front
+
 func run() -> void:
 	var town := Town.new()
 	var path := "user://stand-test-%d" % OS.get_process_id()
@@ -246,6 +255,7 @@ func run() -> void:
 	var boba_cart := Vector4i(0,19,12,1)
 	town.editor.tool = town.Facilities.BOBA_CART
 	town.editor.aim(town.editor.center(Vector2i(boba_cart.y,boba_cart.z)))
+	town.editor.rotate_piece()
 	town.editor.commit()
 	var boba_id: String = town.editor.pieces[boba_cart][2]
 	check(town.home.assign_stand(boba_id,town.residents[3]),"assign a worker to the boba cart")
@@ -253,18 +263,85 @@ func run() -> void:
 	town._open_stand(boba_cart)
 	check(town.hud.stand_visit.text == "Buy boba as "+visitor.resident_name and not town.hud.stand_visit.disabled,
 		"the staffed cart panel offers a boba order")
+	town.hud.stand_visit.pressed.emit()
+	for frame in 1400:
+		await physics_frame
+		if guest_routine.boba_order != null:
+			break
+	check(guest_routine.boba_order != null,"the cart panel sends the customer for a freshly made boba")
+	if guest_routine.boba_order != null:
+		var unfinished: Node3D = guest_routine.boba_order.cup
+		var pitcher: Node3D = guest_routine.boba_order.pitcher
+		guest_routine.cancel(town.home.Routine.VISIT+boba_id)
+		await physics_frame
+		await physics_frame
+		check(not is_instance_valid(unfinished) and not is_instance_valid(pitcher) and guest_routine.boba_order == null
+			and town.home.called_worker(boba_id) == null,"canceling during preparation clears the props and releases the operator")
+	town.residents[3].set_body_shape(Vector2.ONE*visitor.BODY_SHAPE_MAX)
+	visitor.set_body_shape(Vector2.ONE*visitor.BODY_SHAPE_MAX)
 	town.set_view(Town.View.PLAY)
 	visitor.position = town.home.stands[boba_id].front
 	check(town.interaction_label() == "Buy boba","the cart offers a boba order")
 	town.interact()
+	var phases: Array[String] = []
+	var prepared_cup: Node3D
+	var phase_start := Vector3.ZERO
+	var poured := false
+	var shook := false
+	var seal_height := 0.0
+	var pressed := false
+	var handed_over := false
+	var last_offer := Vector3.ZERO
+	worker_routine = town.home.routines[town.residents[3]]
+	var worker_head: MeshInstance3D = worker_routine.resident.head_space.get_node("Head")
+	var customer_head: MeshInstance3D = visitor.head_space.get_node("Head")
+	var head_vertices: PackedVector3Array = customer_head.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var cart_space: Transform3D = town.editor.nodes[boba_cart].global_transform.affine_inverse()
+	var closest_heads := INF
 	for frame in 1400:
 		await physics_frame
-		if guest_routine.queue.has(town.home.Routine.BOBA_WALK):
+		var order = guest_routine.boba_order
+		var received: bool = guest_routine.queue.has(town.home.Routine.BOBA_WALK)
+		if order == null and not received:
+			continue
+		closest_heads = minf(closest_heads,head_gap(head_vertices,cart_space*worker_head.global_transform,
+			cart_space*customer_head.global_transform))
+		if received:
 			break
+		var phase: String = worker_routine.message
+		if phases.is_empty() or phase != phases.back():
+			phases.append(phase)
+			phase_start = order.cup.global_position
+			check(town.home.called_worker(boba_id) == town.residents[3] and guest_routine.service_call == boba_id,
+				"the operator stays with the order while working on it")
+		match phase:
+			"Pouring milk tea":
+				prepared_cup = order.cup
+				var fill: float = order.cup.get_node("Tea").scale.y
+				poured = poured or (order.stream.is_visible_in_tree() and fill > .15 and fill < .85
+					and not order.cup.get_node("Seal").visible)
+			"Shaking the boba":
+				shook = shook or phase_start.distance_to(order.cup.global_position) > .05
+			"Sealing the cup":
+				var seal: Node3D = order.cup.get_node("Seal")
+				if seal.is_visible_in_tree():
+					seal_height = maxf(seal_height,seal.position.y)
+					pressed = pressed or seal_height - seal.position.y > .02
+			"Handing over the boba":
+				last_offer = order.cup.global_position
+				handed_over = handed_over or phase_start.distance_to(last_offer) > .18
+	check(phases == ["Pouring milk tea","Shaking the boba","Sealing the cup","Handing over the boba"],
+		"boba preparation phases play in order: %s" % str(phases))
+	check(poured,"the visible stream fills the open cup")
+	check(shook,"the cup moves during shaking")
+	check(pressed,"the seal visibly lowers onto the cup")
+	check(handed_over,"the cup travels across the rotated counter during handoff")
+	check(closest_heads >= .30,"the capybaras keep a visible gap across the counter at their closest point (%.3f)" % closest_heads)
 	var cup: Node3D = guest_routine.food
 	var pickup := visitor.position
-	check(is_instance_valid(cup) and cup.name == "BobaCup" and cup.get_parent() == visitor.arms[1]
-		and town.home.called_worker(boba_id) == null,"boba pickup attaches a cup to the customer's paw and releases staff")
+	check(is_instance_valid(cup) and cup == prepared_cup and cup.name == "BobaCup" and cup.get_parent() == visitor.arms[1]
+		and last_offer.distance_to(cup.global_position) < .10 and town.home.called_worker(boba_id) == null,
+		"boba pickup transfers the same cup into the customer's paw without a jump and releases staff")
 	var walked := false
 	for frame in 120:
 		await physics_frame

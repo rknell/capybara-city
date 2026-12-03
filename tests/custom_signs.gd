@@ -33,9 +33,78 @@ func swipe(from: Vector2, to: Vector2) -> void:
 
 func button_text(panel: Control, label: String) -> Button:
 	for node: Button in panel.find_children("*","Button",true,false):
-		if node.text == label:
+		if node.text == label and node.is_visible_in_tree():
 			return node
 	return null
+
+func check_chalkboards(town: Town) -> Array:
+	var editor := town.editor
+	editor.tool = "Road"
+	editor.start_road(editor.center(Vector2i(-24,14)))
+	editor.extend_road(editor.center(Vector2i(-10,14)))
+	editor.commit()
+	editor.tool = "Crosswalk"
+	editor.aim(editor.center(Vector2i(-23,14)))
+	editor.commit()
+	var cafe := editor.structure_template(Vector2i(-20,8),Town.Facilities.CAFE)
+	var board := Vector4i(0,-20,9,4)
+	var frame := Vector4i(0,-16,11,1)
+	check(not cafe.is_empty() and editor.pieces.get(board,[""])[0] == Signs.CHALKBOARD
+		and editor.pieces.get(frame,[""])[0] == Signs.A_FRAME,"a new café has an interior chalkboard and a street A-frame")
+	if not editor.nodes.has(board) or not editor.nodes.has(frame):
+		return []
+	check(editor.sidewalks.has(Vector2i(frame.y,frame.z+1)) and not editor.occupied_cells.has(Vector2i(-18,12)),
+		"the default A-frame stands by the street and leaves the public sidewalk open")
+	town._build_action("Build")
+	town.use_structure(Town.Facilities.CAFE,cafe)
+	check(Signs.CHALKBOARD in town.build_options("Signs") and Signs.A_FRAME in town.build_options("Signs"),
+		"either chalk surface can be added to an existing café")
+	town._build_action("Signs")
+	town._build_action(Signs.A_FRAME)
+	for tile: Vector2i in [Vector2i(-18,10),Vector2i(-18,14),Vector2i(-23,12)]:
+		editor.aim(editor.center(tile))
+		check(editor.target == editor.NONE,"street advertising leaves indoor floors, road lanes and crossings clear")
+	editor.aim(editor.center(Vector2i(-17,12)))
+	editor.commit()
+	check(editor.pieces.get(Vector4i(0,-17,12,1),[""])[0] == Signs.A_FRAME,"a player can place another A-frame on the dry sidewalk")
+	town._build_action("Done")
+	await process_frame
+	var modal := town.custom_sign_editor
+	for key: Vector4i in [board,frame]:
+		var faces := editor.nodes[key].get_children().filter(func(part): return part is MeshInstance3D and part.mesh is QuadMesh) as Array
+		check(faces.size() == (1 if key == board else 2),"the wall has one drawing face and the street sign has two")
+		if faces.is_empty():
+			continue
+		var face: MeshInstance3D = faces[0]
+		town.camera.look_at_from_position(face.global_position+face.global_basis.z.normalized()*.3,face.global_position)
+		tap(town.camera.unproject_position(face.global_position))
+		check(modal.visible and town.custom_sign_key == key,"tap the chalk surface in Town to draw on it")
+		if not modal.visible:
+			continue
+		await process_frame
+		await process_frame
+		button_text(modal.panel,"Wipe board").pressed.emit()
+		button_text(modal.panel,"Rose" if key == board else "Mint").pressed.emit()
+		var origin := modal.canvas.get_global_rect().position
+		swipe(origin+Vector2(42,45),origin+Vector2(100,45))
+		var chalk := modal.paint.get_pixel(70,45)
+		check(not chalk.is_equal_approx(Signs.SLATE),"dragging coloured chalk leaves a visible continuous stroke")
+		button_text(modal.panel,"Eraser").pressed.emit()
+		tap(origin+Vector2(70,45))
+		check(modal.paint.get_pixel(70,45).is_equal_approx(Signs.SLATE),"the eraser restores the slate")
+		button_text(modal.panel,"Undo").pressed.emit()
+		check(modal.paint.get_pixel(70,45).is_equal_approx(chalk),"undo restores the erased chalk stroke")
+		button_text(modal.panel,"Save").pressed.emit()
+		check(editor.pieces[key].size() == 3 and Signs.paint_image(editor.pieces[key][2].paint).get_pixel(70,45).is_equal_approx(chalk),
+			"Save writes the painted pixels to the selected piece")
+	if editor.pieces[board].size() == 3 and editor.pieces[frame].size() == 3:
+		check(editor.pieces[board][2].paint != editor.pieces[frame][2].paint,"the wall and street sign keep separate artwork")
+		var saved: Dictionary = editor.pieces[frame][2].duplicate(true)
+		town._open_custom_sign(frame)
+		button_text(modal.panel,"Wipe board").pressed.emit()
+		button_text(modal.panel,"Cancel").pressed.emit()
+		check(editor.pieces[frame][2] == saved,"cancelling a wipe preserves the saved advertisement")
+	return [board,frame]
 
 func run() -> void:
 	var town: Town = TOWN.instantiate()
@@ -225,10 +294,11 @@ func run() -> void:
 	editor.demolish(wall)
 	check(not editor.pieces.has(poster),"demolishing the supporting wall removes its poster")
 	editor.undo()
+	var chalk_keys := await check_chalkboards(town)
 	var reopened := Editor.new()
 	reopened.path = editor.path
 	root.add_child(reopened)
-	for key in [poster,copy,other_copy,ground,ground_copy]:
+	for key in [poster,copy,other_copy,ground,ground_copy] + chalk_keys:
 		check(reopened.save_ok and reopened.pieces.has(key) and reopened.pieces.get(key) == editor.pieces.get(key),
 			"reload preserves text and drawing at %s" % str(key))
 	finish(prefix)

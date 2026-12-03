@@ -9,3 +9,6 @@
 /assets/characters/capybara.glb.import
 /launcher/bin/
 /launcher/obj/
+/addons/capy_movie_ios/
+
+/server/__pycache__/

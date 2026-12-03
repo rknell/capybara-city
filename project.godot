@@ -10,6 +10,10 @@ boot_splash/image="res://assets/ui/boot-splash.png"
 config/icon="res://assets/ui/app-icon.png"
 config/windows_native_icon="res://assets/ui/app-icon.ico"
 
+[audio]
+driver/enable_input=true
+driver/enable_input.ios=false
+
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=800
