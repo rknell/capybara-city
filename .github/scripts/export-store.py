@@ -88,6 +88,7 @@ def main():
         preset = preset.replace(f"[preset.{number}", "[preset.0")
         preset = preset.replace('include_filter="','include_filter="store.cfg,',1)
         feature = "capy_apple" if ios else "capy_steam"
+        preset = re.sub(r"^custom_features=.*\n", "", preset, flags=re.M)
         preset = preset.replace('runnable=true',f'runnable=true\ncustom_features="{feature}"',1)
         if ios:
             for key, value in (("app_store_team_id", args.apple_team), ("bundle_identifier",args.apple_bundle)):

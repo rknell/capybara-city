@@ -2,6 +2,7 @@ extends Node3D
 
 signal ambience_changed(volume: int)
 signal game_menu_requested
+signal capybara_created
 
 const Art = preload("res://scripts/toy_art.gd")
 const Ambience = preload("res://scripts/town_ambience.gd")
@@ -676,6 +677,7 @@ func _create_resident(bed: String, label: String, coat: String, clothes: int, ex
 		_build_action("Done")
 	pick_resident(resident)
 	set_view(View.TOWN if fitting_booth.is_empty() else View.FOLLOW)
+	capybara_created.emit()
 
 func _random_resident_booth() -> Dictionary:
 	if not wardrobe_readable or shared_guest:

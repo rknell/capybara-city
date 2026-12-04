@@ -315,6 +315,8 @@ godot --headless --path . --export-release "Windows Desktop" builds/CapybaraCity
 
 To publish a desktop playtest update, push a higher version tag from the commit you want to ship. The [release workflow](.github/workflows/windows-release.yml) builds and tests the Windows installer and Linux AppImage, then publishes both with their update files to GitHub Releases. The playtest page always links to the latest release.
 
+The standalone Linux and Windows presets include [playtest stats](server/playtest-stats.md). The game asks about sharing at startup and testers can change their choice under **Settings → Playtest stats**.
+
 ```sh
 git tag v0.3.1
 git push origin v0.3.1
@@ -328,7 +330,7 @@ godot --headless --path . --export-release Linux builds/CapybaraCity.x86_64
 
 The binary has the game data embedded. The build directory is for local output.
 
-For a Windows Steam depot, use the standalone **Windows Desktop** export. Put `CapybaraCityGame.exe`, `CapybaraCityGame.pck`, the game license, and the Godot and font notices in the depot. Set the Steam launch option to `CapybaraCityGame.exe`. SteamPipe delivers the depot and its updates. [SteamPipe documentation](https://partner.steamgames.com/doc/sdk/uploading)
+For a Windows Steam depot, use the [store export helper](server/README.md#build-and-run). Set the Steam launch option to `CapybaraCityGame.exe`. SteamPipe delivers the depot and its updates. [SteamPipe documentation](https://partner.steamgames.com/doc/sdk/uploading)
 
 ### Movie export packaging
 

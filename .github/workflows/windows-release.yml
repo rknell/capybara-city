@@ -78,6 +78,8 @@ jobs:
           name: movie-encoder-windows
           path: builds/movie-encoder
       - name: Build the installer and update package
+        env:
+          CAPY_PLAYTEST_STATS_URL: ${{ vars.CAPY_PLAYTEST_STATS_URL }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $tag = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { 'v0.0.1' } else { $env:GITHUB_REF_NAME }
@@ -85,6 +87,7 @@ jobs:
             throw 'Release tags must use vMAJOR.MINOR.PATCH'
           }
           $version = $tag.Substring(1)
+          python .github/scripts/configure-playtest.py $version
           $package = New-Item -ItemType Directory builds/windows-package
           Copy-Item builds/movie-encoder "$($package.FullName)/media" -Recurse
           $env:PATH = "$($package.FullName)/media;$env:PATH"
@@ -119,7 +122,7 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
           $install = "$env:LOCALAPPDATA/rknell.CapybaraCity"
           $log = "$env:RUNNER_TEMP/CapybaraCity-smoke.log"
-          $launchArgs = '--headless --quit-after 10 --log-file "{0}"' -f $log
+          $launchArgs = '--headless --log-file "{0}" -- --smoke-test' -f $log
           $launch = Start-Process "$install/Capybara City.exe" -ArgumentList $launchArgs -Wait -PassThru
           if ($launch.ExitCode -ne 0 -or !(Test-Path $log)) { throw 'The installed game failed to start' }
           $gameLog = Get-Content $log -Raw
@@ -193,7 +196,13 @@ jobs:
           CAPY_TEST_MOVIE_OUTPUT="$RUNNER_TEMP/capy-smoke.mp4" PATH="$PWD/builds/movie-encoder:$PATH" "$GODOT_BIN" --headless --path . --script tests/movie_export.gd
           python3 tests/probe_movie.py "$RUNNER_TEMP/capy-smoke.mp4"
       - name: Build and smoke-test the Linux AppImage
-        run: bash .github/scripts/build-appimage.sh
+        env:
+          CAPY_PLAYTEST_STATS_URL: ${{ vars.CAPY_PLAYTEST_STATS_URL }}
+        run: |
+          version=0.0.1
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then version=${GITHUB_REF_NAME#v}; fi
+          python3 .github/scripts/configure-playtest.py "$version"
+          bash .github/scripts/build-appimage.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
