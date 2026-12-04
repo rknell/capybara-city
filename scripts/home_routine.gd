@@ -2,9 +2,11 @@ extends RefCounted
 
 const Resident = preload("res://scripts/resident.gd")
 const Art = preload("res://scripts/toy_art.gd")
+const Toys = preload("res://scripts/tabletop_toys.gd")
 const Facilities = preload("res://scripts/facilities.gd")
 const FacilityArt = preload("res://scripts/facility_art.gd")
 const BobaOrder = preload("res://scripts/boba_order.gd")
+const Gestures = preload("res://scripts/leisure_gestures.gd")
 const Playground = preload("res://scripts/playground_art.gd")
 const SpringsVisit = preload("res://scripts/springs_visit.gd")
 const ClothesVisit = preload("res://scripts/clothes_visit.gd")
@@ -21,13 +23,14 @@ const ACTIVITIES := {"Hunger":"Eat","Tiredness":"Sleep","Boredom":"Play","Friend
 const TownSky = preload("res://scripts/town_sky.gd")
 const WATCH_GARDEN := "Watch the pond"
 const WATCH_SUNSET := "Watch the sunset"
-const WATER_PLANTER := "Water window flowers"
-const WATERING_SECONDS := 5.0
+const PlanterWatering = preload("res://scripts/planter_watering.gd")
+const WATER_PLANTER := PlanterWatering.POSE
 const ACTIVITY_SECONDS := {"Eat":2.8,"Sleep":4.0,"Play":3.2,"Chat":4.4,"Wash":2.7,"Exercise":4.0,"Water plant":2.0}
 const BED_UNREACHABLE := "Can’t reach their bed."
 const GROCER_UNAVAILABLE := "Needs a reachable grocer with stock."
 const FACILITY_SECONDS := 4.0
 const RESTOCK_SECONDS := 1.8
+const ORANGE_PICK_SECONDS := 3.0
 const DROP_ORANGES := "Drop off oranges"
 const DRINK_SECONDS := 5.0
 const CASE_QUESTION_SECONDS := 2.0
@@ -68,11 +71,9 @@ const WAITING_CHAIR_SIT_SECONDS := .4
 const DOCTOR_SCALE_SECONDS := 1.8
 enum StickerStep { FETCH, DISPENSE, RETURN, APPLY }
 const DISPENSE_SECONDS := 1.05
-const APPLY_STICKER_SECONDS := .9
+const APPLY_STICKER_SECONDS := 1.22
 const TOY_PLAY_SECONDS := 2.0
 const CAFE_SECONDS := 6.0
-const COFFEE_REST := Vector3(.17,.44,.65)
-const CAKE_REST := Vector3(-.17,.47,.65)
 const COOK := "Use kitchen appliance"
 const LAUNDRY := "Laundry"
 const PUT_AWAY := "Put away floor laundry"
@@ -92,6 +93,7 @@ var laundry_collected := false
 var laundry_contribution_day := -1
 var floor_laundry_carried := false
 var held_shirt: Node3D
+const MEAL_CARRY_GRIP := Vector3(.29,.67,.60)
 const SNACK_SECONDS := 1.3
 const SNACK_LIMIT := 85.0
 var kitchen: Kitchen
@@ -116,9 +118,19 @@ var refill_product := ""
 var grocery_bag: Node3D
 var clothes_bag: Node3D
 var fitting: ClothesVisit
+var changing_booth := {}
+var changing_seconds := 0.0
+var visit_outfit := ""
+var outfit_shopping_id := ""
 var fitting_compliment := ""
 const REFILL := "Refill fridge:"
 const VISIT := "Visit stand:"
+const SlimeSession = preload("res://scripts/slime_session.gd")
+const SlimeShift = preload("res://scripts/slime_shift.gd")
+var slime_shift: SlimeShift
+var slime_session: SlimeSession
+var manual_slime := false
+var slime_delivery := {}
 const POTTERY_DELIVERY := "Deliver shelved pottery"
 const TAKEAWAY := "Eat takeaway"
 const BOBA_WALK := "Walk with boba"
@@ -139,12 +151,16 @@ var pottery_retry := 0.0
 var gym_activity := ""
 var gym_facing := 0.0
 var gym_floor := 0.0
+var gym_entry_yaw := 0.0
 var springs: SpringsVisit
 var outing_partner: CharacterBody3D
 var outing_arrived := false
 var playground_used := {}
 var playground_single := false
+var tree_pose_start := 0.0
+var tree_pose_yaw := 0.0
 var playground_started := 0.0
+var fox_landing := Vector3.ZERO
 var collecting_ticket := false
 var cinema_snack_stop := {}
 var cinema_snack_order := ""
@@ -171,6 +187,7 @@ var cafe_machine_steam: CPUParticles3D
 var cake_crumbs: Node3D
 var picnic_grill := {}
 var picnic_cooking: Node3D
+var picnic_serving: Node3D
 var picnic_cooked := false
 var carried_meal := ""
 var next_outing := {}
@@ -181,10 +198,12 @@ var sticker_doctor: CharacterBody3D
 var sticker_patient: CharacterBody3D
 var sticker_dispenser: Node3D
 var sticker_prop: Node3D
+var sticker_index := 0
 var sticker_step := StickerStep.FETCH
 var sticker_elapsed := 0.0
 var waiting_toys: Node3D
 var exam: DoctorExam
+var salon_treatment: SkinCare
 var skin_care: SkinCare
 var skincare_visit: SkincareVisit
 var skincare_glow_day := -1
@@ -194,6 +213,16 @@ var skincare_carry: Node3D
 var skincare_display: Node3D
 var bath_steam: CPUParticles3D
 var bath_seat := -1
+var bath_fixture: Node3D
+var bath_water: Node3D
+var sleep_bed: Node3D
+var sleep_step: Tween
+var bed_entry_progress := 0.0
+var bed_pillow := Vector3.ZERO
+var bed_entry_facing := 0.0
+var bed_camera_angle := INF
+var bath_step: Tween
+var bath_camera_offset := Vector3.ZERO
 var service_call := ""
 var drinks_collected := false
 var restock_register := -1
@@ -203,6 +232,7 @@ var restock_retry := 0.0
 var orange_tree := {}
 var orange_pile: Node3D
 var picked_orange_pile: Node3D
+var orange_delivery_seconds := PICKUP_SECONDS
 var farm_task := {}
 var farm_crate: Node3D
 var farm_deliveries := Vector2i(-1,0) # Day and completed deliveries.
@@ -222,6 +252,14 @@ var opening_shop := ""
 var opening_retry := 0.0
 var slot := {}
 var timer := 0.0
+var playing_toy: Node3D
+var manual_toy := false
+var toy_contact := false
+var toy_used := false
+var toy_elapsed := 0.0
+var toy_pull := Vector2.ZERO
+var toy_keys := Vector2.ZERO
+var toy_shape := Vector2.ZERO
 var direct_fixture: Node3D
 var direct_only := false
 var manual_seat: Node3D
@@ -233,9 +271,15 @@ var activity_revision := 0
 var previous_needs := {}
 var decision_blockers: Array[String] = []
 var food: Node3D
+var home_plate: Node3D
+var home_plate_rest := Vector3.ZERO
+var stand_bag: Node3D
+var stand_departure_bag: Node3D
 var takeaway_bite: Node3D
 var takeaway_bench_id := ""
 var using_fridge := ""
+var fridge_reach := 0.0
+var ingredient: Node3D
 var meal_seat := {}
 var groceries := false
 var chat_partner: CharacterBody3D
@@ -289,6 +333,7 @@ func snapshot() -> Dictionary:
 	saved_queue.erase(FACILITY+Facilities.PRESENT_SHAKE)
 	if direct_only:
 		saved_queue.pop_front()
+	saved_queue.erase(Toys.PLAY)
 	if chat_bench != null:
 		saved_queue.erase("Chat")
 	if outing_partner != null or playground_single or visit_id in [Facilities.TREE_POSE,Facilities.PASTRIES,Facilities.DRINK_WATER]:
@@ -317,6 +362,7 @@ func snapshot() -> Dictionary:
 			else (resident.sit_anchor if resident.sitting else resident.position),
 		"groceries": groceries,
 		"clothes_bag": is_instance_valid(clothes_bag),
+		"outfit_shopping":outfit_shopping_id,
 		"refill_trip": [checkout_plot,shopping_step,refill_product] if not refill_product.is_empty() else [],
 		"refill_stops": shopping_stops.duplicate() if not refill_product.is_empty() else [],
 		"chat_partner": chat_partner.resident_id if chat_partner != null and chat_bench == null else "",
@@ -417,7 +463,7 @@ func restore(state: Dictionary, residents_by_id: Dictionary) -> void:
 		morning_action = saved_morning_action
 	var remaining_boba = state.get("boba_remaining",BOBA_SECONDS)
 	if BOBA_WALK in queue and (remaining_boba is float or remaining_boba is int) and is_finite(float(remaining_boba)):
-		boba_remaining = clampf(remaining_boba,.01,BOBA_SECONDS)
+		boba_remaining = clampf(remaining_boba,0.0,BOBA_SECONDS)
 	var saved_takeaway_bench = state.get("takeaway_bench","")
 	if TAKEAWAY in queue and saved_takeaway_bench is String:
 		takeaway_bench_id = saved_takeaway_bench
@@ -440,6 +486,9 @@ func restore(state: Dictionary, residents_by_id: Dictionary) -> void:
 					stow_grocery(FacilityArt.grocery_item(trolley,refill_product))
 	if groceries:
 		show_grocery_bag()
+	var outfit_shop: Variant = state.get("outfit_shopping","")
+	if outfit_shop is String and FACILITY+outfit_shop in queue:
+		outfit_shopping_id = outfit_shop
 	if state.get("clothes_bag",false) == true:
 		receive_clothes_bag()
 	nearby_chat = state.get("nearby_chat",false) == true
@@ -543,6 +592,8 @@ func need_rates() -> Dictionary:
 
 static func visit_seconds(type: String) -> float:
 	match type:
+		Facilities.SLIME:
+			return 20.0
 		Facilities.PRESENT_SHAKE:
 			return 3.8
 		Facilities.DRINK_WATER:
@@ -655,11 +706,45 @@ func buy(plot: int, product: String) -> void:
 func has_trolley() -> bool:
 	return is_instance_valid(trolley)
 
-func toggle_trolley() -> void:
-	if has_trolley():
-		clear_shopping()
-	else:
+func toggle_trolley(bay: Node3D = null) -> void:
+	var returning := has_trolley()
+	if not returning:
 		show_trolley()
+	var cart := trolley
+	if bay != null:
+		if cart.has_meta("bay_tween"):
+			(cart.get_meta("bay_tween") as Tween).kill()
+		if returning:
+			cart.reparent(bay)
+			trolley = null
+		cart.set_meta("bay_transfer",true)
+		pose_trolley_at_bay(cart,bay,returning,0.0)
+		var motion := cart.create_tween()
+		cart.set_meta("bay_tween",motion)
+		motion.tween_method(func(progress: float):
+			if is_instance_valid(bay): pose_trolley_at_bay(cart,bay,returning,progress),0.0,1.0,.62)
+		if returning:
+			motion.tween_callback(cart.queue_free)
+		else:
+			motion.tween_callback(cart.remove_meta.bind("bay_transfer"))
+			motion.tween_callback(cart.remove_meta.bind("bay_tween"))
+	if returning:
+		clear_shopping()
+
+func pose_trolley_at_bay(cart: Node3D, bay: Node3D, returning: bool, progress: float) -> void:
+	var rolling: Transform3D = resident.visual.global_transform*Transform3D(Basis.IDENTITY,TROLLEY_ROLLING)
+	var side := 1.0 if bay.to_local(resident.position).z >= 0.0 else -1.0
+	var parked := bay.global_transform*Transform3D(Basis(Vector3.UP,PI if side > 0.0 else 0.0),Vector3(0,0,-side*.23))
+	rolling.basis = rolling.basis.orthonormalized()
+	var travel := smoothstep(.14,.90,progress)
+	cart.global_transform = parked.interpolate_with(rolling,1.0-travel if returning else travel)
+	var grasp := 1.0-smoothstep(.80,1.0,progress) if returning else smoothstep(.0,.25,progress)
+	hold_trolley_handle(cart,grasp)
+
+func hold_trolley_handle(cart: Node3D, amount: float) -> void:
+	for i in 2:
+		var handle := cart.to_global(Vector3(-.15 if i == 0 else .15,.39,-.21))
+		pose_reaching_paw(resident.arms[i],handle,amount,2.4)
 
 func show_trolley() -> void:
 	if has_trolley():
@@ -667,6 +752,7 @@ func show_trolley() -> void:
 	trolley = Node3D.new()
 	resident.visual.add_child(trolley)
 	trolley.position = TROLLEY_ROLLING
+	trolley.global_basis = trolley.global_basis.orthonormalized()
 	Art.box(trolley,Vector3(0,.17,.04),Vector3(.49,.07,.43),"b5c9bd")
 	for z: float in [-.16,.24]:
 		Art.box(trolley,Vector3(0,.355,z),Vector3(.49,.034,.032),"b5c9bd")
@@ -696,8 +782,9 @@ func park_trolley_at_display() -> void:
 			return
 
 func roll_trolley(delta: float) -> void:
-	if has_trolley():
+	if has_trolley() and not trolley.has_meta("bay_transfer"):
 		trolley.position = trolley.position.move_toward(TROLLEY_ROLLING,delta*3.6)
+		hold_trolley_handle(trolley,1.0)
 
 func grocery_in_hand() -> String:
 	if shopping_order.is_empty():
@@ -716,6 +803,7 @@ func stow_grocery(item: Node3D) -> void:
 
 func animate_grocery_pickup(delta: float, progress: float) -> void:
 	resident.walk(Vector3.ZERO,delta)
+	resident.visual_base.position.y = home.editor.walking_rise(resident.position)
 	var reach := smoothstep(0.0,.33,progress)
 	var drop := smoothstep(.33,.90,progress)
 	resident.arms[1].rotation.x = -1.18*reach*(1.0-drop)
@@ -723,6 +811,7 @@ func animate_grocery_pickup(delta: float, progress: float) -> void:
 	var start := display.move_toward(resident.position,.27)+Vector3.UP*.68
 	var destination := trolley.to_global(grocery_basket_spot())
 	grocery_pickup.global_position = start.lerp(destination,drop)+Vector3.UP*.18*sin(PI*drop)
+	pose_reaching_paw(resident.arms[1],grocery_pickup.global_position+Vector3.UP*.03,smoothstep(.0,.19,progress)*(1.0-smoothstep(.88,1.0,progress)),2.4)
 
 func show_grocery_bag() -> void:
 	grocery_bag = Node3D.new()
@@ -731,8 +820,13 @@ func show_grocery_bag() -> void:
 	Art.box(grocery_bag,Vector3.ZERO,Vector3(.22,.27,.19),"d7a36f")
 	Art.box(grocery_bag,Vector3(0,.19,0),Vector3(.13,.04,.09),"b58455")
 
-func receive_clothes_bag() -> void:
-	if not is_instance_valid(clothes_bag):
+func receive_clothes_bag(packed: Node3D = null) -> void:
+	if is_instance_valid(packed):
+		if is_instance_valid(clothes_bag): clothes_bag.queue_free()
+		packed.reparent(resident.visual)
+		clothes_bag = packed
+		update_clothes_bag()
+	elif not is_instance_valid(clothes_bag):
 		clothes_bag = ClothesVisit.shopping_bag(resident.visual,Vector3.ZERO)
 		update_clothes_bag()
 
@@ -747,7 +841,7 @@ func update_clothes_bag() -> void:
 		home.save_in = 0.0
 		return
 	var arm: Node3D = resident.arms[1]
-	var wrist := arm.to_global(Vector3(.105,-.365,.105))
+	var wrist := arm.to_global(Vector3(.105,-.39,.065))
 	clothes_bag.position = resident.visual.to_local(wrist)-Vector3(0,.193,0)
 
 func clear_shopping() -> void:
@@ -898,6 +992,8 @@ func hand_over_loaf(worker: CharacterBody3D, delta: float) -> void:
 		finish(true)
 
 func cancel(action: String) -> void:
+	if action == FACILITY+outfit_shopping_id:
+		outfit_shopping_id = ""
 	if night_phase != 0:
 		if (action.begins_with(SHOPPING) and action in queue) or (action.begins_with(REFILL) and not queue.is_empty() and queue[0] == action):
 			clear_shopping()
@@ -934,6 +1030,12 @@ func reassign_bed(bed: String) -> void:
 		request("Sleep")
 
 func refresh() -> void:
+	if not queue.is_empty() and queue[0] == Toys.PLAY:
+		if (slot not in home.graph.toy_spots.get(slot.get("key"),[])
+				or (is_instance_valid(playing_toy) and playing_toy.get_parent() != home.editor.nodes.get(slot.key))
+				or (timer <= 0.0 and not route_to_slot(slot,message))):
+			finish(false)
+		return
 	if not queue.is_empty() and queue[0] in [WATER_PLANTER,WATCH_GARDEN,WATCH_SUNSET]:
 		finish(false)
 	if not sport_id.is_empty() or home.bus.drivers.has(resident):
@@ -949,7 +1051,7 @@ func refresh() -> void:
 	if slot.has("drone_pickup"):
 		finish(false)
 		return
-	if fitting != null:
+	if fitting != null or not changing_booth.is_empty():
 		finish(false)
 		return
 	clear_cinema_rubbish_work()
@@ -980,14 +1082,13 @@ func refresh() -> void:
 			finish(false)
 		return
 	if not meal_seat.is_empty():
-		var room = home.graph.fixture_rooms.get(slot.key)
-		var kind: String = home.editor.pieces.get(meal_seat.get("key"),[""])[0]
-		if kind in Facilities.BEDS:
-			kind = "Bed"
+		var room = residence_room() if not carried_meal.is_empty() else home.graph.fixture_rooms.get(slot.key)
+		var kind: String = Facilities.fixture_kind(home.editor.pieces.get(meal_seat.get("key"),[""])[0])
 		var at: Vector3 = home.editor.center(meal_seat.at)
-		var fridge_exists: bool = home.editor.pieces.get(slot.key,[]).size() == 3 and home.editor.pieces[slot.key][2] == using_fridge
+		var source_valid: bool = not carried_meal.is_empty() or (home.editor.pieces.get(slot.key,[]).size() == 3 and home.editor.pieces[slot.key][2] == using_fridge)
 		var seat_valid: bool = (room != null and meal_seat in room.service_slots.get(kind,[])) if meal_seat.has("key") else not home.editor.occupied_cells.has(meal_seat.at)
-		if fridge_exists and seat_valid and (timer > 0 or route_to(at,message)):
+		var table_valid := not is_instance_valid(home_plate) or not home_plate.get_parent().is_queued_for_deletion()
+		if source_valid and seat_valid and table_valid and (timer > 0 or route_to(at,message)):
 			return
 		if direct_fixture != null:
 			finish(false)
@@ -1054,6 +1155,9 @@ func refresh() -> void:
 	if waiting_for_playground_ride():
 		return
 	if outing_partner != null or visit_id in [Facilities.TREE_POSE,Facilities.PRESENT_SHAKE,Facilities.PASTRIES,Facilities.DRINK_WATER] or home.facility_type(visit_id) in Facilities.LEISURE_VENUES or (timer > 0 and home.has_last_call(visit_id)):
+		if is_instance_valid(home_plate) and home_plate.get_parent().is_queued_for_deletion():
+			finish(false)
+			return
 		if not picnic_grill.is_empty():
 			var room = home.graph.structure_rooms.get(visit_id)
 			if room == null or picnic_grill not in room.service_slots.get(Facilities.BARBECUE,[]):
@@ -1113,6 +1217,18 @@ func choose_activity() -> void:
 	if not work_id.is_empty() or not queue.is_empty() or not farm_task.is_empty() or home.recycling.collecting.has(resident) or home.recycling.fertilising.has(resident) or retry > 0 or (resident.sitting and not relaxing):
 		return
 	if opening_retry <= 0 and not home.opening_shop_for(resident).is_empty():
+		return
+	if not slime_delivery.is_empty(): return
+	if home.crime.get("finder") == resident.resident_id:
+		return
+	if not home.crime.is_empty() and not home.crime.has("owner") and not home.crime.has("finder") and resident not in home.workplace_staff(home.crime.id):
+		var site: Vector3 = home.editor.center(home.crime.cell)
+		if not waypoints.is_empty() and waypoints.back() == site:
+			return
+		if available_for_free_time() and not home.routines.values().any(func(other): return not other.waypoints.is_empty() and other.waypoints.back() == site):
+			if route_to(site,"Going to look at " + home.crime.kind):
+				return
+	if waypoints.is_empty() and home.leisure.slimes.route_home(self):
 		return
 	decision_blockers.clear()
 	var bunny_farm: String = home.bunny_farm
@@ -1217,6 +1333,9 @@ func choose_free_time_fun() -> void:
 	if free_time_elapsed < 15.0 or not available_for_free_time():
 		return
 	free_time_elapsed = 0.0
+	if not tired_of_leisure(Toys.PLAY) and not toy_destination(home.editor.STEP*7).is_empty():
+		request(Toys.PLAY)
+		return
 	var venue := preferred_leisure_venue()
 	request("Play" if venue.is_empty() else FACILITY+venue)
 
@@ -1353,6 +1472,7 @@ func resolve_chat(completed: bool) -> void:
 	home.save_in = 0.0
 
 func end_chat(completed: bool, survey := false) -> void:
+	resident.head_joint.rotation.z = 0.0
 	var active := not queue.is_empty() and queue[0] == "Chat"
 	if completed and not survey:
 		needs["Friendship"] = 100.0
@@ -1405,6 +1525,15 @@ func use_leisure_fixture(id: String, target: Dictionary) -> void:
 		message = "The seesaw needs a friend on the other side"
 		return
 	start_outing(id,target,null,type == Facilities.PLAYGROUND)
+
+func shop_for_outfits(id: String) -> bool:
+	if home.facility_type(id) != Facilities.CLOTHES_SHOP or FACILITY+id in queue or not home.can_visit(id,resident):
+		return false
+	outfit_shopping_id = id
+	if visit_facility(id):
+		return true
+	outfit_shopping_id = ""
+	return false
 
 func visit_facility(id: String) -> bool:
 	if home.facility_type(id) in Facilities.SPORTS:
@@ -1473,14 +1602,16 @@ func tick_school(delta: float) -> void:
 	var place: Vector3 = home.editor.center(slot.face)
 	var toward: Vector3 = (place-home.editor.center(slot.at)).normalized()
 	if not resident.sitting:
-		resident.sit(place-toward*.44+Vector3.UP*.15,0.0,atan2(toward.x,toward.z))
+		resident.perch(place-toward*.44+Vector3.UP*.15,atan2(toward.x,toward.z))
 		food = FacilityArt.school_book(resident.visual)
+		food.top_level = true
 	service_call = visit_id
 	var hand := resident.arms[0] as Node3D
 	hand.rotation = Vector3.ZERO
 	resident.walk(Vector3.ZERO,delta)
 	var desk: Node3D = home.editor.nodes[slot.key]
-	food.global_position = Vector3(place.x,desk.global_position.y+.449,place.z) - toward*.085 - resident.visual.global_basis.x*.23
+	food.global_rotation.y = atan2(toward.x,toward.z)
+	food.global_position = Vector3(place.x,desk.global_position.y+.449,place.z) - toward*.085 - food.global_basis.x*.23
 	if home.serving_worker(visit_id) == null:
 		home.school_lessons.erase(visit_id)
 	if not home.school_lessons.has(visit_id):
@@ -1501,12 +1632,20 @@ func tick_school(delta: float) -> void:
 	resident.head_joint.rotation.y = clampf(board_yaw,-.6,.6)*(1.0-writing)
 	resident.head_joint.rotation.x += .14*nod+.28*writing
 	var pencil: Node3D = food.get_node("Pencil")
-	pencil.position.x = lerpf(.102,.044+.035*sin(beat*15.0),writing)
-	pencil.position.z = lerpf(.065,-.026+.027*cos(beat*8.0),writing)
+	var row := clampi(floori(elapsed/3.0),0,2)
+	var stroke := smoothstep(1.46,2.58,beat)
+	var rest := Vector3(.098,.029,.055)
+	var line := Vector3(.023+.060*stroke,.027,-.048+row*.028+.0025*sin(stroke*TAU*2.5))
+	pencil.position = rest.lerp(line,writing)+Vector3.UP*.035*sin(PI*writing)
 	pencil.rotation.z = lerpf(PI/2,.38,writing)
-	var resting := hand.basis
-	aim_school_paw(hand,pencil.to_global(Vector3.UP*.07))
-	hand.basis = resting.slerp(hand.basis,writing)
+	var notes := food.get_node("Notes") as Node3D
+	for i in notes.get_child_count():
+		var mark := notes.get_child(i) as MeshInstance3D
+		var amount := clampf((row+stroke)*5.0-i,0.0,1.0)
+		mark.visible = amount > .02
+		mark.scale.x = .011*maxf(.01,amount)
+	pose_reaching_paw(hand,pencil.to_global(Vector3.UP*.105),writing,2.35)
+	pose_reaching_paw(resident.arms[1],food.to_global(Vector3(.092,.023,-.061)),.82*writing,2.35)
 
 func aim_school_paw(hand: Node3D, target: Vector3) -> Vector3:
 	var grip := Vector3(signf(hand.position.x)*.105,-.39,.065)
@@ -1581,6 +1720,19 @@ func plan_facility(id: String) -> void:
 		message = "Waiting for a free spot · " + type
 
 func route_to_visit(target: Dictionary, activity: String) -> void:
+	var type: String = home.facility_type(visit_id)
+	var scenario := "Exercise" if type == Facilities.GYM else "Formal"
+	if visit_outfit.is_empty() and (type == Facilities.GYM or (type == Facilities.RESTAURANT and resident.scenario_outfits.has(scenario))):
+		var room = home.graph.structure_rooms[visit_id]
+		for booth: Dictionary in room.service_slots.get(Facilities.FITTING_BOOTH,[]):
+			var at: Vector3 = home.editor.center(booth.at)
+			if not home.town_route(at,home.editor.center(target.at),resident).is_empty() and route_to(at,"Heading to the fitting booth"):
+				slot = target
+				changing_booth = booth
+				visit_outfit = scenario
+				return
+		visit_outfit = scenario
+		resident.wear_scenario(scenario)
 	if home.facility_type(visit_id) == Facilities.SPRINGS:
 		slot = target
 		springs = SpringsVisit.new()
@@ -1590,7 +1742,7 @@ func route_to_visit(target: Dictionary, activity: String) -> void:
 	if home.facility_type(visit_id) == Facilities.CLOTHES_SHOP:
 		var layout: Dictionary = home.graph.structure_rooms[visit_id].fitting
 		slot = target
-		fitting = ClothesVisit.new(layout,resident)
+		fitting = ClothesVisit.new(layout,resident,outfit_shopping_id == visit_id)
 		service_call = visit_id
 		home.record_visitor(visit_id,resident)
 		fitting.route_to_stage(self,ClothesVisit.Stage.TO_BOOTH,layout.booth.at,"Going to the fitting booth")
@@ -1618,6 +1770,37 @@ func route_to_visit(target: Dictionary, activity: String) -> void:
 		slot = target
 		return
 	route_to_slot(target,activity)
+
+func tick_visit_change(delta: float) -> void:
+	if not waypoints.is_empty() and walk_route(delta):
+		return
+	var booth: Node3D = home.editor.nodes.get(changing_booth.key)
+	if not is_instance_valid(booth):
+		finish(false)
+		return
+	if changing_seconds == 0.0 and booth.has_meta("visit_changing"):
+		resident.walk(Vector3.ZERO,delta)
+		return
+	booth.set_meta("visit_changing",true)
+	changing_seconds += delta
+	message = "Changing into " + visit_outfit.to_lower() + " clothes"
+	var progress := clampf(changing_seconds/ClothesVisit.BOOTH_SECONDS,0,1)
+	ClothesVisit.pose_booth(resident,booth,progress,delta)
+	if progress >= .52:
+		resident.wear_scenario(visit_outfit)
+	if progress >= 1.0:
+		release_visit_booth()
+		if not route_to_slot(slot,"Heading to the mat" if visit_outfit == "Exercise" else "Taking a seat"):
+			finish(false)
+
+func release_visit_booth() -> void:
+	if changing_seconds > 0.0:
+		var booth: Node3D = home.editor.nodes.get(changing_booth.key)
+		if is_instance_valid(booth):
+			booth.remove_meta("visit_changing")
+		ClothesVisit.leave_booth(resident,booth)
+	changing_booth = {}
+	changing_seconds = 0.0
 
 func route_to_picnic_grill() -> bool:
 	var room = home.graph.structure_rooms[visit_id]
@@ -1682,9 +1865,18 @@ func tick_cinema_serving(delta: float) -> void:
 	var phase := fmod(cinema_serving,CINEMA_SERVE_SECONDS)/CINEMA_SERVE_SECONDS
 	if scooping:
 		message = "Scooping popcorn"
+		var stand: Node3D = home.editor.nodes[cinema_snack_stop.key]
 		if not is_instance_valid(cinema_serving_prop):
-			cinema_serving_prop = FacilityArt.cinema_scoop(resident.arms[1])
-		resident.arms[1].rotation.x = -.69 - .56*pow(sin(phase*TAU),2)
+			cinema_serving_prop = FacilityArt.cinema_scoop(stand)
+		var pass_ := fmod(phase*2.0,1.0)
+		var lift := smoothstep(.18,.69,pass_)*(1.0-smoothstep(.79,.99,pass_))
+		var tip := smoothstep(.57,.73,pass_)*(1.0-smoothstep(.79,.96,pass_))
+		var bowl := Vector3(-.12,.86,-.065).lerp(Vector3(-.19,.94,.065),lift)+Vector3.UP*.13*sin(PI*lift)
+		cinema_serving_prop.rotation = Vector3(.99*tip,PI,0)
+		cinema_serving_prop.position = bowl-cinema_serving_prop.basis*Vector3(0,0,.137)
+		for kernel in cinema_serving_prop.get_children().slice(2): kernel.visible = pass_ > .17 and pass_ < .71
+		pose_reaching_paw(resident.arms[1],cinema_serving_prop.to_global(Vector3(0,0,-.04)),1.0,2.35)
+		pose_reaching_paw(resident.arms[0],stand.to_global(Vector3(-.29,.80,.14)),smoothstep(.0,.13,phase),2.35)
 		resident.head_joint.rotation.x += .20
 	else:
 		message = "Filling a drink"
@@ -1695,10 +1887,12 @@ func tick_cinema_serving(delta: float) -> void:
 			cinema_serving_prop = FacilityArt.cinema_filling_drink(home.editor.nodes[cinema_snack_stop.key])
 		var pouring := smoothstep(.12,.28,phase)*(1.0-smoothstep(.80,.94,phase))
 		cinema_serving_prop.get_node("Pour").visible = pouring > .2
-		resident.arms[1].rotation.x = -.55-.68*pouring
+		pose_reaching_paw(resident.arms[1],cinema_serving_prop.to_global(Vector3(.047,.051,.017)),smoothstep(.0,.18,phase)*(1.0-smoothstep(.87,1.0,phase)),2.35)
 		resident.head_joint.rotation.x += .13
 
 func clear_cinema_serving() -> void:
+	if cinema_serving > 0.0:
+		for paw: Node3D in resident.arms: paw.basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
 	if cinema_serving > 0.0 and is_instance_valid(food):
 		food.show()
 	cinema_serving = 0.0
@@ -1729,6 +1923,12 @@ func pose_cinema_snacks() -> void:
 		if not is_instance_valid(cinema_bite):
 			cinema_bite = FacilityArt.cinema_kernel(snacks,Vector3.ZERO)
 			cinema_bite.name = "PopcornBite"
+		var remaining := ceili(4.0*clampf((timer-.36)/9.64,0.0,1.0))
+		var index := 0
+		for kernel: Node3D in snacks.get_children():
+			if kernel.has_meta("popcorn_kernel"):
+				kernel.visible = index < remaining
+				index += 1
 		var tub_top := tub.position + Vector3.UP*.105
 		cinema_bite.visible = phase > .40 and phase < 1.12
 		cinema_bite.position = tub_top.lerp(mouth,bite)
@@ -1740,16 +1940,10 @@ func pose_cinema_snacks() -> void:
 		var rest := Vector3(.095,0,0) if tub != null else Vector3.ZERO
 		cup.position = rest.lerp(mouth-cup.basis*Vector3(.036,.228,0),sip)
 		paw = paw.lerp(cup.position+cup.basis*Vector3(.06,.085,0),sip)
-	pose_reaching_paw(resident.arms[1],snacks.to_global(paw),maxf(bite,sip))
+	pose_reaching_paw(resident.arms[1],snacks.to_global(paw),maxf(bite,sip),2.35)
 
 func pose_reaching_paw(arm: Node3D, target: Vector3, amount: float, max_extension := 1.65, rest_pitch := -.16) -> void:
-	var grip := Vector3(signf(arm.position.x)*.105,-.39,.065)
-	var reach: Vector3 = arm.get_parent_node_3d().to_local(target)-arm.position
-	var grip_basis := Basis(Quaternion(Vector3.DOWN,grip.normalized()))
-	var rest := Basis.from_euler(Vector3(rest_pitch,0,0))*grip_basis
-	var aim := Basis(Quaternion(Vector3.DOWN,reach.normalized()))
-	var extension := lerpf(1.0,clampf(reach.length()/grip.length(),.75,max_extension),amount)
-	arm.basis = rest.slerp(aim,amount).scaled_local(Vector3(1,extension,1))*grip_basis.transposed()
+	Resident.pose_reaching_paw(arm,target,amount,max_extension,rest_pitch)
 
 func spill_cinema_popcorn(from: Vector3) -> void:
 	if not is_instance_valid(cinema_spill):
@@ -1819,10 +2013,16 @@ func clear_cinema_vacuum() -> void:
 func pose_cinema_disposal() -> void:
 	var floor: Vector3 = home.editor.center(slot.at)
 	var at: Vector3 = slot.get("drop",floor+Vector3(.14,.49,.10))
+	var progress := 1.0-timer/CINEMA_DISCARD_SECONDS
 	if slot.has("key"):
-		var bin: Node3D = home.editor.nodes[slot.key].get_node("BinOpening")
-		at = bin.global_position + Vector3.UP*.025
-	pose_cinema_throw(at,1.0-timer/CINEMA_DISCARD_SECONDS)
+		var fixture: Node3D = home.editor.nodes[slot.key]
+		at = fixture.get_node("BinOpening").global_position + Vector3.UP*.025
+		var away := Vector3(resident.position.x-at.x,0,resident.position.z-at.z)
+		resident.visual.position = Vector3.UP*resident.visual.position.y+away.normalized()*.25*smoothstep(.0,.28,progress)*(1.0-smoothstep(.81,1.0,progress))
+		if progress > .61 and not cinema_refreshments.has_meta("opened_bin"):
+			FacilityArt.Bins.open(fixture)
+			cinema_refreshments.set_meta("opened_bin",true)
+	pose_cinema_throw(at,progress)
 
 func pose_cinema_throw(at: Vector3, progress: float) -> void:
 	var toward := at-resident.position
@@ -1948,6 +2148,18 @@ func suck_cinema_kernels(spill: Node3D, reach: float) -> void:
 	pickup.parallel().tween_property(closest.get_child(1),"scale",Vector3.ZERO,.20)
 	pickup.tween_callback(closest.queue_free)
 
+func fox_path_at(target: Dictionary, end: Vector3) -> Dictionary:
+	var best := target
+	var distance := end.distance_squared_to(home.editor.center(target.at))
+	for option: Dictionary in home.graph.playground_spots.get("Flying fox",[]):
+		if option.key != target.key: continue
+		var spot: Vector3 = home.editor.center(option.at)
+		var gap := end.distance_squared_to(spot)
+		if gap < distance-.0001 and not route_between(resident.position,spot).is_empty():
+			best = target.merged(option,true)
+			distance = gap
+	return best
+
 func begin_facility_visit() -> void:
 	var type: String = home.facility_type(visit_id)
 	if type == Facilities.PLAYGROUND:
@@ -2016,25 +2228,32 @@ func begin_facility_visit() -> void:
 		pose_drinking(0.0,0.0)
 		return
 	if type == Facilities.PLAYGROUND:
+		if item == "Flying fox":
+			var equipment: Node3D = home.editor.nodes[slot.key]
+			var foot := equipment.to_global(Vector3(0,0,Playground.CABLE_END.z))
+			fox_landing = home.editor.center(fox_path_at(slot,foot).at)
 		resident.sit(resident.position)
 		pose_playground(0.0)
 		return
 	if type == Facilities.MOVIE_NIGHT:
 		var couch: Node3D = home.editor.nodes[slot.key]
 		var screen: Node3D = home.editor.nodes[slot.screen]
-		resident.sit(home.bench_seat(couch,slot.index) + Vector3.UP*.075)
-		var toward := screen.position-resident.position
-		resident.visual.rotation.y = atan2(toward.x,toward.z)
+		var cushion: Vector3 = home.bench_seat(couch,slot.index)+Vector3.UP*.075
+		var toward := screen.position-cushion
+		resident.perch(cushion,atan2(toward.x,toward.z))
 		home.editor.FacilityArt.play_movie(screen)
 		food = Art.box(resident.visual,Vector3(.17,.49,.31),Vector3(.153,.16,.14),"cc7976")
+		var kernel := FacilityArt.cinema_kernel(food,Vector3.ZERO)
+		kernel.name = "SharedKernel"
+		kernel.global_basis = Basis.IDENTITY.scaled(Vector3(.072,.050,.061))
+		kernel.hide()
 		for offset in [-.30,0,.30]:
 			Art.oval(food,Vector3(offset,.55,0),Vector3(.40,.42,.45),"f8e4b8")
 		return
 	if type in [Facilities.PASTRIES,Facilities.PICNIC]:
 		if slot.has("bench_index"):
 			var bench: Node3D = home.editor.nodes[slot.key]
-			resident.sit(home.bench_seat(bench,slot.bench_index))
-			resident.visual.rotation.y = bench.rotation.y
+			resident.perch(home.bench_seat(bench,slot.bench_index),bench.rotation.y)
 			home.record_amenity_use(slot.key)
 		else:
 			if not resident.sitting:
@@ -2045,18 +2264,37 @@ func begin_facility_visit() -> void:
 		if type == Facilities.PICNIC:
 			food = picnic_plate(false)
 			return
-		food = Art.oval(resident.visual,Vector3(.14,.60,.39),Vector3(.24,.11,.18),"e4a26c")
+		food = Node3D.new()
+		food.name = "BakeryPastry"
+		resident.visual.add_child(food)
+		for end: int in 2:
+			var crust := Node3D.new()
+			crust.name = "TornEnd" if end else "Roll"
+			food.add_child(crust)
+			var width := .12 if end else .18
+			Art.oval(crust,Vector3.ZERO,Vector3(width,.111,.142),"bd723e")
+			Art.oval(crust,Vector3(-.016,.017,0),Vector3(width*.64,.096,.145),"e9ac67").rotation.z = -.22
+			Art.oval(crust,Vector3(width*(.40 if not end else -.40),-.003,0),Vector3(.030,.083,.106),"f5d8a5")
+			Art.oval(crust,Vector3(.012,.046,.012),Vector3(.021,.019,.090),"804726").rotation.y = -.35
+		pose_shared_pastry()
 		return
 	if item in ["Reading chair","Story rug","Bookshelf"]:
 		if item == "Reading chair":
 			var chair: Node3D = home.editor.nodes[slot.key]
-			resident.sit(chair.position+Vector3.UP*.30)
-			resident.visual.rotation.y = chair.rotation.y
+			resident.perch(chair.position+Vector3.UP*.30,chair.rotation.y)
 		elif item == "Story rug":
-			resident.sit(resident.position+Vector3.UP*.09)
-			resident.visual.rotation.y = atan2(facing.x,facing.z)
-		food = Art.box(resident.visual,Vector3(.12,.63,.38),Vector3(.25,.046,.19),"c191ad")
-		Art.box(food,Vector3(0,.6,0),Vector3(.91,.23,.93),"f6e9cd")
+			resident.perch(resident.position+Vector3.UP*.09,atan2(facing.x,facing.z))
+		if item != "Story rug":
+			food = Gestures.book(resident.visual)
+		return
+	if item == Facilities.SLIME_BENCH:
+		slime_session = SlimeSession.new()
+		home.editor.nodes[slot.key].add_child(slime_session)
+		slime_session.setup(resident,manual_slime)
+		if not manual_slime:
+			slime_shift = SlimeShift.new()
+			slime_session.auto_base = slime_shift.base
+			slime_shift.empty_bench(slime_session)
 		return
 	if item == "Pottery wheel":
 		pottery = PotteryVisit.new(slot)
@@ -2065,23 +2303,33 @@ func begin_facility_visit() -> void:
 	if item in ["Raised bed","Two-player cabinet","Claw machine",Facilities.MANDARIN_ROLL,"Prize counter"]:
 		if item == "Raised bed":
 			var stage: int = home.leisure.crops.get(slot.id,0)
-			food = Art.oval(resident.visual,Vector3(.15,.56,.40),Vector3(.19,.17,.18),["9a7555","7ab3bf","d89062"][stage])
+			if stage == 1:
+				food = PlanterWatering.make_prop(resident.visual)
+			elif stage == 0:
+				food = Art.oval(resident.visual,Vector3.ZERO,Vector3(.06,.07,.047),"c99563")
+			else:
+				food = Art.oval(resident.visual,Vector3.ZERO,Vector3(.12,.20,.12),"db8b51")
+				Art.oval(food,Vector3.UP*.55,Vector3(.34,.68,.36),"7bab5e")
+		elif item == "Prize counter" and home.leisure.count(resident,"tokens") > 0:
+			food = FacilityArt.hinge(resident.visual,Vector3.ZERO,"PrizeExchange")
+			Art.disc(food,Vector3.ZERO,Vector3(.085,.022,.085),"efc353").name = "Token"
+			var display: Node3D = home.editor.nodes[slot.key].get_node("DisplayPrize")
+			var prize := display.duplicate() as Node3D
+			prize.name = "Prize"
+			food.add_child(prize)
+			prize.hide()
 		return
 	if type == Facilities.TREE_POSE:
-		if outing_partner == null:
-			resident.visual.rotation.y += PI
-		else:
+		tree_pose_start = resident.visual.rotation.y
+		tree_pose_yaw = tree_pose_start+PI
+		if outing_partner != null:
 			var partner_slot: Dictionary = home.routines[outing_partner].slot
 			var forward: Vector2 = Vector2(slot.at+partner_slot.at-2*slot.face)
-			resident.visual.rotation.y = atan2(forward.x,forward.y)
+			if forward.length_squared() > .01:
+				tree_pose_yaw = atan2(forward.x,forward.y)
 		return
 	if type == Facilities.FISHING:
-		food = Art.box(resident.visual,Vector3(.22,.74,.71),Vector3(.032,.032,1.18),"aa7c57")
-		food.rotation.x = -.32
-		var line := Art.box(resident.visual,Vector3(.22,.73,1.24),Vector3(.009,.36,.009),"f4e6cc")
-		var float_ := Art.oval(resident.visual,Vector3(.22,.54,1.24),Vector3(.055,.065,.055),"df8a76")
-		line.reparent(food)
-		float_.reparent(food)
+		food = Gestures.rod(resident.visual)
 		return
 	if slot.has("seat"):
 		var chair: Node3D = home.editor.nodes[slot.key]
@@ -2095,27 +2343,44 @@ func begin_facility_visit() -> void:
 		var seat: Vector3 = chair.position + Vector3.UP*.30
 		if type == Facilities.HOME_MEAL and slot.has("index"):
 			seat = home.bench_seat(chair,slot.index) + Vector3.UP*.075
-		resident.sit(seat)
-		resident.visual.rotation.y = chair.rotation.y
+		resident.perch(seat,chair.rotation.y)
 		if type == Facilities.RESTAURANT:
 			var toward: Vector3 = home.editor.center(slot.face)-chair.position
 			resident.visual.rotation.y = atan2(toward.x,toward.z)
+		if type == Facilities.HOME_MEAL and not slot.has("index"):
+			var tile: Vector4i = home.graph.table_tile_at_chair(slot.seat,home.editor.pieces[slot.key][1])
+			if tile != home.editor.NONE:
+				var face := Vector2i(tile.y,tile.z)
+				var table_key: Vector4i = home.editor.occupied_cells[face]
+				if home.graph.fixture_rooms.get(table_key) == home.home_meal_room(visit_id):
+					var toward: Vector3 = home.editor.center(face)-chair.position
+					resident.visual.rotation.y = atan2(toward.x,toward.z)
+					food = Art.oval(resident.visual,Vector3.ZERO,Vector3(.14,.08,.12),"e39671")
+					set_home_plate(table_key,face)
+					return
 		if type == Facilities.SUSHI:
 			food = home.editor.FacilityArt.sushi_plate(resident.visual,Vector3(0,.53,.43),"eb987d")
 			home.deliver_sushi(visit_id,slot,food,timer)
 		else:
-			food = Art.disc(resident.visual,Vector3(0,.53,.43),Vector3(.24,.032,.24),"f0dbb2")
-			Art.oval(food,Vector3(0,.83,0),Vector3(.60,.92,.52),"e39671")
+			food = FacilityArt.hinge(resident.visual,Vector3(0,.53,.43),"DinnerPlate")
+			Art.disc(food,Vector3.ZERO,Vector3(.28,.027,.28),"f0dbb2")
+			Art.disc(food,Vector3.UP*.010,Vector3(.24,.018,.24),"fff1d3")
+			var serving := FacilityArt.hinge(food,Vector3.UP*.04,"Serving")
+			Art.oval(serving,Vector3.ZERO,Vector3(.15,.065,.11),"d68359")
+			Art.oval(serving,Vector3(.025,.026,.005),Vector3(.056,.015,.027),"86a45d")
 			if type == Facilities.RESTAURANT:
-				Art.disc(food,Vector3(1.0,2.0,.2),Vector3(.34,3.4,.34),"8abbbc")
+				var glass := FacilityArt.hinge(food,Vector3(.17,.08,0),"Drink")
+				Art.disc(glass,Vector3.ZERO,Vector3(.09,.11,.09),"8abbbc")
+				Art.disc(glass,Vector3.UP*.056,Vector3(.08,.008,.08),"b87945")
 		return
 	match item:
 		Facilities.MAKEUP_CHAIR:
 			var chair: Node3D = home.editor.nodes[slot.key]
-			resident.sit(chair.position + Vector3.UP*.34)
-			resident.visual.rotation.y = chair.rotation.y
+			resident.perch(chair.position + Vector3.UP*.34,chair.rotation.y)
 			skin_care = SkinCare.new()
-			skin_care.begin(resident)
+			var artist: CharacterBody3D = home.serving_worker(visit_id,slot.key)
+			skin_care.begin(resident,artist,chair)
+			home.routines[artist].salon_treatment = skin_care
 			message = "Having a cucumber facial"
 		"Waiting chair":
 			begin_doctor_wait()
@@ -2125,8 +2390,7 @@ func begin_facility_visit() -> void:
 			if outing_partner == null:
 				FacilityArt.newspaper(food)
 		"Dining table":
-			resident.sit(table_seat_position(slot,.25))
-			resident.visual.rotation.y = atan2(facing.x,facing.z)
+			resident.perch(table_seat_position(slot,.25),atan2(facing.x,facing.z))
 			food = Art.box(resident.visual,Vector3(.14,.65,.39),Vector3(.25,.06,.19),"e29d69")
 		Facilities.EXAM_TABLE:
 			var table: Node3D = home.editor.nodes[slot.key]
@@ -2141,6 +2405,7 @@ func begin_facility_visit() -> void:
 
 func begin_gym_workout(activity: String, toward: Vector3, floor_height: float) -> void:
 	gym_activity = activity
+	gym_entry_yaw = resident.visual.rotation.y
 	gym_facing = atan2(toward.x,toward.z)
 	gym_floor = floor_height
 	message = {"Yoga":"Stretching in yoga","Aerobics":"Doing jumping jacks","Weights":"Lifting dumbbells","Dance":"Dancing"}[gym_activity]
@@ -2150,10 +2415,10 @@ func begin_gym_workout(activity: String, toward: Vector3, floor_height: float) -
 		for i in resident.arms.size():
 			var dumbbell := Node3D.new()
 			food.add_child(dumbbell)
-			Art.box(dumbbell,Vector3(0,-.35,.14),Vector3(.27,.047,.047),"d8dfe8")
+			Art.box(dumbbell,Vector3.ZERO,Vector3(.27,.047,.047),"d8dfe8")
 			for side: float in [-1.0,1.0]:
-				Art.disc(dumbbell,Vector3(side*.13,-.35,.14),Vector3(.145,.07,.145),"7855a1").rotation.z = PI/2.0
-				Art.disc(dumbbell,Vector3(side*.168,-.35,.14),Vector3(.11,.025,.11),"bca3df").rotation.z = PI/2.0
+				Art.disc(dumbbell,Vector3(side*.13,0,0),Vector3(.145,.07,.145),"7855a1").rotation.z = PI/2.0
+				Art.disc(dumbbell,Vector3(side*.168,0,0),Vector3(.11,.025,.11),"bca3df").rotation.z = PI/2.0
 
 func pose_gym_workout(elapsed: float) -> void:
 	var poses: Array = GYM_POSES[gym_activity]
@@ -2168,7 +2433,7 @@ func pose_gym_workout(elapsed: float) -> void:
 		turn += smoothstep(2.0,2.84,progress)*TAU
 	var body_pose: Vector2 = Vector2(previous.get("body",Vector2.ZERO)).lerp(next.get("body",Vector2.ZERO),blend)
 	var head_pose: Vector2 = Vector2(previous.get("head",Vector2.ZERO)).lerp(next.get("head",Vector2.ZERO),blend)
-	resident.visual.rotation.y = gym_facing+turn
+	resident.visual.rotation.y = lerp_angle(gym_entry_yaw,gym_facing,smoothstep(.0,.34,elapsed))+turn
 	resident.visual.position.y = gym_floor+lift
 	resident.body.rotation = Vector3(body_pose.x,0,body_pose.y)
 	resident.head_joint.rotation = Vector3(head_pose.x,head_pose.y,0)
@@ -2176,11 +2441,26 @@ func pose_gym_workout(elapsed: float) -> void:
 	for i in resident.arms.size():
 		var arm_pose: Vector2 = Vector2(previous.get("arms",neutral)[i]).lerp(next.get("arms",neutral)[i],blend)
 		var leg_pose: Vector2 = Vector2(previous.get("legs",neutral)[i]).lerp(next.get("legs",neutral)[i],blend)
-		resident.arms[i].rotation = Vector3(arm_pose.x,0,arm_pose.y)
+		resident.arms[i].basis = Basis.from_euler(Vector3(arm_pose.x,0,arm_pose.y))
 		resident.legs[i].rotation = Vector3(leg_pose.x,0,leg_pose.y)
 		if gym_activity == "Weights":
 			var dumbbell: Node3D = food.get_child(i)
-			dumbbell.transform = resident.body.transform*resident.arms[i].transform
+			var arm: Node3D = resident.arms[i]
+			var side := signf(arm.position.x)
+			var palm := Vector3(side*.105,-.39,.065)
+			var posed := arm.basis
+			var floor_at := Vector3(side*.43,.075,.29)
+			var floor_reach: Vector3 = resident.body.transform.affine_inverse()*floor_at-arm.position
+			var grip_basis := Basis(Quaternion(Vector3.DOWN,palm.normalized()))
+			var floor_basis := Basis(Quaternion(Vector3.DOWN,floor_reach.normalized()))
+			var grasp := smoothstep(.0,.24,elapsed)*(1.0-smoothstep(GYM_SECONDS-.24,GYM_SECONDS,elapsed))
+			var lifted := smoothstep(.24,.74,elapsed)*(1.0-smoothstep(GYM_SECONDS-.74,GYM_SECONDS-.24,elapsed))
+			var lower := grasp*(1.0-lifted)
+			var extension := lerpf(1.0,floor_reach.length()/palm.length(),lower)
+			arm.basis = (posed*grip_basis).slerp(floor_basis,lower).scaled_local(Vector3(1,extension,1))*grip_basis.transposed()
+			dumbbell.global_position = arm.to_global(palm) if lifted > 0.0 else resident.visual.to_global(floor_at)
+			dumbbell.global_basis = resident.visual.global_basis.orthonormalized().slerp(arm.global_basis.orthonormalized(),lifted)
+			resident.head_joint.rotation.x = head_pose.x+.22*(1.0-lifted)
 
 func tick_doctor_wait(delta: float) -> void:
 	doctor_wait += delta
@@ -2229,6 +2509,7 @@ func begin_sticker_handoff() -> bool:
 		resident.visual.rotation.y = atan2(toward.x,toward.z)
 		sticker_doctor = doctor.resident
 		sticker_dispenser = home.editor.nodes[dispenser.key]
+		sticker_index = randi_range(1,Resident.Clinic.STICKERS.size())
 		sticker_step = StickerStep.FETCH
 		sticker_elapsed = 0.0
 		doctor.sticker_patient = resident
@@ -2242,7 +2523,9 @@ func tick_sticker_handoff(delta: float) -> void:
 	var doctor = home.routines[sticker_doctor]
 	var paw: Node3D = sticker_doctor.arms[1]
 	var wrist: Node3D = resident.clinic_sticker_wrist
-	var grip := Transform3D(Basis.IDENTITY,Vector3(0,-.35,.08))
+	sticker_doctor.visual_base.position.y = home.editor.walking_rise(sticker_doctor.position)
+	if not resident.sitting: resident.visual_base.position.y = home.editor.walking_rise(resident.position)
+	var grip := Transform3D(Basis.IDENTITY,Vector3(signf(paw.position.x)*.105,-.39,.065))
 	sticker_elapsed += delta
 	if sticker_elapsed > 20.0 or not is_instance_valid(sticker_dispenser):
 		finish(true)
@@ -2263,7 +2546,7 @@ func tick_sticker_handoff(delta: float) -> void:
 				sticker_prop = Node3D.new()
 				sticker_prop.name = "DispensedSticker"
 				sticker_dispenser.add_child(sticker_prop)
-				Resident.Clinic.sticker(sticker_prop,Vector3.ZERO,.14,resident.clinic_sticker % Resident.Clinic.STICKERS.size()+1)
+				Resident.Clinic.sticker(sticker_prop,Vector3.ZERO,.14,sticker_index)
 			if sticker_prop != null:
 				sticker_prop.position = Vector3(0,.255,lerpf(.157,.265,smoothstep(.24,.63,sticker_elapsed)))
 				if sticker_elapsed >= .63:
@@ -2297,16 +2580,16 @@ func tick_sticker_handoff(delta: float) -> void:
 			sticker_doctor.visual.rotation.y = atan2(toward.x,toward.z)
 			resident.visual.rotation.y = atan2(-toward.x,-toward.z)-.4
 			resident.arms[0].rotation.x = -.6*smoothstep(0.0,.34,sticker_elapsed)
-			aim_sticker_paw(paw,wrist.global_position,smoothstep(0.0,.64,sticker_elapsed))
+			var withdraw := smoothstep(.78,1.10,sticker_elapsed)
+			var retreat := wrist.global_position.direction_to(sticker_doctor.visual.global_position)*.28+Vector3.UP*.14
+			aim_sticker_paw(paw,wrist.global_position+retreat*withdraw,smoothstep(0.0,.64,sticker_elapsed))
 			sticker_prop.global_transform = (paw.global_transform * grip).interpolate_with(
-				wrist.global_transform,smoothstep(.62,APPLY_STICKER_SECONDS,sticker_elapsed))
+				wrist.global_transform,smoothstep(.62,.78,sticker_elapsed))
 			if sticker_elapsed >= APPLY_STICKER_SECONDS:
-				finish(true,true,resident.clinic_sticker % Resident.Clinic.STICKERS.size()+1)
+				finish(true,true,sticker_index)
 
 func aim_sticker_paw(paw: Node3D, target: Vector3, reach: float) -> void:
-	var toward := paw.get_parent_node_3d().to_local(target)-paw.position
-	paw.basis = Basis(Quaternion(Vector3.DOWN,Vector3.DOWN.lerp(toward.normalized(),reach).normalized()))
-	paw.scale.y = lerpf(1.0,clampf(toward.length()/.38,1.0,1.65),reach)
+	pose_reaching_paw(paw,target,reach,2.55)
 
 func stop_sticker_handoff() -> void:
 	if sticker_patient != null:
@@ -2323,6 +2606,7 @@ func stop_sticker_handoff() -> void:
 		sticker_prop.hide()
 		sticker_prop.queue_free()
 	sticker_prop = null
+	sticker_index = 0
 	sticker_dispenser = null
 	sticker_doctor = null
 
@@ -2417,14 +2701,18 @@ func start_store_restock(register: int) -> bool:
 	restock_register = register
 	restock_fixture = fixture
 	waypoints = route
-	stocking_time = RESTOCK_SECONDS
+	stocking_time = RESTOCK_SECONDS if orange_tree.is_empty() else ORANGE_PICK_SECONDS
 	resident.stand()
 	return true
+
+func orange_picking_position(target: Dictionary) -> Vector3:
+	var at: Vector3 = home.editor.center(target.at)
+	return at + (at-home.editor.center(target.face))*.30
 
 func route_to_orange_tree(dropoff: Vector3) -> Array[Vector3]:
 	var best: Array[Vector3] = []
 	for target: Dictionary in home.graph.orange_tree_spots:
-		var at: Vector3 = home.editor.center(target.at).lerp(home.editor.center(target.face),.27)
+		var at: Vector3 = orange_picking_position(target)
 		var route := route_between(resident.position,at)
 		if route.is_empty() or (not best.is_empty() and route.size() >= best.size()) or route_between(at,dropoff).is_empty():
 			continue
@@ -2465,14 +2753,14 @@ func tick_store_restock(delta: float) -> bool:
 		pose_picking_oranges(orange_pile,stocking_time)
 	elif delivering:
 		message = "Stocking oranges"
-		pose_dropping_oranges(orange_pile,home.HARVEST_SIZE,home.HARVEST_SIZE,display,1.0-stocking_time/RESTOCK_SECONDS)
+		pose_dropping_oranges(orange_pile,home.ORANGE_HARVEST_SIZE,home.ORANGE_HARVEST_SIZE,display,1.0-stocking_time/RESTOCK_SECONDS)
 	if stocking_time > 0.0:
 		return true
 	if picking:
 		home.record_orange_harvest(orange_tree.key)
 		if route_to(home.editor.center(display.at),"Delivering oranges to the grocery store"):
 			orange_tree = {}
-			show_pile_oranges(orange_pile,home.HARVEST_SIZE)
+			show_pile_oranges(orange_pile,home.ORANGE_HARVEST_SIZE)
 			stocking_time = RESTOCK_SECONDS
 		else:
 			clear_store_restock()
@@ -2489,7 +2777,7 @@ func show_pile_oranges(pile: Node3D, count: int) -> void:
 
 func pose_picking_oranges(pile: Node3D, remaining: float) -> void:
 	var total := pile.get_child_count()
-	var progress := (1.0-clampf(remaining/RESTOCK_SECONDS,0.0,1.0))*total
+	var progress := (1.0-clampf(remaining/ORANGE_PICK_SECONDS,0.0,1.0))*total
 	var picked := floori(progress)
 	show_pile_oranges(pile,picked)
 	if picked == total:
@@ -2498,36 +2786,61 @@ func pose_picking_oranges(pile: Node3D, remaining: float) -> void:
 	var landing: Vector3 = FacilityArt.PILE_ORANGES[picked]
 	var side := -1.0 if landing.x < 0.0 else 1.0
 	var paw: Node3D = resident.arms[0 if side < 0.0 else 1]
-	var reach := smoothstep(0.0,.38,phase)*(1.0-smoothstep(.54,.92,phase))
-	paw.rotation.x = Resident.REST_ARM_PITCH-2.02*reach
-	resident.head_joint.rotation.x = -.10*reach
-	if phase < .30:
+	var branch: Vector3 = resident.visual.to_global(Vector3(side*.23,1.12,.64))
+	var target := orange_tree if not orange_tree.is_empty() else slot
+	if target.has("key"):
+		var tree: Node3D = home.editor.nodes.get(target.key)
+		if tree != null:
+			var outside: Vector3 = tree.global_position.direction_to(resident.position)
+			outside.y = 0
+			branch = tree.global_position+outside.normalized()*.44+Vector3.UP*(1.10+.044*(picked%3))+resident.visual.global_basis.x*(side*.14)
+	var lift_hand: Vector3 = resident.visual.to_global(Vector3(side*.36,1.12,.26))
+	var grip := branch.lerp(lift_hand,smoothstep(.28,.58,phase))
+	pose_reaching_paw(paw,grip,smoothstep(.0,.23,phase)*(1.0-smoothstep(.62,.96,phase)),2.45)
+	resident.head_joint.rotation.x = -.10*sin(PI*phase)
+	if phase < .24:
 		return
 	var fruit: Node3D = pile.get_child(picked)
-	var grip := pile.to_local(paw.to_global(Vector3(side*.175,-.39,.065)))
-	# Toss up the outside of the cheek before the fruit settles between the ears.
-	var lift := grip + Vector3(side*.18,.50,.04)
-	var crest := Vector3(grip.x,landing.y+.31,landing.z)
 	fruit.show()
-	fruit.position = grip.bezier_interpolate(lift,crest,landing,smoothstep(.45,.94,phase))
+	var palm := pile.to_local(paw.to_global(Vector3(side*.105,-.39,.065)))
+	var take := pile.to_local(branch).lerp(palm,smoothstep(.24,.34,phase))
+	var lift := take+Vector3(side*.12,.46,.04)
+	var crest := Vector3(take.x,landing.y+.29,landing.z)
+	fruit.position = take.bezier_interpolate(lift,crest,landing,smoothstep(.54,.96,phase))
 
 func pose_dropping_oranges(pile: Node3D, count: int, amount: int, target: Dictionary, progress: float) -> void:
-	var delivered := clampf(progress,0.0,1.0)*amount
+	var fixture: Node3D = home.editor.nodes.get(target.get("key"))
+	if fixture == null or amount <= 0: return
+	var door := fixture.get_node_or_null("FridgeDoor") as Node3D
+	var work := progress
+	if door != null:
+		var open := smoothstep(.03,.24,progress)*(1.0-smoothstep(.78,.98,progress))
+		door.rotation.y = -3.04*open
+		var handle := door.find_child("Handle",true,false) as Node3D
+		if handle != null:
+			pose_reaching_paw(resident.arms[0],handle.global_position,smoothstep(.0,.09,progress)*(1.0-smoothstep(.96,1.0,progress)),2.35)
+		work = clampf(inverse_lerp(.11,.85,progress),0,1)
+	var delivered := work*amount
 	var landed := floori(delivered)
 	show_pile_oranges(pile,count-landed)
-	if landed == amount:
-		return
+	if landed == amount: return
 	var phase := delivered-landed
-	resident.head_joint.rotation.x = .22*sin(PI*phase)
 	var fruit: Node3D = pile.get_child(count-landed-1)
-	var start: Vector3 = resident.visual.to_local(fruit.global_position)
-	var shelf: Vector3 = home.editor.center(target.face).lerp(home.editor.center(target.at),.28) + Vector3.UP*.73
-	var end: Vector3 = resident.visual.to_local(shelf)
-	# The orange clears the muzzle, then drops into the fixture.
-	end.z = maxf(end.z,.82)
-	var crest := Vector3(start.x,start.y+.28,maxf(start.z+.62,end.z))
-	fruit.global_position = resident.visual.to_global(start.bezier_interpolate(
-		start+Vector3(0,.25,.31),crest,end,smoothstep(.05,.94,phase)))
+	var source: Vector3 = fruit.global_position
+	var cradle: Vector3 = resident.visual.to_global(Vector3(.34,.88,.44))
+	var destination := fixture.to_global(Vector3(.12,.66,.19))
+	if door == null:
+		var rim := fixture.to_local(resident.position)
+		var side := Vector2(rim.x,rim.z).normalized()*.17
+		destination = fixture.to_global(Vector3(side.x+(landed%2)*.055,.72,side.y))
+	resident.head_joint.rotation.x += .14*sin(PI*phase)
+	var receive := smoothstep(.07,.44,phase)
+	var offer := smoothstep(.47,.95,phase)
+	var above: Vector3 = source+resident.visual.global_basis.x*.22+Vector3.UP*.13
+	var roll := source.bezier_interpolate(above,cradle+Vector3.UP*.22,cradle,receive)
+	fruit.global_position = roll.lerp(destination,offer)+Vector3.UP*.12*sin(PI*offer)
+	var palm: Vector3 = fruit.global_position+resident.visual.global_basis*Vector3(.035,-.035,-.02)
+	pose_reaching_paw(resident.arms[1],palm,smoothstep(.03,.29,phase)*(1.0-smoothstep(.86,1.0,phase)),2.45)
 
 func update_picked_orange_pile() -> void:
 	var count: int = mini(home.leisure.count(resident,"oranges"),FacilityArt.PILE_ORANGES.size())
@@ -2541,7 +2854,7 @@ func update_picked_orange_pile() -> void:
 		picked_orange_pile = FacilityArt.orange_pile(resident.orange_pile_mount)
 	if timer > 0.0 and not queue.is_empty() and queue[0] == DROP_ORANGES:
 		var space: int = home.orange_dropoff(resident,slot).get("space",0)
-		pose_dropping_oranges(picked_orange_pile,count,mini(count,space),slot,1.0-timer/PICKUP_SECONDS)
+		pose_dropping_oranges(picked_orange_pile,count,mini(count,space),slot,1.0-timer/orange_delivery_seconds)
 	else:
 		show_pile_oranges(picked_orange_pile,count)
 
@@ -2662,6 +2975,7 @@ func sit_at_picnic_table() -> void:
 
 func picnic_plate(shared: bool) -> Node3D:
 	var plate := Node3D.new()
+	plate.name = "PicnicPlate"
 	plate.position = Vector3(0,.68,.44)
 	resident.visual.add_child(plate)
 	Art.disc(plate,Vector3.ZERO,Vector3(.39 if shared else .24,.033,.24),"f1dfc1")
@@ -2669,6 +2983,46 @@ func picnic_plate(shared: bool) -> Node3D:
 		Art.oval(plate,Vector3(x,.026,-.047),Vector3(.10,.06,.09),"bb9069")
 		Art.oval(plate,Vector3(x,.029,.045),Vector3(.13,.05,.064),"a75434")
 	return plate
+
+func pose_grilling() -> void:
+	var elapsed := 2.8-timer
+	var portion := 0 if elapsed < 1.32 else 1
+	var phase := clampf((elapsed-1.32*portion)/1.32,0.0,1.0)
+	var morsel: Node3D = picnic_cooking.get_child(2 if portion == 0 else 5)
+	var side := -.095 if outing_partner != null else 0.0
+	var rest := Vector3(-.075,0,.14) if portion == 0 else Vector3(.14,.034,.135)
+	var on_grill := picnic_cooking.to_global(rest)
+	var on_plate := picnic_serving.to_global(Vector3(side,.034,-.047 if portion == 0 else .045))
+	var lift := smoothstep(.20,.38,phase)
+	var serve := smoothstep(.41,.83,phase)
+	var piece := on_grill.lerp(on_plate,serve)+Vector3.UP*(.17*lift*(1.0-smoothstep(.50,.83,phase)))
+	morsel.global_position = piece
+	morsel.rotation.z = -.28+PI*lift if portion == 0 else .9*lift
+	morsel.visible = phase < .84
+	for i in range(1,picnic_serving.get_child_count()):
+		picnic_serving.get_child(i).visible = (i-1)%2 < portion or ((i-1)%2 == portion and phase >= .84)
+	if portion > 0: picnic_cooking.get_child(2).hide()
+	var tip: Vector3 = resident.visual.to_global(Vector3(-.18,.78,.52)).lerp(piece+Vector3.UP*.035,smoothstep(.0,.20,phase)*(1.0-smoothstep(.86,1.0,phase)))
+	food.rotation = Vector3(.13-.44*lift*(1.0-serve),.1,.1*lift)
+	food.global_position = tip-food.global_basis*Vector3(0,0,.275)
+	pose_reaching_paw(resident.arms[0],food.global_position,1.0,2.55)
+	pose_reaching_paw(resident.arms[1],picnic_serving.to_global(Vector3(.12,0,0)),1.0,2.35)
+	resident.head_joint.rotation.x += .14
+
+func pose_picnic_meal() -> void:
+	var elapsed := visit_seconds(Facilities.PICNIC)-timer
+	var half := visit_seconds(Facilities.PICNIC)*.5
+	var index := 1 if elapsed < half else 2
+	var phase := clampf(fposmod(elapsed,half)/half,0.0,1.0)
+	var bite: Node3D = food.get_child(index)
+	var rest := Vector3(0,.026,-.047) if index == 1 else Vector3(0,.029,.045)
+	var lift := smoothstep(.12,.50,phase)*(1.0-smoothstep(.68,.96,phase))
+	bite.global_position = food.to_global(rest).lerp(mouth_position(),lift)
+	bite.visible = phase < .70
+	if index == 2: food.get_child(1).hide()
+	pose_reaching_paw(resident.arms[0],food.to_global(Vector3(-.10,0,0)),1.0,2.35)
+	pose_reaching_paw(resident.arms[1],bite.global_position,1.0-smoothstep(.67,.94,phase),2.4)
+	resident.head_joint.rotation.x += .08*lift
 
 func can_watch_sunset(day: int) -> bool:
 	return chooses_own_activities and not home.is_player_controlled(resident) and sunset_attended_day != day and not slot.has("sunset") \
@@ -2813,6 +3167,10 @@ func clear_sunset_pose() -> void:
 		sunset_leaning = false
 
 func route_to_slot(target: Dictionary, activity: String) -> bool:
+	if target.get("activity") == "Flying fox":
+		var frame: Node3D = home.editor.nodes[target.key]
+		target = fox_path_at(target,frame.to_global(Vector3(0,0,Playground.CABLE_START.z)))
+		activity = "Walking to the flying fox ladder"
 	if not route_to(home.editor.center(target.at),activity):
 		return false
 	slot = target
@@ -2928,39 +3286,150 @@ func tick_counter_line(delta: float) -> bool:
 		resident.visual.rotation.y = atan2(ahead.x,ahead.z)
 	return true
 
+const BAG_HAND := Vector3(.105,-.39,.065)
+const PACK_BAG_SECONDS := 1.75
+
+func takeaway_bag(groceries := false) -> Node3D:
+	var bag := Node3D.new()
+	bag.name = "TakeawayBag"
+	resident.visual.add_child(bag)
+	# The origin sits on the handle. The open top lets the customer retrieve the same item.
+	Art.box(bag,Vector3(0,-.27,0),Vector3(.28,.025,.20),"95623e")
+	for x: float in [-.134,.134]:
+		Art.box(bag,Vector3(x,-.16,0),Vector3(.012,.22,.20),"bf8e5f")
+	for z: float in [-.095,.095]:
+		Art.box(bag,Vector3(0,-.16,z),Vector3(.28,.22,.012),"dfa971")
+	for x: float in [-.058,.058]:
+		Art.box(bag,Vector3(x,-.029,0),Vector3(.013,.075,.017),"9b7049")
+	Art.box(bag,Vector3.ZERO,Vector3(.126,.014,.017),"9b7049")
+	Art.box(bag,Vector3(0,-.16,.104),Vector3(.115,.09,.009),"fff0ce")
+	Art.box(bag,Vector3(0,-.16,.110),Vector3(.05,.023,.007),"d98072")
+	var item: Node3D
+	if groceries:
+		item = FacilityArt.grocery_item(bag,"Apples")
+	else:
+		item = Node3D.new()
+		bag.add_child(item)
+		Art.oval(item,Vector3.DOWN*.029,Vector3(.18,.061,.16),"dc9a55")
+		Art.disc(item,Vector3.ZERO,Vector3(.18,.026,.16),"88523c")
+		Art.disc(item,Vector3.UP*.016,Vector3(.19,.012,.17),"86a77c")
+		Art.oval(item,Vector3.UP*.023,Vector3(.18,.071,.16),"efb674")
+	item.name = "PackedItem"
+	item.position = Vector3.DOWN*.15
+	return bag
+
+func carry_purchased_bag(bag: Node3D, handle: Vector3) -> void:
+	bag.reparent(resident.arms[1])
+	stand_departure_bag = bag
+	var pose := func(_elapsed: float):
+		if queue.is_empty() or _elapsed == 0.0:
+			var paw: Node3D = resident.arms[1]
+			paw.basis = Basis(Vector3.RIGHT,-.71)
+			var upright: Basis = resident.visual.global_basis
+			bag.global_transform = Transform3D(upright,paw.to_global(BAG_HAND)-upright*handle)
+	pose.call(0.0)
+	var departure := bag.create_tween()
+	departure.tween_method(pose,0.0,1.0,2.0)
+	departure.tween_property(bag,"scale",Vector3.ONE*.01,.20)
+	departure.tween_callback(bag.queue_free)
+
+func hold_takeaway_bag() -> void:
+	var paw: Node3D = resident.arms[1]
+	paw.basis = Basis(Vector3.RIGHT,-.77)
+	food.global_transform = Transform3D(resident.visual.global_basis,paw.to_global(BAG_HAND))
+
 func plan_takeaway() -> void:
-	food = Node3D.new()
-	food.name = "TakeawayBag"
-	resident.visual.add_child(food)
-	Art.box(food,Vector3(.26,.47,.30),Vector3(.20,.24,.14),"d8a36c")
-	Art.box(food,Vector3(.26,.595,.30),Vector3(.20,.027,.10),"bb8958")
-	Art.box(food,Vector3(.26,.49,.373),Vector3(.10,.08,.007),"fff0ce")
-	Art.box(food,Vector3(.26,.49,.378),Vector3(.048,.021,.008),"d98072")
+	food = stand_bag if is_instance_valid(stand_bag) else takeaway_bag()
+	stand_bag = null
+	hold_takeaway_bag()
 	var benches: Array[Dictionary] = []
 	for seat: Dictionary in home.outdoor_meal_seats(false):
 		if home.bench_seat_free(home.editor.nodes[seat.key],seat.bench_index,resident):
 			benches.append({"name":"a park bench","at":home.editor.center(seat.at),"slot":seat})
 	if route_to_service(benches):
 		message = "Carrying takeaway to a park bench"
-	elif not route_to(home.outdoor_spot(resident.position),"Finding a place to eat takeaway"):
+	else:
+		var away: Vector3 = -resident.visual.global_basis.z.normalized()
+		var origin: Vector3 = resident.position
+		for direction: float in [0.0,-PI/2,PI/2,PI]:
+			var spot: Vector3 = home.outdoor_spot(origin+away.rotated(Vector3.UP,direction)*1.6)
+			var cell: Vector2i = home.editor.cell_at(spot)
+			var clear := true
+			for x in range(-2,3):
+				for z in range(-2,3):
+					var tile := cell+Vector2i(x,z)
+					if home.forest_bounds.has(tile) and home.forest_bounds[tile].grow(.55).has_point(spot+Vector3.UP*.85):
+						clear = false
+			if clear and route_to(spot,"Finding a place to eat takeaway"):
+				return
+		if route_to(home.outdoor_spot(origin),"Finding a place to eat takeaway"):
+			return
 		begin_use()
+
+func pose_ticket_handoff(progress: float) -> void:
+	var worker: CharacterBody3D = home.serving_worker(visit_id)
+	if worker == null: return
+	var counter: Node3D = home.editor.nodes.get(counter_line.get("key"))
+	if counter == null: return
+	worker.visual_base.position.y = home.editor.walking_rise(worker.position)
+	resident.visual_base.position.y = home.editor.walking_rise(resident.position)
+	var take := smoothstep(.13,.91,progress)
+	var forward: Vector3 = resident.visual.global_basis.z.normalized()
+	var offered := counter.global_position+Vector3.UP*.99-forward*.07
+	var shoulder: Vector3 = worker.arms[0].global_position
+	offered = shoulder+(offered-shoulder).limit_length(.67*worker.visual.global_basis.get_scale().y)
+	var held: Vector3 = resident.visual.to_global(Vector3(.16,.89,.57))
+	var ticket := offered.lerp(held,take)+Vector3.UP*.06*sin(PI*take)
+	var viewer: Vector3 = resident.visual.to_global(Vector3(0,1.27,.12))
+	var facing := Basis.looking_at(ticket.direction_to(viewer),Vector3.UP,true)
+	var pose := Transform3D(facing,ticket)
+	var left := pose*Vector3(-.14,-.09,-.056)
+	var right := pose*Vector3(.14,-.09,-.056)
+	pose_reaching_paw(worker.arms[0],left,1.0-smoothstep(.61,.94,progress),2.35)
+	pose_reaching_paw(resident.arms[1],right,smoothstep(.10,.62,progress),2.35)
+	food.global_transform = pose
+
+func leave_ticket_counter() -> void:
+	leave_counter_line()
+	service_call = ""
+	collecting_ticket = false
+	resident.arms[1].basis = Basis.from_euler(Vector3(-.85,0,0))
+	food.transform = Transform3D(Basis.from_euler(Vector3(.85,0,-.20)),Vector3(.105,-.39,.065))
+	var worker: CharacterBody3D = home.serving_worker(visit_id)
+	if worker != null: worker.arms[0].basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+	if not route_to_cinema_seat():
+		finish(false)
+
+func pose_counter_bag(progress: float) -> void:
+	var worker: CharacterBody3D = home.serving_worker(stand_visit)
+	if worker == null: return
+	worker.visual_base.position.y = home.editor.walking_rise(worker.position)
+	resident.visual_base.position.y = home.editor.walking_rise(resident.position)
+	var cart: Node3D = home.editor.nodes[home.stands[stand_visit].key]
+	var packed := cart.to_global(Vector3(-.10,1.10,.10))
+	var paw: Node3D = resident.arms[1]
+	paw.basis = Basis(Vector3.RIGHT,-.77)
+	var grip := paw.to_global(BAG_HAND)
+	var offer := smoothstep(.43,.96,progress)
+	var at := packed.lerp(grip,offer)
+	at.y = lerpf(packed.y,grip.y,smoothstep(.65,1.0,offer))+.12*sin(PI*offer)
+	stand_bag.global_transform = Transform3D(resident.visual.global_basis,at)
+	var product := stand_bag.get_node("PackedItem") as Node3D
+	var pack := smoothstep(.04,.43,progress)
+	product.position = Vector3(-.15,.13,0).lerp(Vector3.DOWN*.15,pack)+Vector3.UP*.11*sin(PI*pack)
+	pose_reaching_paw(worker.arms[1],product.global_position,1.0-smoothstep(.40,.55,progress),2.4)
+	pose_reaching_paw(worker.arms[0],at,1.0-smoothstep(.67,.90,progress),2.4)
+	pose_reaching_paw(paw,at,smoothstep(.49,.81,progress),2.4,-.77)
 
 func begin_takeaway_meal() -> void:
 	if not slot.is_empty():
 		var bench: Node3D = home.editor.nodes[slot.key]
-		resident.sit(home.bench_seat(bench,slot.bench_index))
-		resident.visual.rotation.y = bench.rotation.y
+		resident.perch(home.bench_seat(bench,slot.bench_index),bench.rotation.y)
 		var id: String = home.amenity_id(slot.key)
 		if id != takeaway_bench_id:
 			takeaway_bench_id = id
 			home.record_amenity_use(slot.key)
-	takeaway_bite = Node3D.new()
-	food.add_child(takeaway_bite)
-	Art.oval(takeaway_bite,Vector3.DOWN*.029,Vector3(.16,.061,.14),"dc9a55")
-	Art.disc(takeaway_bite,Vector3.ZERO,Vector3(.16,.026,.14),"88523c")
-	Art.disc(takeaway_bite,Vector3.UP*.016,Vector3(.168,.012,.15),"86a77c")
-	Art.oval(takeaway_bite,Vector3.UP*.023,Vector3(.16,.071,.14),"efb674")
-	takeaway_bite.position = Vector3(-.23,.53,.38)
+	takeaway_bite = food.get_node("PackedItem")
 	timer = ACTIVITY_SECONDS["Eat"]
 	message = "Eating takeaway on the park bench" if resident.sitting else "Eating takeaway"
 
@@ -2977,8 +3446,73 @@ func plan_boba_walk() -> void:
 
 func pose_boba() -> void:
 	var paw: Node3D = resident.arms[1]
-	paw.rotation.x = -.95
-	food.rotation.x = -paw.rotation.x-resident.body.rotation.x
+	paw.basis = Basis(Vector3.RIGHT,-.95)
+	food.transform = Transform3D(Basis(Vector3.RIGHT,.95-resident.body.rotation.x),BobaOrder.GRIP)
+	var beat := fmod(BOBA_SECONDS-boba_remaining,2.0)
+	var sip := smoothstep(.20,.68,beat)*(1.0-smoothstep(1.16,1.70,beat))
+	food.get_node("Tea").scale.y = maxf(.01,boba_remaining/BOBA_SECONDS)
+	if sip > 0.0:
+		var mouth: Vector3 = resident.head_space.to_global(resident.head_point(.025,1.015))
+		var tip := food.to_global(Vector3(.035,.210,0))
+		var held := food.global_transform
+		held.origin += (mouth-tip)*sip
+		pose_reaching_paw(paw,held.origin,sip,2.4,-.95)
+		food.global_transform = held
+
+func plan_boba_disposal() -> void:
+	boba_remaining = 0.0
+	waypoints.clear()
+	slot = {}
+	timer = 0.0
+	message = "Carrying an empty boba cup"
+	var shortest := INF
+	for key: Vector4i in home.editor.pieces:
+		var item: Array = home.editor.pieces[key]
+		var at: Vector3
+		var bin: Node3D
+		if item[0] == Facilities.BOBA_CART:
+			var front = home.stands[item[2]].front
+			if front == null:
+				continue
+			at = front
+			bin = home.editor.nodes[key].get_node("CupBin")
+		elif item[0] in Facilities.BINS:
+			at = home.editor.center(Vector2i(key.y,key.z))
+			bin = home.editor.nodes[key]
+		else:
+			continue
+		var walk := route_between(resident.position,at)
+		var seconds: float = home.walk_seconds(resident.position,walk)
+		if seconds < shortest:
+			shortest = seconds
+			slot = {"bin":bin,"key":key}
+			waypoints = walk
+	if not slot.is_empty():
+		message = "Taking the boba cup to the bin"
+
+func tick_boba_disposal(delta: float) -> void:
+	if slot.is_empty():
+		resident.walk(Vector3.ZERO,delta)
+		pose_boba()
+		return
+	if walk_route(delta):
+		if is_instance_valid(food):
+			pose_boba()
+		return
+	var bin: Node3D = slot.bin
+	var opening: Vector3 = bin.get_node("BinOpening").global_position
+	resident.walk(Vector3.ZERO,delta)
+	resident.visual.rotation.y = atan2(opening.x-resident.position.x,opening.z-resident.position.z)
+	pose_boba()
+	timer += delta
+	var release := smoothstep(0.0,CINEMA_DISCARD_SECONDS,timer)
+	food.global_position = food.global_position.lerp(opening+Vector3.UP*.13,release) + Vector3.UP*.24*sin(PI*release)
+	if timer >= CINEMA_DISCARD_SECONDS:
+		FacilityArt.Bins.drop_bag(bin,food)
+		food = null
+		var room = home.graph.fixture_rooms.get(slot.key)
+		home.recycling.record_waste(home.recycling.property_ids.get(room,""))
+		finish(true)
 
 func tick_boba_order(delta: float) -> void:
 	var operator := boba_order.worker
@@ -3022,6 +3556,12 @@ func plan() -> void:
 	manual_seat = null
 	resident.stand()
 	var action := queue[0]
+	if action == Toys.PLAY:
+		var target := toy_destination()
+		if target.is_empty() or not route_to_slot(target,"Walking to the toys"):
+			finish(false)
+			activity_error = "No reachable toy is free."
+		return
 	if action in [WATER_PLANTER,WATCH_GARDEN,WATCH_SUNSET]:
 		finish(false)
 		return
@@ -3046,7 +3586,10 @@ func plan() -> void:
 		if not is_instance_valid(food):
 			food = FacilityArt.boba_cup(resident.arms[1],BobaOrder.GRIP)
 		pose_boba()
-		plan_boba_walk()
+		if boba_remaining <= 0.0:
+			plan_boba_disposal()
+		else:
+			plan_boba_walk()
 		return
 	if action.begins_with(FACILITY):
 		plan_facility(action.trim_prefix(FACILITY))
@@ -3109,17 +3652,10 @@ func plan() -> void:
 		"Eat":
 			if morning_action != "Eat" and (home.leisure.count(resident,"produce") > 0 or home.leisure.count(resident,"pastries") > 0):
 				var meal := "produce" if home.leisure.count(resident,"produce") > 0 else "pastries"
-				var room = home.bed_plot(bed_id)
-				var target: Vector3 = home.outdoor_spot(resident.position)
-				if room != null:
-					for table_kind in home.Routes.MEAL_TABLES:
-						var table: Dictionary = room.slots.get(table_kind,{})
-						if not table.is_empty():
-							target = home.editor.center(table.at)
-							break
-				if route_to(target,"Finding a place to eat"):
-					carried_meal = meal
+				carried_meal = meal
+				if carry_meal_to_seat() or route_to(home.outdoor_spot(resident.position),"Finding a place to eat"):
 					return
+				carried_meal = ""
 			var residence = home.bed_plot(bed_id)
 			if residence != null:
 				for id: String in residence.fridges:
@@ -3236,6 +3772,116 @@ func plan() -> void:
 func can_start_direct_action() -> bool:
 	return timer <= 0 and using_fridge.is_empty() and checkout_plot < 0 and not groceries
 
+func toy_available(target: Dictionary) -> bool:
+	return not home.routines.values().any(func(other):
+		return (other != self and not other.queue.is_empty() and other.queue[0] == Toys.PLAY
+			and (other.slot.get("key") == target.key or other.slot.get("at") == target.at)))
+
+func toy_destination(limit := INF) -> Dictionary:
+	var nearest := limit*limit
+	var choice := {}
+	for spots: Array in home.graph.toy_spots.values():
+		for target: Dictionary in spots:
+			var at: Vector3 = home.editor.center(target.at)
+			var distance := resident.position.distance_squared_to(at)
+			if distance < nearest and toy_available(target) and not route_between(resident.position,at).is_empty():
+				nearest = distance
+				choice = target
+	return choice
+
+func reset_toy_pose() -> void:
+	if is_instance_valid(playing_toy):
+		playing_toy.transform = Transform3D.IDENTITY
+		resident.animate_walk(false,0.0)
+		resident.visual.position = Vector3.ZERO
+		resident.head_joint.rotation.z = 0.0
+		for arm: Node3D in resident.arms:
+			arm.scale = Vector3.ONE
+			arm.rotation.y = 0.0
+			arm.rotation.z = 0.0
+	toy_contact = false
+	toy_elapsed = 0.0
+	toy_pull = Vector2.ZERO
+	toy_keys = Vector2.ZERO
+	toy_shape = Vector2.ZERO
+
+func find_toy_contact() -> bool:
+	var at: Vector2i = home.editor.cell_at(resident.position)
+	for approach: Dictionary in home.graph.toy_spots.get(slot.key,[]):
+		if approach.at == at and home.can_cross_room(resident,at,approach.face):
+			slot = approach
+			var toward := playing_toy.get_parent_node_3d().global_position-resident.global_position
+			resident.visual.rotation.y = atan2(toward.x,toward.z)
+			toy_contact = true
+			return true
+	return false
+
+func pose_toy(elapsed: float) -> void:
+	var fixture := playing_toy.get_parent_node_3d()
+	var kind: String = home.editor.pieces[slot.key][0]
+	var slime := kind == Toys.SLIME
+	var forward: Vector3 = resident.visual.basis.z.normalized()
+	var side: Vector3 = resident.visual.basis.x.normalized()
+	var engage := smoothstep(.05,.62,elapsed)*(1.0-smoothstep(4.85,Toys.SECONDS,elapsed))
+	var play := smoothstep(.61,1.18,elapsed)*(1.0-smoothstep(4.06,4.70,elapsed))
+	if manual_toy:
+		engage = smoothstep(0.0,.38,elapsed)
+		play = engage
+	var beat := sin((elapsed-1.15)*TAU*1.55)
+	var squeeze := play*pow(maxf(0.0,beat),2.0)
+	var pull := 0.0
+	var knead := 0.0
+	if manual_toy:
+		squeeze = maxf(0.0,toy_shape.y)*engage
+		pull = maxf(0.0,-toy_shape.y)*engage
+		knead = toy_shape.x*engage
+	var reach := clampf(forward.dot(fixture.global_position-resident.global_position)-.64,.11,.27)
+	resident.visual.position = forward*(reach*engage) + Vector3.UP*(resident.visual.position.y+.045*squeeze)
+	resident.body.rotation.x += (.12 if slime else .035)*engage-.14*pull
+	resident.head_joint.rotation.x += (.19 if slime else .10)*engage-.14*squeeze-.22*pull
+	resident.head_joint.rotation.z = .15*play*sin(elapsed*2.1)
+	resident.pose_ears(fposmod(elapsed,1.5)-.15,.30*play)
+	var contact := fixture.global_position
+	if slime:
+		var stretch := play*smoothstep(0.0,1.0,sin((elapsed-1.1)*TAU*.72))
+		var poke := play*pow(maxf(0.0,-sin((elapsed-1.1)*TAU*.72)),3.0)
+		if manual_toy:
+			stretch = pull
+			poke = squeeze
+		playing_toy.scale = Vector3(1.0+.30*poke-.33*stretch+.34*absf(knead),1.0-.24*poke+1.95*stretch,1.0+.26*poke-.33*stretch-.24*absf(knead))
+		playing_toy.position = fixture.global_basis.inverse()*(side*.095*knead) + Vector3.UP*.077*(1.0-playing_toy.scale.y)
+		var lean: float = knead*(.30+.34*stretch)
+		playing_toy.rotation = fixture.global_basis.inverse()*(forward*lean + Vector3.UP*knead*.44)
+		contact = playing_toy.to_global(Vector3.UP*.185)
+		pose_reaching_paw(resident.arms[0],contact-side*.057,engage,2.05)
+		pose_reaching_paw(resident.arms[1],contact+side*.075-forward*.061,engage*(.40+.60*maxf(stretch,absf(knead))),2.05)
+		return
+	var hug := kind in Toys.STUFFIES
+	if manual_toy:
+		play *= smoothstep(0.0,.20,toy_shape.length())
+	var chest: Vector3 = resident.visual.to_global(Vector3(0,.49,.54 if hug else .62))
+	if manual_toy:
+		chest = resident.visual.to_global(Vector3(.16,.51,.68 if hug else .79))
+		chest.y = maxf(chest.y,contact.y+.10)
+		if hug:
+			var cuddle := maxf(squeeze,pull)
+			chest += Vector3.UP*.17*cuddle-forward*.19*cuddle-side*.08*cuddle
+			resident.head_joint.rotation.z -= .19*cuddle
+	playing_toy.global_position = contact.lerp(chest+Vector3.UP*(.045*squeeze+.079*pull)+side*.10*knead,play)
+	var facing := float(resident.visual.rotation.y)-fixture.global_rotation.y
+	var turn := lerp_angle(0.0,facing+(PI if manual_toy else 0.0),play)
+	var tilt := .18*play*sin(elapsed*(3.6 if hug else 5.0))
+	if manual_toy:
+		tilt = -.31*knead
+	if hug:
+		pull *= .22
+	playing_toy.rotation = Vector3((-.24 if manual_toy else .19)*play,turn,tilt)
+	playing_toy.scale = Vector3(1.0+.20*squeeze-.24*pull,1.0-(.16 if hug else .48)*squeeze+.62*pull,1.0+.12*squeeze-.21*pull)
+	contact = playing_toy.global_position + Vector3.UP*.13
+	for index in resident.arms.size():
+		var spread := lerpf(.112,.072,squeeze)+.023*pull
+		pose_reaching_paw(resident.arms[index],contact+side*spread*(-1 if index == 0 else 1),engage,2.05)
+
 func appliance_free(key: Vector4i) -> bool:
 	return not home.routines.values().any(func(other): return other.cook_slot.get("key") == key)
 
@@ -3253,11 +3899,236 @@ func meal_fullness() -> float:
 		return snack_fullness()
 	return 100.0
 
+func mouth_position() -> Vector3:
+	return resident.head_space.to_global(resident.head_point(.025,1.015))
+
 func pose_bite(elapsed: float) -> void:
-	var bite := pow(maxf(0.0,sin(elapsed*6.5)),4.0)
-	resident.arms[1].rotation.x = -.54 - .86*bite
-	resident.head_joint.rotation.x += .15*bite
-	food.position = Vector3(.22,.61,.37).lerp(Vector3(.10,.80,.49),bite)
+	var beat := fposmod(maxf(0.0,elapsed-.25),1.03)
+	var lift := maxf(smoothstep(.04,.40,beat)*(1.0-smoothstep(.54,.92,beat)),1.0-smoothstep(.23,.56,timer))
+	resident.head_joint.rotation.x += .09*lift + .035*sin(beat*33.0)*smoothstep(.39,.52,beat)
+	var rest: Vector3 = resident.visual.to_global(Vector3(.22,.61,.37))
+	food.global_position = rest.lerp(mouth_position(),lift)
+	pose_reaching_paw(resident.arms[1],food.global_position,1.0,2.3)
+	if timer <= .23:
+		food.hide()
+
+func portion_grip(portion: Node3D) -> Vector3:
+	var size := portion.global_basis.get_scale()
+	var palm: Vector3 = resident.visual.global_basis.x.normalized()*.070
+	return portion.global_position+palm-Vector3.UP*minf(size.y*.46,.065)-resident.visual.global_basis.z.normalized()*minf(size.z*.36,.045)
+
+func tick_fridge_reach(delta: float) -> void:
+	var fixture: Node3D = home.editor.nodes.get(slot.get("key"))
+	var portion := ingredient if is_instance_valid(ingredient) else food
+	if fixture == null or not is_instance_valid(portion):
+		finish(false)
+		return
+	resident.walk(Vector3.ZERO,delta)
+	var toward := fixture.global_position-resident.global_position
+	resident.visual.rotation.y = atan2(toward.x,toward.z)+.78
+	fridge_reach = maxf(0.0,fridge_reach-delta)
+	resident.visual_base.position.y = home.editor.walking_rise(resident.position)
+	var elapsed := .92-fridge_reach
+	var open := smoothstep(.12,.36,elapsed)*(1.0-smoothstep(.62,.82,elapsed))
+	var door := fixture.get_node_or_null("FridgeDoor") as Node3D
+	if door != null:
+		door.rotation.y = -3.04*open
+		var handle := door.find_child("Handle",true,false) as Node3D
+		if handle != null:
+			var touch := smoothstep(0.0,.12,elapsed)*(1.0-smoothstep(.82,.92,elapsed))
+			var release := .78*smoothstep(.29,.38,elapsed)*(1.0-smoothstep(.57,.68,elapsed))
+			pose_reaching_paw(resident.arms[0],handle.global_position,touch*(1.0-release),2.35)
+	var pickup := smoothstep(.30,.71,elapsed)
+	var grip: Vector3 = resident.visual.to_global(MEAL_CARRY_GRIP)
+	portion.visible = elapsed > .19
+	var shelf := Vector3(.12,.71,.23)
+	if home.editor.pieces[slot.key][0] == Facilities.GLASS_DOOR_FRIDGE:
+		shelf = Vector3(.12,.59,.19)
+	portion.global_position = fixture.to_global(shelf).lerp(grip,pickup)
+	pose_reaching_paw(resident.arms[1],portion_grip(portion),smoothstep(.04,.32,elapsed),2.2)
+
+func pose_kitchen_transfer(elapsed: float) -> void:
+	resident.visual_base.position.y = home.editor.walking_rise(resident.position)
+	var grip: Vector3 = resident.visual.to_global(MEAL_CARRY_GRIP)
+	var tray: Vector3 = kitchen.prop.global_position
+	if is_instance_valid(ingredient):
+		var place := smoothstep(.03,.62,elapsed)
+		ingredient.global_position = grip.lerp(tray,place)+Vector3.UP*.08*sin(PI*place)
+		pose_reaching_paw(resident.arms[1],portion_grip(ingredient),1.0,2.35)
+		if place < 1.0:
+			kitchen.prop.hide()
+		else:
+			ingredient.hide()
+			ingredient.queue_free()
+			ingredient = null
+	if elapsed < Kitchen.SECONDS-.70: return
+	if not is_instance_valid(food):
+		food = Kitchen.bite(resident.visual,kitchen.kind)
+	var take := smoothstep(Kitchen.SECONDS-.70,Kitchen.SECONDS-.08,elapsed)
+	food.global_position = tray.lerp(grip,take)+Vector3.UP*.09*sin(PI*take)
+	kitchen.prop.hide()
+	pose_reaching_paw(resident.arms[1],portion_grip(food),1.0,2.35)
+
+func set_home_plate(table_key: Vector4i, tile: Vector2i) -> void:
+	var table: Node3D = home.editor.nodes[table_key]
+	var edge: Vector3 = resident.position-home.editor.center(tile)
+	edge.y = 0.0
+	var spot: Vector3 = home.editor.center(tile) + edge.normalized()*.18
+	spot.y = table.global_position.y + home.editor.surface_height(home.editor.pieces[table_key][0])
+	home_plate = Node3D.new()
+	home_plate.name = "HomeMealPlate"
+	table.add_child(home_plate,true)
+	home_plate_rest = table.to_local(spot)
+	Art.disc(home_plate,Vector3.UP*.013,Vector3(.255,.026,.255),"e6d6be")
+	Art.disc(home_plate,Vector3.UP*.026,Vector3(.205,.014,.205),"fff2db")
+	food.reparent(home_plate)
+	pose_home_meal(0.0)
+
+func pose_home_meal(elapsed: float) -> void:
+	var place := 1.0-smoothstep(0.0,.42,elapsed)
+	home_plate.position = home_plate_rest
+	home_plate.global_position = home_plate.global_position.lerp(resident.visual.to_global(Vector3(0,.57,.43)),place)
+	var stagger := .34 if is_instance_valid(outing_partner) and resident.resident_id > outing_partner.resident_id else 0.0
+	var bite := maxf(pow(maxf(0.0,sin(maxf(0.0,elapsed-.42-stagger)*6.5)),4.0),1.0-smoothstep(.23,.55,timer))
+	pose_reaching_paw(resident.arms[0],home_plate.to_global(Vector3(-.10,.02,.0)),place,2.3)
+	resident.arms[1].rotation.x = -.65-.28*place-.72*bite
+	resident.head_joint.rotation.x += .12*place+.16*bite
+	var serving := home_plate.to_global(Vector3.UP*(.034+food.scale.y*.5))
+	food.global_position = serving.lerp(mouth_position(),bite)
+	pose_reaching_paw(resident.arms[1],food.global_position,bite,2.3)
+	food.visible = timer > .23
+
+func pose_diner(type: String) -> void:
+	if not food.visible:
+		if food.has_meta("delivery_robot"):
+			var robot: Node3D = food.get_meta("delivery_robot").get_ref()
+			if is_instance_valid(robot):
+				var look: Vector3 = resident.visual.to_local(robot.global_position)
+				var glance := smoothstep(.05,.72,visit_seconds(type)-timer)
+				resident.body.rotation.y = -.76*glance
+				resident.head_joint.rotation.y = clampf(atan2(look.x,look.z),-1.0,-.55)*glance
+		return
+	var serving := food.get_node_or_null("Serving") as Node3D
+	if serving == null: return
+	var duration := visit_seconds(type)
+	var elapsed := duration-timer
+	if food.has_meta("delivery_start"):
+		if not food.has_meta("received_at"): food.set_meta("received_at",timer)
+		elapsed = float(food.get_meta("received_at"))-timer
+	var rest: Vector3 = resident.visual.to_global(Vector3(.02,.55,.44))
+	if type == Facilities.RESTAURANT or type == Facilities.SUSHI:
+		var table: Node3D = home.editor.nodes.get(Vector4i(0,slot.face.x,slot.face.y,1))
+		if is_instance_valid(table):
+			var toward := Vector3(resident.position.x-table.global_position.x,0,resident.position.z-table.global_position.z).normalized()
+			rest = table.global_position+toward*(.27 if type == Facilities.SUSHI else .17)
+			var surface := table.get_node_or_null("DiningSurface") as MeshInstance3D
+			if surface != null:
+				rest.y = surface.to_global(Vector3.UP*surface.get_aabb().end.y).y+.027
+			else:
+				rest.y += .767
+	var robot_tray := food.has_meta("delivery_robot")
+	var place := smoothstep(.04,.82 if robot_tray else .47,elapsed)
+	var start: Vector3 = food.get_meta("delivery_start") if food.has_meta("delivery_start") else resident.visual.to_global(Vector3(.12,.66,.40))
+	if type == Facilities.SUSHI:
+		rest += resident.visual.global_basis.x*.095*(1.0-smoothstep(.0,.32,timer))
+	food.global_position = start.lerp(rest,place)
+	if robot_tray:
+		resident.body.rotation.y = -.76*(1.0-place)
+		var side: Vector3 = resident.visual.global_basis.x.normalized()
+		food.global_position -= side*(.59*sin(PI*place))
+		food.global_position.y += .12*sin(PI*place)
+	var receiving := 1.0-smoothstep(.82 if robot_tray else .44,.97 if robot_tray else .61,elapsed)
+	pose_reaching_paw(resident.arms[0],food.global_position,receiving,2.35)
+	var look_at_plate := 1.0-smoothstep(.22,.69,elapsed)
+	if type == Facilities.RESTAURANT:
+		var waiter: Node3D = home.restaurant_waiter(visit_id)
+		if is_instance_valid(waiter):
+			var direction: Vector3 = resident.visual.to_local(waiter.global_position)
+			resident.head_joint.rotation.y += clampf(atan2(direction.x,direction.z),-.58,.58)*look_at_plate
+		resident.head_joint.rotation.x += .19*sin(PI*place)
+	elif type == Facilities.SUSHI:
+		var direction: Vector3 = resident.visual.to_local(start)
+		resident.head_joint.rotation.y += clampf(atan2(direction.x,direction.z),-.64,.64)*look_at_plate
+		pose_reaching_paw(resident.arms[0],food.global_position,maxf(receiving,smoothstep(.05,.13,timer)*(1.0-smoothstep(.32,.44,timer))),2.3)
+	var stagger := .28 if outing_partner != null and resident.resident_id > outing_partner.resident_id else 0.0
+	var beat := fposmod(maxf(0.0,elapsed-.56-stagger),1.66)
+	var bite := smoothstep(.18,.67,beat)*(1.0-smoothstep(.86,1.32,beat))
+	var last := 1.0-smoothstep(.36,.88,timer)
+	bite = maxf(bite,last)
+	resident.head_joint.rotation.x += .13*bite
+	var dish := food.global_position+Vector3.UP*.04
+	serving.global_position = dish.lerp(mouth_position(),bite)
+	serving.visible = timer > .30
+	var grasp := smoothstep(0.0,.18,beat)*(1.0-smoothstep(1.32,1.61,beat))
+	pose_reaching_paw(resident.arms[1],serving.global_position,maxf(grasp,last)*smoothstep(.05,.29,timer),2.3)
+	var drink := food.get_node_or_null("Drink") as Node3D
+	if drink != null:
+		var sip := smoothstep(1.65,2.14,elapsed)*(1.0-smoothstep(2.48,2.95,elapsed))
+		drink.rotation.x = -.50*sip
+		var rim := drink.global_basis*Vector3(0,.063,-.026)
+		drink.global_position = (food.global_position+resident.visual.basis.x*.14+Vector3.UP*.083).lerp(mouth_position()-rim,sip)
+		var grip := smoothstep(1.40,1.65,elapsed)*(1.0-smoothstep(2.95,3.15,elapsed))
+		if elapsed > .55: pose_reaching_paw(resident.arms[0],drink.global_position,grip,2.3)
+		if sip > .12:
+			serving.global_position = dish
+			resident.arms[1].basis = Basis.from_euler(Vector3(-.48,0,0))
+
+func pose_shared_pastry() -> void:
+	var elapsed := visit_seconds(Facilities.PASTRIES)-timer
+	var paired := is_instance_valid(outing_partner)
+	var giver: bool = paired and resident.resident_id < outing_partner.resident_id
+	var roll := food.get_node("Roll") as Node3D
+	var end := food.get_node("TornEnd") as Node3D
+	var rest: Vector3 = resident.visual.to_global(Vector3(.12,.68,.43))
+	var piece: Vector3 = resident.visual.to_global(Vector3(-.18,.69,.44))
+	if paired and elapsed < 1.54:
+		var baker = resident if giver else outing_partner
+		var friend = outing_partner if giver else resident
+		var start: Vector3 = baker.visual.to_global(Vector3(.08,.70,.47))
+		var finish_at: Vector3 = friend.visual.to_global(Vector3(.12,.68,.43))
+		var toward := start.direction_to(finish_at)
+		var split := smoothstep(.13,.55,elapsed)
+		var offer := smoothstep(.46,1.51,elapsed)
+		var shared := (start+toward*(.10+.14*split)).lerp(finish_at,offer)+Vector3.UP*.09*sin(PI*offer)
+		if giver:
+			rest = start.lerp(rest,smoothstep(1.26,1.54,elapsed))
+			pose_reaching_paw(resident.arms[0],shared,1.0-smoothstep(.92,1.28,elapsed),2.4)
+			pose_reaching_paw(resident.arms[1],rest,1.0,2.3)
+		else:
+			rest = shared
+			pose_reaching_paw(resident.arms[1],shared,smoothstep(.54,1.12,elapsed),2.4)
+	var tear := smoothstep(1.54,1.87,elapsed) if paired else smoothstep(.18,.68,elapsed)
+	var bite_time := elapsed+(.12 if giver else 0.0)
+	var first_bite := smoothstep(1.86,2.15,bite_time) if paired else smoothstep(.75,1.13,bite_time)
+	var last_bite := smoothstep(2.83,3.55,bite_time)
+	var mouth: Vector3 = mouth_position()+resident.visual.global_basis.z*.032
+	roll.global_position = rest.lerp(mouth,last_bite)
+	roll.scale = Vector3.ONE*lerpf(1.0,.60,smoothstep(2.55,3.45,elapsed))
+	roll.visible = timer > .27
+	var edge: Vector3 = rest+resident.visual.global_basis.x*.113
+	end.global_position = edge.lerp(piece,tear).lerp(mouth,first_bite)
+	end.visible = bite_time < (2.29 if paired else 1.30)
+	if not paired or elapsed >= 1.54:
+		pose_reaching_paw(resident.arms[0],end.global_position+resident.visual.global_basis*Vector3(-.025,-.036,0),tear*(1.0-smoothstep(2.18 if paired else 1.22,2.46 if paired else 1.55,elapsed)),2.4)
+		pose_reaching_paw(resident.arms[1],roll.global_position+resident.visual.global_basis*Vector3(.025,-.033,0),smoothstep(.00,.16,elapsed)*smoothstep(.02,.27,timer),2.4)
+	resident.head_joint.rotation.x += .09*(last_bite+sin(elapsed*22.0)*first_bite*.24)
+
+func pose_movie_popcorn() -> void:
+	var elapsed := visit_seconds(Facilities.MOVIE_NIGHT)-timer
+	var turn := fposmod(elapsed+slot.index*1.55,3.10)
+	var reach := smoothstep(.15,.75,turn)*(1.0-smoothstep(1.12,1.85,turn))
+	var bite := smoothstep(.76,1.25,turn)*(1.0-smoothstep(1.39,1.83,turn))
+	resident.head_joint.rotation.x += .10*bite
+	food.position.x = lerpf(.17,-.06,smoothstep(1.55,1.92,turn)*(1.0-smoothstep(2.61,3.04,turn)))
+	var partner = home.routines.get(outing_partner)
+	var tub := food
+	if partner != null and is_instance_valid(partner.food):
+		tub = partner.food
+	var source := tub.to_global(Vector3(0,.63,0))
+	var kernel := food.get_node("SharedKernel") as Node3D
+	kernel.global_position = source.lerp(mouth_position(),bite)
+	kernel.visible = turn >= .67 and turn <= 1.34
+	pose_reaching_paw(resident.arms[1],kernel.global_position,maxf(bite,reach),2.25)
 
 func begin_cafe_use() -> void:
 	if cafe_order.is_empty():
@@ -3312,10 +4183,21 @@ func pose_cafe(elapsed: float) -> void:
 	var sip_at := 1.1 if first or paper != null else .48
 	var sip := sin(PI*clampf((elapsed-sip_at)/1.18,0.0,1.0))
 	var bite := 0.0
+	var table: Node3D = home.editor.nodes.get(slot.key)
+	if not is_instance_valid(table):
+		finish(false)
+		return
+	var tile: Vector3 = home.editor.center(slot.face)
+	var toward_seat := Vector3(resident.position.x-tile.x,0,resident.position.z-tile.z).normalized()
+	var edge := tile+toward_seat*.16
+	edge.y = table.global_position.y+home.editor.surface_height(home.editor.pieces[slot.key][0])
+	var across: Vector3 = resident.visual.global_basis.x.normalized()
+	var set_down := smoothstep(0.0,.43,elapsed)
+	var cup_rest: Vector3 = food.to_global(Vector3(.19,.73,.49)).lerp(edge+across*.105+Vector3.UP*.068,set_down)
+	var cake_rest: Vector3 = food.to_global(Vector3(-.19,.72,.49)).lerp(edge-across*.105+Vector3.UP*.05,set_down)
 	if cake != null:
 		var chewing := clampf((elapsed-2.55)/2.8,0.0,1.0)
-		bite = pow(maxf(0.0,sin(chewing*TAU*1.5)),2.0)
-		cake.position = CAKE_REST.lerp(Vector3(-.09,1.01,.57),bite)
+		bite = maxf(pow(maxf(0.0,sin(chewing*TAU*1.5)),2.0),smoothstep(.81,.97,chewing)) if chewing < .98 else 0.0
 		cake.scale = Vector3.ONE*(1.0-.85*smoothstep(.15,.93,chewing))
 		resident.head_joint.rotation.x += .12*bite + .035*sin(elapsed*24.0)*smoothstep(.13,.25,chewing)*(1.0-chewing)
 		if chewing >= .24 and not is_instance_valid(cake_crumbs):
@@ -3331,7 +4213,7 @@ func pose_cafe(elapsed: float) -> void:
 		if chewing >= .98:
 			cake.hide()
 	var tipping := smoothstep(2.04,2.23,elapsed)*(1.0-smoothstep(2.32,2.68,elapsed)) if first else 0.0
-	cup.position = COFFEE_REST.lerp(Vector3(.08,.99,.57),sip)
+	cup.global_position = cup_rest
 	cup.rotation.x = -.49*sip + 1.15*tipping
 	resident.arms[1].rotation.x = -.54-1.48*sip-.50*tipping
 	resident.arms[0].rotation.x = -.55-1.48*bite
@@ -3348,8 +4230,18 @@ func pose_cafe(elapsed: float) -> void:
 		if not cafe_gossip().is_empty():
 			resident.head_joint.rotation.x += .08*sin(elapsed*14.0)*pause
 			resident.arms[0].rotation.x -= (.36+.24*sin(elapsed*13.0))*pause
+	# Aim from the final head pose so a page glance or a nod moves the contact too.
+	if sip > .001:
+		var rim := cup.global_basis*Vector3(0,.071,-.045)
+		cup.global_position = cup_rest.lerp(mouth_position()-rim,sip)
+		pose_reaching_paw(resident.arms[1],cup.to_global(Vector3(.095,0,0)),smoothstep(.0,.35,sip),2.35)
+	if cake != null:
+		cake.global_position = cake_rest.lerp(mouth_position(),bite)
+		if bite > .001: pose_reaching_paw(resident.arms[0],cake.global_position,smoothstep(.0,.40,bite),2.35)
+	if paper != null and pause > .20:
+		pose_reaching_paw(resident.arms[0],paper.to_global(Vector3(-.23,-.08,-.012)),smoothstep(.20,.95,pause),2.2)
+		pose_reaching_paw(resident.arms[1],paper.to_global(Vector3(.23,-.08,-.012)),smoothstep(.20,.95,pause),2.2)
 	if first and elapsed >= 2.2 and not home.cafe_spills.has(slot.key):
-		var table: Node3D = home.editor.nodes[slot.key]
 		var start := table.to_local(cup.global_position)
 		home.spill_cafe_coffee(slot.key)
 		for offset in [-.05,0.0,.06]:
@@ -3495,8 +4387,10 @@ func plan_laundry() -> void:
 			waiting_for_fixture = true
 			continue
 		if route_to_slot(target,LAUNDRY_WALK[laundry_step]):
-			if laundry_collected and not is_instance_valid(food):
+			if (laundry_collected or laundry_step == LaundryStep.DRY) and not is_instance_valid(food):
 				food = HomeArt.basket_clothes(resident.visual,HELD_CLOTHES)
+			elif laundry_step == LaundryStep.STORE and not is_instance_valid(food):
+				food = HomeArt.folded_clothes(resident.visual,HELD_CLOTHES)
 			return
 	if laundry_step == LaundryStep.WASH and not waiting_for_fixture:
 		finish(false)
@@ -3511,6 +4405,8 @@ func plan_laundry() -> void:
 		var activity: String = LAUNDRY_WALK[LaundryStep.FOLD] if laundry_step == LaundryStep.FOLD else "Finding clear floor space"
 		for cell: Vector2i in cells:
 			if not home.editor.occupied_cells.has(cell) and route_to_slot({"at":cell},activity):
+				if not is_instance_valid(food):
+					food = HomeArt.folded_clothes(resident.visual,HELD_CLOTHES)
 				return
 	message = "Waiting for laundry access"
 	retry = 1.0
@@ -3527,8 +4423,18 @@ func begin_laundry_step() -> void:
 	message = LAUNDRY_WORK[laundry_step]
 	if laundry_step == LaundryStep.WASH:
 		message = "Loading the washer"
+	elif laundry_step == LaundryStep.FOLD:
+		var tile: Vector2i = slot.at
+		for step: Vector2i in home.editor.STEPS:
+			var front := tile+step
+			if not home.editor.occupied_cells.has(front) and residence_room().cells.has(front) and home.graph.edge(tile,front).is_empty():
+				var toward: Vector3 = home.editor.center(front)-resident.position
+				resident.visual.rotation.y = atan2(toward.x,toward.z)
+				break
 	elif laundry_step == LaundryStep.STORE and not slot.has("key"):
 		message = "Setting folded clothes on the floor"
+		var toward: Vector3 = home.laundry_pile_position(slot.at)-resident.position
+		resident.visual.rotation.y = atan2(toward.x,toward.z)
 	elif laundry_step == LaundryStep.STORE:
 		begin_wardrobe_storage()
 		return
@@ -3555,7 +4461,34 @@ func lift_basket_clothes(progress: float) -> void:
 func reach_for_clothes(center: Vector3, amount := 1.0) -> void:
 	for arm: Node3D in resident.arms:
 		var edge: Vector3 = resident.visual.global_basis.x * signf(arm.position.x)*.15
-		pose_reaching_paw(arm,center+edge,amount)
+		pose_reaching_paw(arm,center+edge,amount,2.45)
+
+func pose_laundry_machine(delta: float) -> void:
+	var machine: Node3D = home.editor.nodes[slot.key]
+	var drum := machine.get_node("LaundryDrum") as Node3D
+	var door := machine.get_node("LaundryDoor") as Node3D
+	var elapsed: float = LAUNDRY_TIMES[laundry_step]-timer+delta
+	var loading := smoothstep(.16,.54,elapsed)
+	var unloading := 1.0-smoothstep(.12,.54,timer)
+	var opening := smoothstep(.0,.18,elapsed)*(1.0-smoothstep(.54,.78,elapsed))
+	opening += (1.0-smoothstep(.53,.77,timer))*smoothstep(.0,.15,timer)
+	door.rotation.y = -2.3*opening
+	if not is_instance_valid(food):
+		food = HomeArt.basket_clothes(resident.visual,HELD_CLOTHES)
+	food.visible = elapsed < .55 or timer < .54
+	var inside: Vector3 = resident.visual.to_local(drum.global_position)
+	food.position = HELD_CLOTHES.lerp(inside,loading*(1.0-unloading))
+	food.scale = Vector3.ONE*lerpf(1.0,.65,loading*(1.0-unloading))
+	if food.visible:
+		reach_for_clothes(food.global_position)
+		resident.head_joint.rotation.x += .14*opening
+	if elapsed >= .55 and laundry_step == LaundryStep.WASH:
+		message = LAUNDRY_WORK[LaundryStep.WASH]
+	if opening < .02 and not food.visible:
+		drum.rotation.z += delta*(8.0 if laundry_step == LaundryStep.WASH else 4.0)
+	elif opening > .0:
+		var handle := door.get_node("Handle") as Node3D
+		pose_reaching_paw(resident.arms[0],handle.global_position,sin(PI*opening),2.4)
 
 func finish_laundry(completed: bool) -> void:
 	if completed and slot.has("pickup_basket"):
@@ -3624,6 +4557,11 @@ func animate_wardrobe_storage() -> void:
 	var raise_paws := hanging*(1.0-smoothstep(.40,.55,progress))
 	for arm: Node3D in resident.arms:
 		arm.rotation.x = -.58 - .39*lean - .94*raise_paws + .25*folding
+		var side := signf(arm.position.x)
+		if held_shirt.visible:
+			pose_reaching_paw(arm,held_shirt.to_global(Vector3(side*.095,.07,0)),1.0,2.45)
+		elif food.visible:
+			pose_reaching_paw(arm,food.to_global(Vector3(side*.12,.06,0)),1.0,2.45)
 	resident.head_joint.rotation.x += -.19*raise_paws+.23*drawer_open
 
 func finish_floor_laundry(completed: bool) -> void:
@@ -3661,15 +4599,42 @@ func free_bath_seat(key: Vector4i) -> int:
 	return -1
 
 func pose_bath(tub: Node3D, spa: bool) -> void:
-	var offset := Vector3.DOWN*.16
+	var offset := Vector3(0,-.41,-.035)
 	var angle := tub.rotation.y
+	var start: Vector3 = resident.visual.global_position
+	var facing: float = resident.visual.global_rotation.y
 	if spa:
 		var seat: Vector3 = HomeArt.SPA_SEATS[bath_seat]
-		offset = seat + Vector3.DOWN*.26
+		offset = seat*1.13 + Vector3.DOWN*.33
 		angle += atan2(-seat.x,-seat.z)
 	resident.visual.rotation.y = angle
 	resident.visual.position = tub.position - resident.position + tub.basis*offset
+	bath_fixture = tub
+	bath_water = tub.get_node("WaterSurface" if spa else "Basin/WaterSurface")
+	step_over_bath_rim(start,facing)
+	var focus := tub.global_position+Vector3.UP*.74
+	var best := -INF
+	for a: float in [.69,-.69,1.16,-1.16,1.77,-1.77,2.55,-2.55]:
+		var direction := Vector3(sin(a),0,cos(a)).rotated(Vector3.UP,angle)
+		var radius := 1.86 if spa else 1.45
+		var camera_arm := direction*radius+Vector3.UP*.90
+		var clearance: float = home.editor.play_camera_wall_limit(focus,focus+camera_arm,tub.position.y)
+		var score := minf(radius,clearance)-absf(a-(.69 if spa else 1.16))*.065
+		if score > best:
+			best = score
+			bath_camera_offset = tub.global_basis.inverse()*(direction*clampf(clearance-.08,.55,radius)+Vector3.UP*(.90 if spa else .41))
 	bath_steam = HomeArt.start_bath_steam(tub,bath_seat if spa else -1)
+
+func step_over_bath_rim(start: Vector3, facing: float) -> void:
+	resident.transition_from(start,facing,.77)
+	bath_step = resident.perch_transition
+	var offset: Vector3 = resident.seat_motion.position
+	var rise := .74 if home.editor.pieces.get(slot.get("key"),[""])[0] == Facilities.SPA_TUB else .64
+	bath_step.tween_method(func(t: float):
+		var weight := smoothstep(.13,.81,t)
+		resident.seat_motion.position = offset*(1.0-weight)+Vector3.UP*rise*sin(PI*t)
+		resident.legs[0].rotation.x = -.91*sin(PI*clampf(t/.64,0,1))
+		resident.legs[1].rotation.x = -.82*sin(PI*clampf((t-.31)/.69,0,1)),0.0,1.0,.77)
 
 func can_eat_from(target: Dictionary, direct: bool) -> bool:
 	if home.unreserved_food(target.id) <= 0:
@@ -3701,20 +4666,31 @@ func table_seat_position(target: Dictionary, floor_height: float) -> Vector3:
 		return home.editor.nodes[target.chair].position + Vector3.UP*.30
 	return resident.position + Vector3.UP * floor_height
 
+func bed_meal_preference(target: Dictionary) -> int:
+	var bed: Node3D = home.editor.nodes[target.key]
+	var outward: Vector3 = (home.editor.center(target.at)-home.editor.center(target.face)).normalized()
+	var along := outward.dot(bed.basis.z.normalized())
+	var preference := 2 if absf(along) < .5 else (1 if along > 0.0 else 0)
+	return preference + (4 if target.id == bed_id else 0)
+
 func carry_meal_to_seat() -> bool:
-	var room = home.graph.fixture_rooms.get(slot.key)
+	var carrying := not carried_meal.is_empty()
+	var room = residence_room() if carrying else home.graph.fixture_rooms.get(slot.key)
 	if room != null:
-		for kind: String in home.Routes.MEAL_TABLES + ["Bed"]:
+		for kind: String in home.Routes.MEAL_TABLES + ([] if carrying else ["Bed"]):
 			var seats: Array = room.service_slots.get(kind,[])
-			if kind == "Bed" and room.beds.has(bed_id):
-				seats = [room.beds[bed_id]] + seats
+			if kind == "Bed":
+				seats = seats.duplicate()
+				seats.sort_custom(func(a,b): return bed_meal_preference(a) > bed_meal_preference(b))
 			for target: Dictionary in seats:
-				if target.at == slot.at and kind != "Bed" and not target.has("chair"):
+				if target.at == slot.get("at") and kind != "Bed" and not target.has("chair"):
 					continue
 				if can_use_meal_seat(target,kind == "Bed") and route_to(home.editor.center(target.at),
 						"Taking food to the bed" if kind == "Bed" else "Taking food to the table"):
 					meal_seat = target
 					return true
+	if carrying:
+		return false
 	var cell: Vector2i = home.editor.cell_at(resident.position)
 	for step: Vector2i in home.editor.STEPS:
 		var at := cell+step
@@ -3727,7 +4703,7 @@ func carry_meal_to_seat() -> bool:
 				return true
 	return false
 
-func use_nearby(action: String, target: Dictionary) -> void:
+func use_nearby(action: String, target: Dictionary, player_toy := false) -> void:
 	clear_farm_task()
 	clear_store_restock()
 	if chat_partner != null:
@@ -3746,6 +4722,7 @@ func use_nearby(action: String, target: Dictionary) -> void:
 	service_call = ""
 	direct_fixture = home.editor.nodes[target.key]
 	slot = target
+	manual_toy = player_toy
 	begin_use()
 
 func take_seat(node: Node3D, at: Vector3, angle: float, label: String) -> void:
@@ -3753,8 +4730,7 @@ func take_seat(node: Node3D, at: Vector3, angle: float, label: String) -> void:
 	clear_store_restock()
 	manual_seat = node
 	at_chat_spot = false
-	resident.sit(at)
-	resident.visual.rotation.y = angle
+	resident.perch(at,angle)
 	message = label
 
 func stand_up() -> void:
@@ -3775,16 +4751,22 @@ func stand_up() -> void:
 func pose_drinking(elapsed: float, delta: float) -> void:
 	resident.walk(Vector3.ZERO,delta)
 	var reach := smoothstep(.06,.55,elapsed)*(1.0-smoothstep(4.25,4.88,elapsed))
-	var lean := smoothstep(.50,1.05,elapsed)*(1.0-smoothstep(3.98,4.55,elapsed))
+	var press := smoothstep(.51,.64,elapsed)*(1.0-smoothstep(4.26,4.44,elapsed))
+	var lean := smoothstep(.55,1.12,elapsed)*(1.0-smoothstep(3.98,4.43,elapsed))
 	var sip := pow(maxf(0.0,sin((elapsed-.95)*8.0)),2.0)*lean
-	resident.visual.position = resident.visual.basis.z.normalized()*(.08*lean-.16*reach)
-	resident.body.rotation.x = .10*lean
-	resident.head_joint.rotation.x = .22*lean+.13*sip
-	resident.arms[0].rotation.x = -1.10*reach
+	var fixture := food.get_parent_node_3d()
+	var button: Node3D = fixture.get_node("WaterButton")
+	button.position = FacilityArt.FOUNTAIN_BUTTON-Vector3.BACK*.018*press
+	resident.visual.position = resident.visual.basis.z.normalized()*.045*lean
+	resident.visual.position.y = (.085 if resident.is_child else .035)*lean
+	resident.body.rotation.x = (-.12 if resident.is_child else .035)*lean
+	resident.head_joint.rotation.x = (-.23 if resident.is_child else .16)*lean+.035*sip
+	Resident.pose_reaching_paw(resident.arms[0],button.to_global(Vector3.BACK*.015),reach,2.35)
+	var landing := FacilityArt.FOUNTAIN_LANDING.lerp(fixture.to_local(mouth_position()),lean)
 	for drop: Node3D in food.get_children():
 		var progress := fposmod(elapsed*2.3-float(drop.get_index())/food.get_child_count(),1.0)
-		drop.visible = elapsed > .48 and elapsed < 4.45
-		drop.position = FacilityArt.FOUNTAIN_SPOUT.lerp(FacilityArt.FOUNTAIN_LANDING,progress) + Vector3.UP*(.30*sin(PI*progress))
+		drop.visible = press > .08
+		drop.position = FacilityArt.FOUNTAIN_SPOUT.lerp(landing,progress) + Vector3.UP*(.22*sin(PI*progress)*press)
 
 func pose_playground(elapsed: float, delta := 0.0) -> void:
 	var equipment: Node3D = home.editor.nodes.get(slot.key)
@@ -3804,13 +4786,6 @@ func pose_playground(elapsed: float, delta := 0.0) -> void:
 	resident.visual.rotation.y = equipment.rotation.y
 	if item == "Seesaw":
 		resident.visual.rotation.y -= side*PI/2
-	elif item == "Flying fox":
-		for arm: Node3D in resident.arms:
-			arm.rotation.x = -1.25
-	elif item == "Capybara spring rider":
-		resident.body.rotation.x = equipment.get_node("SpringRider").rotation.x
-		for arm: Node3D in resident.arms:
-			arm.rotation.x = -.95
 	elif item == "Merry-go-round":
 		resident.visual.rotation.y += equipment.get_node("Roundabout").rotation.y + (PI if side < 0 else 0.0)
 	elif item == "Sandpit":
@@ -3831,6 +4806,74 @@ func pose_playground(elapsed: float, delta := 0.0) -> void:
 			leg.rotation = Vector3(tuck+stride*limb_side,0,0)
 			var arm: Node3D = resident.arms[index]
 			arm.rotation = Vector3(-.13,0,limb_side*(.35+absf(wobble)*.32) if on_beam else 0.0)
+
+	var duration := visit_seconds(Facilities.PLAYGROUND)
+	var step_off := smoothstep(duration-.52,duration-.06,elapsed)
+	var aboard := smoothstep(0.0,.42,elapsed)*(1.0-step_off)
+	var stepping := item in ["Swings","Capybara spring rider","Merry-go-round","Seesaw"]
+	if stepping:
+		var seat := resident.position
+		resident.position = resident.sit_anchor.lerp(seat,aboard)+Vector3.UP*.10*sin(PI*aboard)
+	if item == "Flying fox":
+		var mount := smoothstep(0.0,.68,elapsed)
+		var drop := smoothstep(duration-.55,duration-.07,elapsed)
+		resident.position = resident.sit_anchor.lerp(resident.position,mount).lerp(fox_landing,drop)
+		if elapsed >= duration-.06:
+			resident.sit_anchor = fox_landing
+	var settle := smoothstep(0.0,.36,elapsed)*(1.0-smoothstep(duration-.42,duration,elapsed))
+	if item == "Flying fox":
+		settle = smoothstep(.22,.65,elapsed)*(1.0-smoothstep(duration-.61,duration-.44,elapsed))
+	match item:
+		"Slide":
+			var climb := 1.0-smoothstep(.95,1.30,elapsed)
+			for i in 2:
+				var step := sin(elapsed*14.0+i*PI)*climb
+				resident.legs[i].rotation.x = -.70-.49*step
+				resident.arms[i].rotation.x = -.40-.75*maxf(0.0,step)
+			resident.body.rotation.x = .22*climb-.15*(1.0-climb)*settle
+		"Swings","Seesaw":
+			var pump := sin(elapsed*4.8)*(side if item == "Seesaw" else 1.0)
+			for i in 2:
+				resident.legs[i].rotation.x = (-.86+.57*pump)*settle
+				resident.arms[i].rotation.x = (-1.24 if item == "Swings" else -.87)*settle
+			resident.body.rotation.x = .23*pump*settle
+		"Flying fox":
+			for arm: Node3D in resident.arms: arm.rotation.x = -2.55*settle
+			for leg: Node3D in resident.legs: leg.rotation.x = -.65*settle
+		"Merry-go-round","Capybara spring rider","Sandpit":
+			for i in 2:
+				resident.arms[i].rotation.x = (-.95+.13*sin(elapsed*3.0+i*PI))*settle
+			resident.body.rotation.z = .13*sin(elapsed*2.6)*settle
+	for i in 2:
+		var hand := -1.0 if i == 0 else 1.0
+		var support: Node3D
+		var grip := Vector3.ZERO
+		match item:
+			"Swings":
+				support = equipment.get_node("Swing" if side < 0 else "SecondSwing")
+				grip = Vector3(hand*Playground.SWING_ROPE_X,-.77,0)
+			"Seesaw":
+				support = equipment.get_node("Board")
+				grip = Vector3(side*.36,.29,side*hand*.08)
+			"Flying fox":
+				support = equipment.get_node("Trolley")
+				grip = Vector3(hand*.13,-.08,.04)
+			"Capybara spring rider":
+				support = equipment.get_node("SpringRider")
+				grip = Vector3(hand*.22,.48,.26)
+			"Merry-go-round":
+				support = equipment.get_node("Roundabout")
+				grip = Vector3(side*.42+side*hand*.13,.62,side*.21)
+			"Sandpit":
+				support = equipment.get_node("Truck")
+				grip = Vector3(hand*.17,.78+.032*sin(elapsed*4.0)*hand,.31)
+		if support != null:
+			pose_reaching_paw(resident.arms[i],support.to_global(grip),settle,2.35)
+		if stepping:
+			var stride := hand*.48*sin(PI*aboard)
+			resident.legs[i].rotation.x = lerpf(stride,resident.legs[i].rotation.x,aboard)
+
+
 
 func finish_playground_ride() -> void:
 	home.finish_build_use(visit_id)
@@ -3925,6 +4968,72 @@ func pose_present(elapsed: float) -> void:
 		home.save_in = 0.0
 
 func stop_using(keep_counter_line := false) -> void:
+	release_visit_booth()
+	visit_outfit = ""
+	resident.wear_scenario("")
+	if collecting_ticket and is_instance_valid(food) and food.name == &"CinemaTicket":
+		var attendant: CharacterBody3D = home.serving_worker(visit_id)
+		if attendant != null: attendant.arms[0].basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+		resident.arms[1].basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+	if is_instance_valid(food) and (food.has_node("Serving") or food.name == &"CafeRefreshments"):
+		resident.body.rotation.y = 0.0
+		for paw: Node3D in resident.arms:
+			paw.basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+	if is_instance_valid(food) and food.has_meta("belt_plate"):
+		var original: Node3D = food.get_meta("belt_plate").get_ref()
+		if is_instance_valid(original):
+			original.remove_meta("claimed_by")
+			home.editor.update_sushi_plate_visibility(original)
+	if is_instance_valid(food) and food.has_meta("picked_crop"):
+		var crop: MeshInstance3D = instance_from_id(food.get_meta("picked_crop")) as MeshInstance3D
+		if is_instance_valid(crop): crop.show()
+	if slot.get("activity") == "Prize counter" and is_instance_valid(food):
+		var counter: Node3D = home.editor.nodes.get(slot.get("key"))
+		if is_instance_valid(counter) and counter.has_node("DisplayPrize"):
+			counter.get_node("DisplayPrize").show()
+		resident.arms[1].basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+	if slot.get("activity") == "Bookshelf":
+		var shelf: Node3D = home.editor.nodes.get(slot.get("key"))
+		if is_instance_valid(shelf):
+			var spine := shelf.get_node_or_null("LendingBook") as Node3D
+			if spine != null: spine.show()
+	if is_instance_valid(stand_bag):
+		var operator: CharacterBody3D = home.serving_worker(stand_visit) if home.stands.has(stand_visit) else null
+		if operator != null:
+			for arm: Node3D in operator.arms: arm.basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+		stand_bag.queue_free()
+		stand_bag = null
+	var leaving_bath := bath_seat >= 0
+	var leaving_rest: bool = leaving_bath or is_equal_approx(resident.visual.rotation.x,-PI/2)
+	var rest_start: Vector3
+	var rest_yaw: float
+	var recline_start: float
+	if leaving_rest:
+		rest_start = resident.visual.global_position
+		rest_yaw = resident.visual.rotation.y
+		recline_start = resident.visual.rotation.x+resident.body.rotation.x
+	if fridge_reach > 0.0 or (not queue.is_empty() and queue[0] == DROP_ORANGES):
+		var fixture: Node3D = home.editor.nodes.get(slot.get("key"))
+		if fixture != null and fixture.has_node("FridgeDoor"):
+			fixture.get_node("FridgeDoor").rotation.y = 0.0
+	fridge_reach = 0.0
+	if is_instance_valid(ingredient):
+		ingredient.queue_free()
+	ingredient = null
+	manual_slime = false
+	if slime_shift != null:
+		slime_shift.clear_props()
+		slime_shift = null
+	if is_instance_valid(slime_session):
+		slime_session.cleanup()
+		for arm: Node3D in resident.arms:
+			arm.basis = Basis.IDENTITY
+	slime_session = null
+	if is_instance_valid(playing_toy) or manual_toy:
+		reset_toy_pose()
+	manual_toy = false
+	toy_used = false
+	playing_toy = null
 	if is_instance_valid(boba_order):
 		boba_order.stop()
 		boba_order = null
@@ -3947,6 +5056,8 @@ func stop_using(keep_counter_line := false) -> void:
 		picnic_cooking.hide()
 		picnic_cooking.queue_free()
 	picnic_cooking = null
+	if is_instance_valid(picnic_serving): picnic_serving.queue_free()
+	picnic_serving = null
 	if springs != null:
 		springs.stop(self)
 		springs = null
@@ -3997,6 +5108,9 @@ func stop_using(keep_counter_line := false) -> void:
 	if not queue.is_empty() and queue[0] in [LAUNDRY,PUT_AWAY] and slot.has("key"):
 		pose_laundry_wardrobe(0.0,0.0)
 	if not queue.is_empty() and queue[0] == LAUNDRY:
+		var machine: Node3D = home.editor.nodes.get(slot.get("key"))
+		if machine != null and machine.has_node("LaundryDoor"):
+			machine.get_node("LaundryDoor").rotation.y = 0.0
 		for arm: Node3D in resident.arms:
 			arm.basis = Basis.IDENTITY
 	if is_instance_valid(held_shirt):
@@ -4016,11 +5130,15 @@ func stop_using(keep_counter_line := false) -> void:
 		if screen != null:
 			leave_movie(screen)
 	if visit_id == Facilities.TREE_POSE:
-		resident.arms[1].rotation.z = 0.0
+		resident.arms[1].basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
 	if visit_id == Facilities.DRINK_WATER:
 		resident.body.rotation.x = 0.0
 		resident.head_joint.rotation.x = 0.0
-		resident.arms[0].rotation.x = 0.0
+		resident.visual.position = Vector3.ZERO
+		resident.arms[0].basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+		if is_instance_valid(food):
+			var button := food.get_parent_node_3d().get_node_or_null("WaterButton") as Node3D
+			if button != null: button.position = FacilityArt.FOUNTAIN_BUTTON
 	if home.facility_type(visit_id) == Facilities.SCHOOL or (is_instance_valid(food) and food.name == &"ClassPointer"):
 		for arm: Node3D in resident.arms:
 			arm.rotation = Vector3.ZERO
@@ -4036,12 +5154,15 @@ func stop_using(keep_counter_line := false) -> void:
 		var equipment: Node3D = home.editor.nodes.get(slot.key)
 		if equipment != null:
 			Playground.reset(equipment,slot.activity)
+		resident.body.rotation = Vector3.ZERO
 		for arm: Node3D in resident.arms:
-			arm.rotation.z = 0.0
+			arm.basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
 	if exam != null:
 		exam.stop()
 		exam = null
 	if skin_care != null:
+		if home.routines.has(skin_care.artist): home.routines[skin_care.artist].salon_treatment = null
+		skin_care.stop()
 		resident.head_space.remove_child(skin_care)
 		skin_care.queue_free()
 		skin_care = null
@@ -4056,6 +5177,9 @@ func stop_using(keep_counter_line := false) -> void:
 		skincare_carry.position = SKINCARE_GRIP
 	if (not visit_id.is_empty() or not meal_seat.is_empty() or is_instance_valid(takeaway_bite)) and resident.sitting:
 		resident.stand()
+	if leaving_rest or not meal_seat.is_empty() or is_instance_valid(food):
+		for paw: Node3D in resident.arms:
+			paw.basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
 	meal_seat = {}
 	timer = 0.0
 	direct_fixture = null
@@ -4065,15 +5189,35 @@ func stop_using(keep_counter_line := false) -> void:
 			home.fridge_users.erase(using_fridge)
 		using_fridge = ""
 	if is_instance_valid(food):
+		if slot.has("key") and home.editor.nodes.has(slot.key):
+			var leaf = home.editor.nodes[slot.key].get_node_or_null("WateredLeaf")
+			if leaf != null: leaf.rotation.z = 0.0
+		if food.name == &"BobaCup":
+			resident.arms[1].basis = Basis.IDENTITY
+		if food.name == &"WateringProp":
+			resident.arms[1].basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+			resident.head_joint.rotation.x = 0.0
 		food.hide()
 		food.queue_free()
-		food = null
+	food = null
+	if is_instance_valid(home_plate):
+		home_plate.hide()
+		home_plate.queue_free()
+	home_plate = null
 	takeaway_bite = null
 	if not queue.is_empty() and queue[0] == TAKEAWAY:
 		slot = {}
 	resident.visual.rotation.x = 0.0
 	if not resident.leaving_cinema_chair:
 		resident.visual.position = Vector3.ZERO
+	if leaving_rest:
+		resident.body.rotation = Vector3.ZERO
+		if leaving_bath and is_instance_valid(bath_fixture):
+			step_over_bath_rim(rest_start,rest_yaw)
+		elif not leaving_bath and is_instance_valid(sleep_bed) and sleep_bed.is_inside_tree():
+			transfer_to_bed(rest_start,rest_yaw,true,recline_start)
+		else:
+			resident.transition_from(rest_start,rest_yaw,.48)
 
 func walk_route(delta: float, speed := 1.0) -> bool:
 	var farm := assigned_farm()
@@ -4114,11 +5258,15 @@ func walk_route(delta: float, speed := 1.0) -> bool:
 	var travel_speed := Resident.SCOOTER_SPEED if resident.riding_scooter else Resident.WALK_SPEED
 	resident.walk(difference.limit_length(travel_speed*delta*speed)/(travel_speed*delta),delta)
 	roll_trolley(delta)
+	if not using_fridge.is_empty():
+		var portion := ingredient if is_instance_valid(ingredient) else food
+		if is_instance_valid(portion):
+			pose_reaching_paw(resident.arms[1],portion_grip(portion),1.0,2.2)
 	if is_instance_valid(cinema_refreshments):
 		resident.arms[0].rotation.x = -.85
 	home.record_walk(previous,resident.position)
-	if night_phase == 0 and work_id.is_empty() and not queue.is_empty() and queue[0] == TAKEAWAY:
-		resident.arms[1].rotation.x = -.63
+	if night_phase == 0 and work_id.is_empty() and not queue.is_empty() and queue[0] == TAKEAWAY and is_instance_valid(food):
+		hold_takeaway_bag()
 	elif night_phase == 0 and work_id.is_empty() and not queue.is_empty() and queue[0] == STORE_SKINCARE:
 		resident.arms[1].rotation.x = -.74
 		skincare_carry.global_rotation = resident.visual.global_rotation
@@ -4351,6 +5499,35 @@ func leave_cinema_work(id: String) -> void:
 	if exit is Vector3:
 		route_to(exit,"Taking a break")
 
+func tick_found_item(delta: float, steering: bool) -> bool:
+	if home.crime.is_empty() or home.crime.has("owner") or being_carried:
+		return false
+	var id: String = home.crime.id
+	if home.crime.get("finder","") != resident.resident_id:
+		if home.crime.has("finder") or home.editor.cell_at(resident.position) != home.crime.cell:
+			return false
+		if not can_chat_in_place() or resident in home.workplace_staff(id) or resident.sitting or timer > 0 or not work_id.is_empty() or not visit_id.is_empty():
+			return false
+		home.crime.finder = resident.resident_id
+		home.crime_status = resident.resident_name + " found " + home.crime.kind
+		waypoints.clear()
+		home.save_state()
+	if steering or not home.facility_ready(id):
+		return false
+	var desk: Vector3 = home.service_target(id)
+	if near_dispatch_desk(id,desk):
+		resident.walk(Vector3.ZERO,delta)
+		message = "Handing in " + home.crime.kind
+		return true
+	if waypoints.is_empty() or waypoints.back() != desk:
+		if not route_to(desk,"Taking the item to the police station"):
+			return false
+	walk_route(delta)
+	return true
+
+func near_dispatch_desk(id: String, desk: Vector3) -> bool:
+	return resident.position.distance_to(desk) < .72 and home.location_at(resident.position) == home.graph.structure_rooms.get(id)
+
 func tick_work(delta: float) -> bool:
 	if sticker_patient != null:
 		home.routines[sticker_patient].tick_sticker_handoff(delta)
@@ -4417,19 +5594,32 @@ func tick_work(delta: float) -> bool:
 	if home.facility_type(job) == Facilities.BAKERY:
 		home.bakery.tick_work(self,job,delta)
 		return true
+	if is_instance_valid(salon_treatment) and home.facility_type(job) == Facilities.MAKEUP:
+		message = "Applying makeup"
+		return true
 	var skincare_customer = home.skincare_customer(job)
 	if skincare_customer != null and skincare_customer.skincare_visit != null and skincare_customer.skincare_visit.attendant == resident:
 		message = "Applying skincare"
 		return true
 	var is_stand: bool = home.stands.has(job)
 	var venue: String = home.stands[job].name if is_stand else home.facility_type(job)
+	if venue in ["Grocery stand","Fast food cart"]:
+		var line: Array = home.counter_lines.get(home.stands[job].key,[])
+		if not line.is_empty() and is_instance_valid(line[0].stand_bag):
+			return true
 	if venue == Facilities.BOBA_CART and home.boba_customer(resident) != null:
 		return true # The customer's order poses both residents together.
 	var serving_tables: bool = home.restaurant_waiter(job) == resident
+	if investigating and home.crime.has("owner") and home.crime.get("officer") != resident.resident_id:
+		home.crime.officer = resident.resident_id
+		home.save_state()
 	var contact: CharacterBody3D = home.case_contact() if investigating else null
 	var target: Vector3 = home.case_target(contact) if investigating else home.service_target(job)
 	if not station.is_empty():
 		target = station.target
+	var listener = home.story_listener(job) if venue == Facilities.LIBRARY else null
+	if listener != null and not waypoints.is_empty() and waypoints.back() != target:
+		waypoints.clear()
 	var shopper = home.fitting_customer(job) if venue == Facilities.CLOTHES_SHOP else null
 	if shopper != null:
 		for arm: Node3D in resident.arms:
@@ -4503,25 +5693,65 @@ func tick_work(delta: float) -> bool:
 			message = "Vacuuming the theatre"
 			vacuum_cinema_spill(spill,delta)
 		elif investigating:
-			message = "Investigating · " + home.crime.kind
-			home.crime_status = message + " · " + resident.resident_name
-			investigation_time += delta
-			if investigation_time >= 4.0:
-				waypoints.clear()
+			message = "Waiting at the dispatch desk"
+			var finder: CharacterBody3D = home.residents_by_id.get(home.crime.get("finder",""))
+			if finder != null and home.routines[finder].near_dispatch_desk(job,target):
+				var toward := finder.position-resident.position
+				resident.visual.rotation.y = atan2(toward.x,toward.z)
+				message = "Taking the item from " + finder.resident_name
+				investigation_time += delta
+				if investigation_time >= .7:
+					waypoints.clear()
+					investigation_time = 0.0
+					home.investigate_case(resident)
+					home.routines[finder].plan()
+			else:
 				investigation_time = 0.0
-				home.investigate_case(resident)
 		else:
 			var duty: Dictionary = home.duty_slot(job) if station.is_empty() and not is_stand else station
 			var face: Vector3 = home.editor.nodes[home.stands[job].key].position if is_stand else home.editor.center(duty.face)
 			var toward := face-resident.position
 			resident.visual.rotation.y = atan2(toward.x,toward.z)
 			message = "Serving drinks at the table" if serving_tables else "Serving customers · " + venue
+			if venue == Facilities.CINEMA:
+				var line: Array = home.counter_lines.get(duty.key,[])
+				if not line.is_empty() and line.front().collecting_ticket and is_instance_valid(line.front().food):
+					var guest = line.front()
+					if guest.food.name == &"CinemaTicket":
+						var progress: float = 1.0-guest.timer/.78
+						resident.visual_base.position.y = home.editor.walking_rise(resident.position)
+						pose_reaching_paw(resident.arms[0],guest.food.to_global(Vector3(-.14,-.09,-.056)),1.0-smoothstep(.61,.94,progress),2.35)
 			if shopper != null:
 				if shopper.fitting.stage < ClothesVisit.Stage.TO_REGISTER:
 					ClothesVisit.face(resident,home.editor.center(shopper.fitting.layout.mirror.at))
+				resident.visual_base.position.y = home.editor.walking_rise(resident.position)
 				fitting_compliment = shopper.fitting.staff_pose(resident)
 				if shopper.fitting.stage == ClothesVisit.Stage.PACKING:
 					message = "Packing the new outfit"
+			if venue == Facilities.LIBRARY:
+				if listener != null and listener.timer > 0.0:
+					if not is_instance_valid(food): food = Gestures.book(resident.visual)
+					var child: Vector3 = listener.resident.position
+					var facing: Vector3 = child-resident.position
+					resident.visual.rotation.y = atan2(facing.x,facing.z)
+					food.show()
+					message = "Reading a story"
+					var beat := fposmod(FACILITY_SECONDS-listener.timer,2.4)
+					var turn := smoothstep(.62,1.28,beat)*(1.0-smoothstep(1.88,2.36,beat))
+					var hand: Vector3 = resident.visual.to_global(Vector3(0,.69,.44))
+					var across: Vector3 = resident.visual.global_basis.x.normalized()
+					var show_side := 1.0
+					if home.editor.play_camera_wall_limit(hand,hand+across,resident.position.y) < home.editor.play_camera_wall_limit(hand,hand-across,resident.position.y)-.12:
+						show_side = -1.0
+					food.scale = Vector3.ONE*1.66
+					food.position = Vector3(.27*show_side,.69,.50)
+					food.rotation = Vector3(.82,.40*show_side,0)
+					food.get_node("Cover").rotation.z = .10
+					var page: Node3D = food.get_node("Page")
+					page.rotation.z = .08+2.91*turn
+					pose_reaching_paw(resident.arms[0],food.to_global(Vector3(-.12,.03,.06)),1.0,2.2)
+					pose_reaching_paw(resident.arms[1],page.to_global(Vector3(.135,.01,.065)),1.0,2.2)
+				elif is_instance_valid(food): food.hide()
 			if venue == Facilities.SCHOOL:
 				resident.arms[0].rotation = Vector3.ZERO
 				teach_school(job)
@@ -4555,7 +5785,7 @@ func tick_work(delta: float) -> bool:
 			if investigating:
 				message = "Waiting for a clear route to " + (contact.resident_name if contact != null else "the report")
 				home.crime_status = message
-	if investigating and not waypoints.is_empty():
+	if investigating and contact != null and not waypoints.is_empty():
 		home.crime_status = message + " · " + resident.resident_name
 	walk_route(delta)
 	if spill != null:
@@ -4690,13 +5920,14 @@ func tick_night(delta: float, phase: int) -> void:
 			message = "Spending time with " + evening_host.resident_name
 		elif not slot.is_empty():
 			var bed: Node3D = home.editor.nodes[slot.key]
-			resident.sit(bed.position + bed.basis.z*.78 + Vector3.UP*(.43+Facilities.bunk_rise(slot.id)))
-			resident.visual.rotation.y = bed.rotation.y
+			resident.perch(bed.position + bed.basis.z*.78 + Vector3.UP*(.43+Facilities.bunk_rise(slot.id)),bed.rotation.y)
 			message = "Using an iPad in bed"
 			food = Art.box(resident.visual,Vector3(0,.55,.37),Vector3(.29,.024,.21),"343f58")
 			food.rotation.x = -.53
 			Art.box(food,Vector3(0,.53,0),Vector3(.86,.12,.83),"9edcdf")
 	if overnight:
+		if sleep_step == null or not sleep_step.is_running():
+			resident.body.rotation.x = .018*sin(home.game_time*3.5)
 		var remaining: float = home.seconds_until_morning()
 		needs.Tiredness = lerpf(needs.Tiredness,100.0,delta/(remaining+delta))
 		return
@@ -4717,6 +5948,34 @@ func tick_night(delta: float, phase: int) -> void:
 		host.needs.Friendship = minf(100.0,host.needs.Friendship+3.0*delta)
 
 func tick(delta: float, manual: Vector3) -> void:
+	if is_instance_valid(slime_session):
+		if home.editor.nodes.get(slot.get("key")) != slime_session.get_parent() or (slime_session.manual and not home.is_player_controlled(resident)):
+			finish(false)
+			return
+		if slime_shift != null and slime_shift.tick(self,delta): return
+		resident.walk(Vector3.ZERO,delta)
+		slime_session.tick(delta)
+		message = slime_session.activity
+		if slime_session.step == SlimeSession.Step.DONE and (slime_shift == null or slime_shift.stage == slime_shift.Stage.FINISHED):
+			if slime_session.keep and (slime_shift == null or not slime_shift.stored):
+				home.leisure.slimes.collect(resident,slime_session.recipe)
+			finish(true)
+		return
+	if slot.get("activity") == Facilities.SLIME_BENCH and timer > 0 and not queue.is_empty():
+		finish(false)
+		return
+	if not slime_delivery.is_empty():
+		if not queue.is_empty() or home.is_player_controlled(resident) or not manual.is_zero_approx():
+			slime_delivery = {}
+		elif not walk_route(delta):
+			var destination := slime_delivery
+			slime_delivery = {}
+			home.leisure.slimes.place(self,destination.key,destination.at)
+			return
+		else:
+			return
+	if not queue.is_empty() and queue[0] == WATER_PLANTER and home.is_raining():
+		finish(false)
 	if resident.leaving_cinema_chair:
 		resident.walk(Vector3.ZERO,delta)
 		if is_instance_valid(cinema_refreshments):
@@ -4791,6 +6050,16 @@ func tick(delta: float, manual: Vector3) -> void:
 	if tick_shop_opening(delta,manual.length_squared() > .01):
 		return
 	if not nearby_chat and not queue.is_empty() and queue[0] == BOBA_WALK and is_instance_valid(food):
+		if boba_remaining <= 0.0:
+			if manual.length_squared() > .01:
+				message = "Carrying the empty cup"
+				resident.walk(manual,delta)
+				pose_boba()
+			else:
+				if message == "Carrying the empty cup":
+					plan_boba_disposal()
+				tick_boba_disposal(delta)
+			return
 		if manual.length_squared() > .01:
 			waypoints.clear()
 			message = "Carrying boba"
@@ -4805,16 +6074,24 @@ func tick(delta: float, manual: Vector3) -> void:
 		pose_boba()
 		boba_remaining -= delta
 		if boba_remaining <= 0.0:
-			finish(true)
+			plan_boba_disposal()
+		return
+	if direct_fixture == null and tick_found_item(delta,manual.length_squared() > .01):
 		return
 	if manual.length_squared() > .01:
+		if manual_toy:
+			if toy_contact:
+				reset_toy_pose()
+			resident.walk(manual,delta)
+			roll_trolley(delta)
+			return
 		clear_farm_task()
 		if is_instance_valid(boba_order):
 			finish(false)
-		if not queue.is_empty() and queue[0] in [POTTERY_DELIVERY,WATER_PLANTER,WATCH_GARDEN,WATCH_SUNSET]:
+		if not queue.is_empty() and queue[0] in [POTTERY_DELIVERY,WATER_PLANTER,WATCH_GARDEN,WATCH_SUNSET,Toys.PLAY]:
 			finish(false)
 		var visit_type: String = home.facility_type(visit_id)
-		if fitting != null or outing_partner != null or (resident.sitting and visit_type == Facilities.CINEMA) \
+		if fitting != null or not changing_booth.is_empty() or outing_partner != null or (resident.sitting and visit_type == Facilities.CINEMA) \
 				or visit_id in [Facilities.TREE_POSE,Facilities.PRESENT_SHAKE,Facilities.PASTRIES,Facilities.DRINK_WATER] \
 				or visit_type in Facilities.LEISURE_VENUES + [Facilities.CAFE,"Doctor",Facilities.SCHOOL,Facilities.GYM,Facilities.SKINCARE]:
 			finish(false)
@@ -4835,6 +6112,9 @@ func tick(delta: float, manual: Vector3) -> void:
 		roll_trolley(delta)
 		retry = .9
 		return
+	if fridge_reach > 0.0:
+		tick_fridge_reach(delta)
+		return
 	if slot.has("sunset"):
 		if fposmod(home.game_time/home.HOUR,24.0) >= TownSky.SUNSET_LEAVE_HOUR or timer > 0.0:
 			tick_sunset(delta)
@@ -4842,6 +6122,12 @@ func tick(delta: float, manual: Vector3) -> void:
 			begin_use()
 		return
 	if nearby_chat:
+		var speaker = home.routines[chat_partner] if chat_tone.is_empty() else self
+		# Animate in place so a conversation can interrupt an approach or seated activity.
+		var anchor: Vector3 = resident.visual.position
+		resident.animate_walk(false,delta)
+		if timer > 0.0: resident.visual.position = anchor
+		Gestures.conversation(self,speaker.chat_tone,speaker != self,ACTIVITY_SECONDS["Chat"]-speaker.chat_remaining)
 		if not home.chat_adjacent(resident,chat_partner):
 			resolve_chat(false)
 		elif not chat_tone.is_empty():
@@ -4887,6 +6173,9 @@ func tick(delta: float, manual: Vector3) -> void:
 		return
 	if fitting != null:
 		fitting.tick(self,delta)
+		return
+	if not changing_booth.is_empty():
+		tick_visit_change(delta)
 		return
 	if not slot.is_empty() and home.facility_type(visit_id) == Facilities.SCHOOL:
 		tick_school(delta)
@@ -4934,6 +6223,58 @@ func tick(delta: float, manual: Vector3) -> void:
 			resident.walk(Vector3.ZERO,delta)
 			return
 	if timer > 0:
+		if queue[0] == "Eat" and resident.sitting and is_instance_valid(resident.bunk_ladder) and resident.perch_transition.is_running():
+			return
+		if collecting_ticket and is_instance_valid(food):
+			resident.walk(Vector3.ZERO,delta)
+			timer = maxf(0.0,timer-delta)
+			pose_ticket_handoff(1.0-timer/.78)
+			if timer == 0.0:
+				leave_ticket_counter()
+			return
+		if is_instance_valid(stand_bag):
+			resident.walk(Vector3.ZERO,delta)
+			timer = maxf(0.0,timer-delta)
+			pose_counter_bag(1.0-timer/PACK_BAG_SECONDS)
+			if timer == 0.0:
+				var operator: CharacterBody3D = home.serving_worker(stand_visit)
+				if operator != null:
+					for arm: Node3D in operator.arms: arm.basis = Basis.from_euler(Vector3(Resident.REST_ARM_PITCH,0,0))
+				if operator == null:
+					finish(false)
+				elif home.stands[stand_visit].name == "Fast food cart":
+					takeaway_bench_id = ""
+					queue[0] = TAKEAWAY
+					plan()
+					home.save_in = 0.0
+				else:
+					var bag := stand_bag
+					stand_bag = null
+					carry_purchased_bag(bag,Vector3.ZERO)
+					finish(true)
+			return
+		if queue[0] == Toys.PLAY:
+			if not is_instance_valid(playing_toy):
+				finish(false)
+				return
+			resident.walk(Vector3.ZERO,delta)
+			if manual_toy:
+				if not toy_contact and not find_toy_contact():
+					return
+				toy_elapsed += delta
+				var pull := toy_pull if toy_keys.is_zero_approx() else toy_keys
+				toy_used = toy_used or pull.length_squared() > .025
+				toy_shape = toy_shape.lerp(pull,1.0-exp(-delta*(10.0 if pull.is_zero_approx() else 22.0)))
+				var mix := playing_toy.get_node_or_null("MixIns") as Node3D
+				if mix != null:
+					mix.rotate_y(toy_shape.x*delta*3.0)
+				pose_toy(toy_elapsed)
+				return
+			timer -= delta
+			pose_toy(Toys.SECONDS-timer)
+			if timer <= 0.0:
+				finish(true)
+			return
 		if queue[0] == WATER_PLANTER:
 			tick_planter_watering(delta)
 			return
@@ -4955,15 +6296,58 @@ func tick(delta: float, manual: Vector3) -> void:
 			if timer <= 0.0:
 				start_delivery(home.grocery_drone.collect(fridge))
 			return
+		if shopping_step in [0,3] and checkout_plot >= 0 and has_trolley() and slot.has("key"):
+			var bay: Node3D = home.editor.nodes.get(slot.key)
+			if is_instance_valid(bay):
+				resident.walk(Vector3.ZERO,delta)
+				pose_trolley_at_bay(trolley,bay,shopping_step == 3,1.0-timer)
+				var purchase := trolley.get_node_or_null("CheckoutBag") as Node3D
+				if shopping_step == 3 and purchase != null:
+					var lift := smoothstep(.18,.72,1.0-timer)
+					var handle := Vector3(0,.194,.05)
+					var origin := trolley.to_global(Vector3(0,.29,.07))
+					var held: Vector3 = resident.visual.to_global(Vector3(.37,.55,.33))
+					purchase.global_basis = resident.visual.global_basis
+					purchase.global_position = origin.lerp(held-purchase.global_basis*handle,lift)+Vector3.UP*.10*sin(PI*lift)
+					pose_reaching_paw(resident.arms[1],purchase.to_global(handle),smoothstep(.07,.32,1.0-timer),2.4)
+		if shopping_step == 2 and has_trolley() and trolley_basket.get_child_count() > 0 and checkout_plot >= 0:
+			resident.visual_base.position.y = home.editor.walking_rise(resident.position)
+			var scan := trolley_basket.get_child(0) as Node3D
+			var progress := 1.0-timer
+			var register: Node3D = home.editor.nodes[slot.key]
+			var scanner: Vector3 = register.to_global(Vector3(-.18,.73,.06))
+			var counter: Vector3 = register.to_global(Vector3(-.18,.81,-.18))
+			var basket := trolley.to_global(Vector3(0,.29,.07))
+			var pass_over := smoothstep(.0,.34,progress)
+			var pack := smoothstep(.36,.59,progress)
+			var take := smoothstep(.60,.96,progress)
+			scan.global_position = basket.lerp(scanner,pass_over)+Vector3.UP*.11*sin(PI*pass_over)
+			scan.global_position = scan.global_position.lerp(counter,pack)+Vector3.UP*.11*sin(PI*pack)
+			pose_reaching_paw(resident.arms[1],scan.global_position+resident.visual.global_basis*Vector3(.05,-.025,-.035),1.0-smoothstep(.51,.62,progress),2.4)
+			var bag := trolley.get_node_or_null("CheckoutBag") as Node3D
+			if bag == null:
+				bag = ClothesVisit.shopping_bag(trolley,Vector3.ZERO)
+				bag.name = "CheckoutBag"
+			bag.global_position = counter.lerp(basket,take)+Vector3.UP*.11*sin(PI*take)
+			if progress >= .59: trolley_basket.hide()
+			var handle := bag.to_global(Vector3(0,.194,.05))
+			if progress >= .54:
+				pose_reaching_paw(resident.arms[1],handle,smoothstep(.54,.72,progress),2.4)
+			var cashier: CharacterBody3D = home.serving_worker(service_call,slot.get("key")) if not service_call.is_empty() else null
+			if cashier != null:
+				pose_reaching_paw(cashier.arms[0],handle,1.0-smoothstep(.70,.89,progress),2.4)
 		if is_instance_valid(grocery_pickup):
 			animate_grocery_pickup(delta,1.0-timer)
 		var exercising: bool = queue[0] == "Exercise"
-		var crafting: bool = slot.get("activity") in ["Two-player cabinet","Claw machine",Facilities.MANDARIN_ROLL,"Raised bed"]
+		var crafting: bool = slot.get("activity") in ["Two-player cabinet","Claw machine",Facilities.MANDARIN_ROLL]
 		if not visit_id.is_empty() or exercising or resident.sitting or queue[0] in ["Chat",STORE_SKINCARE]:
 			resident.walk(Vector3.ZERO,delta)
 		if not clinic_scale.is_empty():
 			resident.visual.position.y = .04
 			resident.head_joint.rotation.x += .24
+		if queue[0] == "Chat" and chat_bench == null and chat_partner != null:
+			var speaker = home.routines[chat_partner] if chat_tone.is_empty() else self
+			Gestures.conversation(self,speaker.chat_tone,speaker != self,ACTIVITY_SECONDS["Chat"]-speaker.timer)
 		if is_instance_valid(cinema_refreshments):
 			resident.arms[0].rotation.x = -.85
 			if resident.sitting:
@@ -4988,11 +6372,19 @@ func tick(delta: float, manual: Vector3) -> void:
 		if queue[0] == TAKEAWAY:
 			if not resident.sitting:
 				resident.walk(Vector3.ZERO,delta)
-			var bite := pow(maxf(0.0,sin((ACTIVITY_SECONDS["Eat"]-timer)*5.6)),4.0)
-			resident.arms[1].rotation.x = -.63
-			resident.arms[0].rotation.x = -.54 - .86*bite
-			resident.head_joint.rotation.x += .13*bite
-			takeaway_bite.position = Vector3(-.23,.53,.38).lerp(Vector3(-.12,.79,.48),bite)
+			hold_takeaway_bag()
+			var elapsed: float = ACTIVITY_SECONDS["Eat"]-timer
+			var unwrap := smoothstep(.06,.85,elapsed)
+			var beat := fmod(maxf(0.0,elapsed-.85),1.35)
+			var bite := smoothstep(.08,.46,beat)*(1.0-smoothstep(.62,1.18,beat))
+			var held: Vector3 = resident.visual.to_global(Vector3(-.24,.60,.43))
+			var inside := food.to_global(Vector3.DOWN*.15)
+			var lifted := inside.lerp(held,unwrap)+Vector3.UP*.23*sin(PI*unwrap)
+			resident.head_joint.rotation.x += .12*bite
+			takeaway_bite.global_position = lifted.lerp(mouth_position(),bite)
+			takeaway_bite.scale = Vector3.ONE*clampf(timer/(ACTIVITY_SECONDS["Eat"]-.85),.16,1.0)
+			takeaway_bite.visible = timer > .18
+			pose_reaching_paw(resident.arms[0],takeaway_bite.global_position+resident.visual.global_basis*Vector3(-.04,-.06,-.03),1.0-smoothstep(.0,.18,.18-timer),2.4)
 		if queue[0] == LAUNDRY:
 			resident.walk(Vector3.ZERO,delta)
 			for arm: Node3D in resident.arms:
@@ -5000,27 +6392,28 @@ func tick(delta: float, manual: Vector3) -> void:
 			if slot.has("pickup_basket"):
 				lift_basket_clothes(1.0-(timer-delta)/PICKUP_SECONDS)
 			elif laundry_step < LaundryStep.FOLD:
-				var drum: Node3D = home.editor.nodes[slot.key].get_node("LaundryDrum")
-				if laundry_step == LaundryStep.WASH and food.visible:
-					var load_amount := smoothstep(0.0,.55,LAUNDRY_TIMES[LaundryStep.WASH]-timer+delta)
-					food.position = HELD_CLOTHES.lerp(resident.visual.to_local(drum.global_position),load_amount)
-					reach_for_clothes(food.global_position)
-					if load_amount >= 1.0:
-						food.hide()
-						for arm: Node3D in resident.arms:
-							arm.basis = Basis.IDENTITY
-						message = LAUNDRY_WORK[LaundryStep.WASH]
-				else:
-					drum.rotation.z += delta * (8.0 if laundry_step == LaundryStep.WASH else 4.0)
+				pose_laundry_machine(delta)
 			elif laundry_step == LaundryStep.FOLD:
-				food.scale.x = lerpf(1.5,1.0,1.0-timer/LAUNDRY_TIMES[LaundryStep.FOLD])
-				food.rotation.z = .25*sin(timer*7.0)
+				var fold := 1.0-timer/LAUNDRY_TIMES[LaundryStep.FOLD]
+				food.scale.x = lerpf(1.5,1.0,smoothstep(.05,.39,fold))
+				food.scale.z = lerpf(1.0,.72,smoothstep(.44,.72,fold))
+				food.rotation.z = .27*sin(PI*smoothstep(.05,.39,fold))
+				food.rotation.x = .24*sin(PI*smoothstep(.44,.72,fold))
+				var smooth_cloth := smoothstep(.73,.94,fold)
+				var seam := food.to_global(Vector3(lerpf(-.12,.12,smooth_cloth),.07,.04))
+				var left := food.to_global(Vector3(lerpf(-.18,-.055,smoothstep(.05,.39,fold)),.085,0))
+				pose_reaching_paw(resident.arms[0],left,1.0,2.4)
+				var edge := food.to_global(Vector3(.11,.08,lerpf(.13,-.055,smoothstep(.44,.72,fold))))
+				pose_reaching_paw(resident.arms[1],edge.lerp(seam,smoothstep(.7,.77,fold)),1.0,2.4)
 			elif slot.has("key"):
 				animate_wardrobe_storage()
 			else:
 				var finish_reach := 1.0-timer/LAUNDRY_TIMES[LaundryStep.STORE]
 				var drop: Vector3 = resident.visual.to_local(home.laundry_pile_position(slot.at))
-				food.position = HELD_CLOTHES.lerp(drop,finish_reach)
+				food.position = HELD_CLOTHES.lerp(drop,smoothstep(.04,.91,finish_reach))
+				resident.body.rotation.x += .34*smoothstep(.12,.78,finish_reach)
+				resident.visual.position.y -= .24*smoothstep(.24,.79,finish_reach)
+				reach_for_clothes(food.global_position,smoothstep(0.0,.10,1.0-finish_reach))
 		if queue[0] == PUT_AWAY:
 			resident.walk(Vector3.ZERO,delta)
 			if is_instance_valid(held_shirt):
@@ -5041,29 +6434,94 @@ func tick(delta: float, manual: Vector3) -> void:
 					var lifting := smoothstep(.48,1.0,progress)
 					food.position = ground.lerp(HELD_CLOTHES,lifting)
 					food.rotation.x = -.46*bend
+				var pile_at: Vector3 = food.global_position if is_instance_valid(food) else home.laundry_pile_position(slot.pickup)
+				reach_for_clothes(pile_at,smoothstep(.05,.46,progress))
 		if visit_id == Facilities.DRINK_WATER and is_instance_valid(food):
 			pose_drinking(DRINK_SECONDS-timer,delta)
 		if visit_id == Facilities.TREE_POSE:
 			var arm: Node3D = resident.arms[1]
-			arm.rotation.x = -.95 - .39*sin(timer*8.0)*smoothstep(1.8,3.5,timer)
-			arm.rotation.z = -.5
+			var elapsed := visit_seconds(Facilities.TREE_POSE)-timer
+			resident.visual.rotation.y = lerp_angle(tree_pose_start,tree_pose_yaw,smoothstep(.0,.55,elapsed))
+			var pose := smoothstep(.34,.79,elapsed)*smoothstep(.0,.52,timer)
+			var wave := sin((elapsed-.60)*10.0)*(1.0-smoothstep(1.7,2.25,elapsed))
+			var raised: Vector3 = resident.visual.to_global(Vector3(.57+.12*wave,1.18+.06*wave,.26))
+			pose_reaching_paw(arm,raised,pose,1.6)
+			if outing_partner != null:
+				var glance: Vector3 = resident.visual.to_local(outing_partner.position)
+				resident.head_joint.rotation.y += .33*signf(glance.x)*sin(PI*smoothstep(.0,.90,elapsed))
 		if visit_id == Facilities.PRESENT_SHAKE:
 			pose_present(visit_seconds(visit_id)-timer)
 		if visit_id == Facilities.MOVIE_NIGHT:
-			var snack := pow(maxf(0.0,sin(timer*2.3+slot.index*2.2)),7.0)
-			resident.arms[1].rotation.x -= .92*snack
-			resident.head_joint.rotation.x += .09*snack
-		if exercising or crafting:
+			pose_movie_popcorn()
+		elif visit_id == Facilities.PASTRIES and is_instance_valid(food):
+			pose_shared_pastry()
+		elif not visit_id.is_empty() and is_instance_valid(food):
+			var meal_type: String = home.facility_type(visit_id)
+			if meal_type in [Facilities.RESTAURANT,Facilities.SUSHI,Facilities.HOME_MEAL] and home_plate == null:
+				pose_diner(meal_type)
+		match slot.get("activity",""):
+			"Reading chair","Bookshelf":
+				Gestures.reading(self,slot.activity,FACILITY_SECONDS-timer)
+			"Story rug":
+				Gestures.listener(self,FACILITY_SECONDS-timer)
+			"Raised bed":
+				Gestures.garden(self,FACILITY_SECONDS-timer)
+			"Prize counter":
+				if is_instance_valid(food):
+					var t := 1.0-timer/FACILITY_SECONDS
+					var fixture: Node3D = home.editor.nodes[slot.key]
+					var tray := fixture.get_node("TokenTray") as Node3D
+					var display := fixture.get_node("DisplayPrize") as Node3D
+					resident.visual_base.position.y = home.editor.walking_rise(resident.position)
+					var held: Vector3 = resident.visual.to_global(Vector3(.22,.69,.44))
+					var token := food.get_node("Token") as Node3D
+					var prize := food.get_node("Prize") as Node3D
+					token.global_position = held.lerp(tray.global_position+Vector3.UP*.02,smoothstep(.05,.34,t))
+					token.visible = t < .60
+					prize.visible = t >= .58
+					display.visible = not prize.visible
+					var take := smoothstep(.58,.85,t)
+					prize.global_position = display.global_position.lerp(held,take)+Vector3.UP*.07*sin(PI*take)
+					var paw := token.global_position.lerp(display.global_position,smoothstep(.35,.56,t)) if not prize.visible else prize.global_position
+					pose_reaching_paw(resident.arms[1],paw,1.0,2.35)
+		if visit_id == Facilities.FISHING:
+			Gestures.fishing(self,visit_seconds(Facilities.FISHING)-timer)
+		if queue[0] == "Water plant":
+			resident.walk(Vector3.ZERO,delta)
+			var fern: Node3D = home.editor.nodes[slot.key]
+			var pot := fern.global_transform.translated_local(Vector3.UP*.22)
+			PlanterWatering.pose(resident,food,pot,1.0,PlanterWatering.SECONDS*(1.0-timer/ACTIVITY_SECONDS["Water plant"]),.065)
+			var leaf := fern.get_node_or_null("WateredLeaf") as Node3D
+			if leaf != null:
+				leaf.rotation.z = .16*pow(sin(PI*timer/ACTIVITY_SECONDS["Water plant"]),4.0)
+		if queue[0] == "Wash":
+			var scrub := sin((ACTIVITY_SECONDS["Wash"]-timer)*8.0)
+			var rub := smoothstep(.0,.55,timer)*smoothstep(.0,.55,ACTIVITY_SECONDS["Wash"]-timer)
+			resident.head_joint.rotation.x = .09*scrub*rub
+			for i in 2:
+				var cheek: Vector3 = mouth_position()+resident.visual.basis.x*(.12 if i == 0 else -.12)
+				pose_reaching_paw(resident.arms[i],cheek+Vector3.UP*.06*scrub,(.68+.22*scrub*(1 if i == 0 else -1))*rub,2.1)
+		if queue[0] == "Sleep" and (sleep_step == null or not sleep_step.is_running()):
+			resident.body.rotation.x = .018*sin(timer*3.5)
+		if exercising:
+			var duration: float = ACTIVITY_SECONDS["Exercise"]
+			var elapsed := duration-timer
+			var engagement := smoothstep(0.0,.32,elapsed)*smoothstep(0.0,.32,timer)
+			var fixture: Node3D = home.editor.nodes.get(slot.get("key"))
+			if is_instance_valid(fixture):
+				var on_mat: Vector3 = (fixture.global_position-resident.position)*engagement
+				resident.visual.position.x = on_mat.x
+				resident.visual.position.z = on_mat.z
+				gym_floor = FacilityArt.EXERCISE_MAT_HEIGHT*engagement
+			var reps := clampf((elapsed-.32)/(duration-.64),0.0,1.0)*2.0
+			pose_gym_workout(fposmod(reps,1.0)*GYM_SECONDS)
+		if crafting:
 			for arm: Node3D in resident.arms:
 				arm.rotation.x = -0.55 + .45 * sin(timer * 6.0)
 		if is_instance_valid(picnic_cooking):
-			var flip := sin(resident.rest_phase*3.3)
-			resident.arms[0].rotation.x = -.81 + .24*flip
-			resident.head_joint.rotation.x += .14
-			food.rotation.x = -.12 + .22*flip
-			food.rotation.y = .24*sin(resident.rest_phase*1.9)
-		elif slot.get("activity") == "Picnic table" and resident.sitting and is_instance_valid(food) and home.facility_type(visit_id) == Facilities.PICNIC:
-			pose_bite(visit_seconds(Facilities.PICNIC)-timer)
+			pose_grilling()
+		elif resident.sitting and is_instance_valid(food) and home.facility_type(visit_id) == Facilities.PICNIC:
+			pose_picnic_meal()
 		if kitchen != null:
 			resident.walk(Vector3.ZERO,delta)
 			var elapsed := Kitchen.SECONDS-timer + (SNACK_SECONDS if queue[0] == COOK else 0.0)
@@ -5087,7 +6545,12 @@ func tick(delta: float, manual: Vector3) -> void:
 				message = "Tasting " + Kitchen.DISH[kitchen.kind]
 			else:
 				message = kitchen.pose(elapsed)
-		elif queue[0] == "Eat" and not cooked_dish.is_empty():
+				pose_reaching_paw(resident.arms[0],kitchen.handhold(),reach,2.35)
+				pose_kitchen_transfer(elapsed)
+		elif is_instance_valid(home_plate):
+			var duration: float = ACTIVITY_SECONDS["Eat"] if visit_id.is_empty() else visit_seconds(Facilities.HOME_MEAL)
+			pose_home_meal(duration-timer)
+		elif queue[0] == "Eat" and is_instance_valid(food):
 			if not resident.sitting:
 				resident.walk(Vector3.ZERO,delta)
 			pose_bite(ACTIVITY_SECONDS["Eat"]-timer)
@@ -5138,7 +6601,8 @@ func tick(delta: float, manual: Vector3) -> void:
 				kitchen.stop()
 				kitchen = null
 				cook_slot = {}
-				begin_use()
+				if not carry_meal_to_seat():
+					finish(false)
 			elif not picnic_grill.is_empty():
 				if outing_partner != null:
 					var guest = home.routines[outing_partner]
@@ -5146,13 +6610,16 @@ func tick(delta: float, manual: Vector3) -> void:
 							or outing_partner.sit_elapsed < outing_partner.sit_duration):
 						timer = .001
 						return
+				var platter := picnic_serving
+				picnic_serving = null
 				picnic_grill = {}
 				stop_using()
+				food = platter
 				if not route_to_slot(slot,"Taking food to the picnic table"):
 					finish(false)
 				else:
 					picnic_cooked = true
-					food = picnic_plate(outing_partner != null)
+					food.position = Vector3(0,.68,.44)
 			elif not clinic_scale.is_empty():
 				stop_using()
 				if not route_to_slot(slot,"Heading to the exam table"):
@@ -5179,7 +6646,7 @@ func tick(delta: float, manual: Vector3) -> void:
 		var walking := walk_route(delta)
 		if walking and picnic_cooked and is_instance_valid(food):
 			for arm: Node3D in resident.arms:
-				arm.rotation.x = -.85
+				pose_reaching_paw(arm,food.to_global(Vector3(signf(arm.position.x)*.11,0,0)),1.0,2.35)
 		if not cafe_order.is_empty() and is_instance_valid(food):
 			resident.arms[1].rotation.x = -.85
 			if cafe_order == "cake":
@@ -5249,26 +6716,27 @@ func await_service(id: String) -> bool:
 	message = "Waiting for staff" if worker == null else "Waiting for " + worker.resident_name
 	return false
 
+func route_to_planter(target: Dictionary) -> bool:
+	var planter: Node3D = target.target
+	var outward := planter.global_basis.z.normalized()*float(target.face)
+	for angle: float in [.38,.95,-.95]:
+		var stance := planter.global_position+outward.rotated(Vector3.UP,angle)*.80
+		stance.y = home.editor.center(target.at).y
+		if home.graph.connected(target.at,home.editor.cell_at(stance)) and route_to(stance,"Going to water the flowers"):
+			slot = target
+			return true
+	return false
+
 func begin_planter_watering() -> void:
 	var planter: Node3D = slot.target
 	if not is_instance_valid(planter):
 		finish(false)
 		return
 	var direction := planter.global_position-resident.position
-	resident.visual.rotation.y = atan2(direction.x,direction.z)
-	food = Node3D.new()
-	resident.visual.add_child(food)
-	var can := Node3D.new()
-	can.name = "Can"
-	food.add_child(can)
-	Art.oval(can,Vector3.ZERO,Vector3(.18,.18,.18),"78a9b0")
-	Art.disc(can,Vector3.UP*.085,Vector3(.13,.025,.13),"b8d2c8")
-	Art.box(can,Vector3(0,.033,.10),Vector3(.035,.04,.17),"78a9b0").rotation.x = -.31
-	Art.disc(can,Vector3(0,.06,.18),Vector3(.079,.026,.079),"a7c7c2").rotation.x = PI/2
-	for i in 9:
-		Art.oval(food,Vector3.ZERO,Vector3(.023,.032,.022),"8cd8ed").name = "Drop%d" % i
-	message = "Watering the flowers"
-	timer = WATERING_SECONDS
+	resident.visual.rotation.y = atan2(direction.x,direction.z)-.38
+	food = PlanterWatering.make_prop(resident.visual)
+	timer = PlanterWatering.SECONDS
+	tick_planter_watering(0.0)
 
 func tick_planter_watering(delta: float) -> void:
 	var planter: Node3D = slot.target
@@ -5277,21 +6745,11 @@ func tick_planter_watering(delta: float) -> void:
 		return
 	resident.walk(Vector3.ZERO,delta)
 	timer = maxf(0.0,timer-delta)
-	var elapsed := WATERING_SECONDS-timer
-	var pour := smoothstep(0.0,.55,elapsed)*smoothstep(0.0,.45,timer)
-	var sweep := sin(elapsed*2.8)
-	var can := food.get_node("Can") as Node3D
-	can.position = Vector3(.14+sweep*.09,.48+pour*.17,.37)
-	can.rotation.x = .64*pour
-	resident.arms[1].rotation.x = -.55-pour*.56
-	resident.head_joint.rotation.x += .12*pour
-	var start := can.to_global(Vector3(0,.06,.18))
-	var end := planter.to_global(Vector3(sweep*.24,.15,0))
-	for i in 9:
-		var drop := food.get_node("Drop%d" % i) as MeshInstance3D
-		var progress := fposmod(elapsed*2.0+i/9.0,1.0)
-		drop.visible = pour > .7
-		drop.global_position = start.lerp(end,progress)+Vector3.UP*(.12*sin(PI*progress))
+	var elapsed := PlanterWatering.SECONDS-timer
+	PlanterWatering.pose(resident,food,planter.global_transform,float(slot.face),elapsed)
+	message = "Getting the watering can"
+	if elapsed >= 1.23:
+		message = "Watering the flowers" if timer > 1.0 else "Putting the watering can away"
 	if timer <= 0.0:
 		finish(true)
 
@@ -5305,6 +6763,20 @@ func begin_use() -> void:
 			finish(false)
 		return
 	var action := queue[0]
+	if action == Toys.PLAY:
+		if (slot not in home.graph.toy_spots.get(slot.get("key"),[]) or not toy_available(slot)
+				or home.editor.cell_at(resident.position) != slot.at):
+			finish(false)
+			return
+		var fixture: Node3D = home.editor.nodes[slot.key]
+		playing_toy = fixture.get_node("Toy")
+		toy_contact = manual_toy
+		var toward := fixture.global_position-resident.global_position
+		resident.visual.rotation.y = atan2(toward.x,toward.z)
+		var kind: String = home.editor.pieces[slot.key][0]
+		message = "Playing with slime" if kind == Toys.SLIME else ("Cuddling " if kind in Toys.STUFFIES else "Squeezing ") + kind.to_lower()
+		timer = Toys.SECONDS
+		return
 	if action == WATCH_SUNSET:
 		slot.arrived_at = home.sunset_cuddle_elapsed()
 		if not slot.has("sunset_partner"):
@@ -5376,7 +6848,7 @@ func begin_use() -> void:
 		kitchen = Kitchen.new()
 		kitchen.begin(node,home.editor.pieces[cook_slot.key][0])
 		var toward: Vector3 = node.position-resident.position
-		resident.visual.rotation.y = atan2(toward.x,toward.z)
+		resident.visual.rotation.y = atan2(toward.x,toward.z)+.65
 		timer = Kitchen.SECONDS + (SNACK_SECONDS if action == COOK else 0.0)
 		message = kitchen.pose(0.0)
 		return
@@ -5406,18 +6878,14 @@ func begin_use() -> void:
 			var facing: Vector3 = counter_face if ready else counter_line.get("door",counter_face)
 			var toward := facing-resident.position
 			resident.visual.rotation.y = atan2(toward.x,toward.z)
-			if ready:
-				leave_counter_line()
-				service_call = ""
-				collecting_ticket = false
-				resident.arms[1].rotation.x = -.85
-				food = FacilityArt.cinema_ticket(resident.arms[1])
+			if ready and not is_instance_valid(food):
 				if cinema_snack_preference != "none" and (not cinema_snack_preference.is_empty() or randf() < .70):
 					cinema_snack_stop = home.cinema_snack_slot(visit_id,resident,slot)
 					if not cinema_snack_stop.is_empty():
 						cinema_snack_order = ["popcorn","drink","both"].pick_random() if cinema_snack_preference.is_empty() else cinema_snack_preference
-				if not route_to_cinema_seat():
-					finish(false)
+				food = FacilityArt.cinema_ticket(resident.arms[1])
+				timer = .78
+				pose_ticket_handoff(0.0)
 			return
 		if not cinema_snack_stop.is_empty():
 			cinema_serving = .001
@@ -5431,6 +6899,9 @@ func begin_use() -> void:
 			var grill: Node3D = home.editor.nodes[picnic_grill.key]
 			var station := grill.to_local(home.editor.center(picnic_grill.face))
 			picnic_cooking = FacilityArt.barbecue_food(grill,station.x)
+			picnic_serving = picnic_plate(outing_partner != null)
+			picnic_serving.position = Vector3(.28,.67,.40)
+			for i in range(1,picnic_serving.get_child_count()): picnic_serving.get_child(i).hide()
 			food = Node3D.new()
 			food.name = "BarbecueTongs"
 			food.position = Vector3(-.19,.74,.47)
@@ -5514,11 +6985,11 @@ func begin_use() -> void:
 		var at: Vector3 = home.editor.nodes[home.stands[stand_visit].key].position
 		var toward := at-resident.position
 		resident.visual.rotation.y = atan2(toward.x,toward.z)
-		if home.stands[stand_visit].name == "Fast food cart":
-			takeaway_bench_id = ""
-			queue[0] = TAKEAWAY
-			plan()
-			home.save_in = 0.0
+		if home.stands[stand_visit].name in ["Fast food cart","Grocery stand"] and action.begins_with(VISIT):
+			stand_bag = takeaway_bag(home.stands[stand_visit].name == "Grocery stand")
+			timer = PACK_BAG_SECONDS
+			message = "Receiving the bag"
+			pose_counter_bag(0.0)
 			return
 		if home.stands[stand_visit].name == Facilities.BOBA_CART:
 			boba_order = BobaOrder.new()
@@ -5531,6 +7002,12 @@ func begin_use() -> void:
 		message = "Buying groceries"
 		return
 	if action.begins_with(SHOPPING) or (action.begins_with(REFILL) and not refill_product.is_empty()):
+		if shopping_step in [0,3] and slot.has("key"):
+			var bay: Node3D = home.editor.nodes[slot.key]
+			var toward: Vector3 = bay.global_position-resident.position
+			resident.visual.rotation.y = atan2(toward.x,toward.z)
+			if shopping_step == 0: show_trolley()
+			if has_trolley(): pose_trolley_at_bay(trolley,bay,shopping_step == 3,0.0)
 		if shopping_step == 0:
 			var store = home.store(checkout_plot)
 			if store != null:
@@ -5553,6 +7030,10 @@ func begin_use() -> void:
 			var store = home.store(checkout_plot)
 			if not store.structures.is_empty() and not await_service(store.structures[0]):
 				return
+			if has_trolley():
+				var toward: Vector3 = home.editor.center(slot.face)-resident.position
+				resident.visual.rotation.y = atan2(toward.x,toward.z)
+				park_trolley_at_display()
 			var summary := "%d items" % shopping_order.size() if shopping_order.size() > 1 else grocery_in_hand()
 			message = "Checking out · " + summary
 		timer = 1.0
@@ -5561,6 +7042,8 @@ func begin_use() -> void:
 	var facing := Vector3.BACK
 	if action != "Chat":
 		resident.stand()
+		if action == Facilities.PICK_ORANGES:
+			resident.position = orange_picking_position(slot)
 		if not slot.is_empty():
 			facing = home.editor.center(slot.face)-resident.position
 		if stand_visit.is_empty():
@@ -5584,21 +7067,25 @@ func begin_use() -> void:
 					return
 				home.fridge_users[id] = resident
 				using_fridge = id
+				fridge_reach = .92
 				var appliances := meal_appliances()
 				for offset in appliances.size():
 					var index := (next_appliance+offset) % appliances.size()
 					var target: Dictionary = appliances[index]
 					if appliance_free(target.key) and route_to(home.editor.center(target.at),"Taking ingredients to the kitchen"):
+						ingredient = Art.oval(resident.visual,MEAL_CARRY_GRIP,Vector3(.16,.14,.16),"df9366")
+						ingredient.hide()
 						cook_slot = target
 						next_appliance = index+1
 						return
 			if not is_instance_valid(food):
-				if cooked_dish.is_empty():
+				var dish := "Home oven" if carried_meal == "pastries" else cooked_dish
+				if dish.is_empty():
 					food = Art.oval(resident.visual,Vector3(.17,.62,.39),Vector3(.18,.18,.18),"df7652")
 					Art.oval(food,Vector3(.1,.5,0),Vector3(.52,.24,.4),"749f65")
 				else:
-					food = Kitchen.bite(resident.visual,cooked_dish)
-					food.position = Vector3(.22,.61,.37)
+					food = Kitchen.bite(resident.visual,dish)
+					food.position = MEAL_CARRY_GRIP
 				if not using_fridge.is_empty():
 					if not carry_meal_to_seat():
 						finish(false)
@@ -5613,8 +7100,14 @@ func begin_use() -> void:
 					if bed:
 						seat = home.editor.center(meal_seat.face) - toward.normalized() * .16 + Vector3.UP * (.45+Facilities.bunk_rise(meal_seat.id))
 						toward = -toward
-					resident.sit(seat)
-					resident.visual.rotation.y = atan2(toward.x,toward.z)
+						var frame: Node3D = home.editor.nodes[meal_seat.key]
+						if toward.normalized().dot(frame.basis.z.normalized()) < -.7:
+							toward = frame.basis.x
+							seat = frame.to_global(Vector3(.22,.45+Facilities.bunk_rise(meal_seat.id),.30))
+					resident.perch(seat,atan2(toward.x,toward.z))
+					if bed and Facilities.bunk_rise(meal_seat.id) > 0:
+						resident.bunk_ladder = home.editor.nodes[meal_seat.key].get_node("BunkLadder")
+						resident.climb_bunk(resident.bunk_ladder,false)
 				else:
 					meal_seat = {}
 					if not carry_meal_to_seat():
@@ -5627,7 +7120,12 @@ func begin_use() -> void:
 				message = "Eating garden vegetables" if carried_meal == "produce" else "Eating a bakery pastry"
 			else:
 				message = "Eating breakfast" if morning_action == "Eat" else "Eating from the fridge"
-			food.position.y = .77
+			var table_key = meal_seat.get("key")
+			var table_kind: String = Facilities.fixture_kind(home.editor.pieces.get(table_key,[""])[0])
+			if table_kind in home.Routes.MEAL_TABLES and home.graph.fixture_rooms.get(table_key) in home.graph.private_homes:
+				set_home_plate(table_key,meal_seat.face)
+			else:
+				food.position.y = .77
 		"Sleep":
 			if not slot.is_empty() and not can_sleep_in(slot):
 				if direct_fixture != null:
@@ -5639,20 +7137,23 @@ func begin_use() -> void:
 			timer = ACTIVITY_SECONDS[action]
 			sleep_pose()
 		"Exercise":
+			resident.wear_scenario("Exercise")
+			begin_gym_workout("Aerobics",facing,0.0)
 			timer = ACTIVITY_SECONDS[action]
 			message = "Working out"
 		"Water plant":
 			timer = ACTIVITY_SECONDS[action]
 			message = "Watering the fern"
-			food = Art.oval(resident.visual,Vector3(.19,.60,.41),Vector3(.22,.21,.27),"7ba9ba")
-			Art.box(food,Vector3(0,.08,.54),Vector3(.22,.22,1.03),"84bacc").rotation.x = .48
+			food = PlanterWatering.make_prop(resident.visual)
 		Facilities.PICK_ORANGES:
-			timer = RESTOCK_SECONDS
+			timer = ORANGE_PICK_SECONDS
 			message = "Picking oranges"
 			food = FacilityArt.orange_pile(resident.orange_pile_mount)
 			pose_picking_oranges(food,timer)
 		DROP_ORANGES:
-			timer = PICKUP_SECONDS
+			var count := mini(home.leisure.count(resident,"oranges"),home.orange_dropoff(resident,slot).get("space",0))
+			orange_delivery_seconds = .37+.68*maxi(1,count)
+			timer = orange_delivery_seconds
 			message = "Dropping off oranges"
 		"Play":
 			timer = ACTIVITY_SECONDS[action]
@@ -5676,8 +7177,7 @@ func begin_use() -> void:
 				chat_wait = 30.0
 				at_chat_spot = true
 				if chat_bench != null:
-					resident.sit(home.bench_seat(chat_bench,bench_index))
-					resident.visual.rotation.y = chat_bench.rotation.y
+					resident.perch(home.bench_seat(chat_bench,bench_index),chat_bench.rotation.y)
 					home.record_amenity_use(home.editor.nodes.find_key(chat_bench))
 			if home.routines[chat_partner].at_chat_spot:
 				if chat_bench == null:
@@ -5695,13 +7195,79 @@ func begin_use() -> void:
 			message = "Putting groceries away" if groceries else "Buying groceries"
 
 func sleep_pose() -> void:
+	var start: Vector3 = resident.visual.global_position
+	var facing: float = resident.visual.global_rotation.y
 	message = "Resting"
+	sleep_bed = null
 	if not slot.is_empty():
 		message = "Sleeping in bed"
 		var bed: Node3D = home.editor.nodes[slot.key]
+		sleep_bed = bed
 		resident.visual.rotation.y = bed.rotation.y
 		resident.visual.position = bed.position + bed.basis.z * 1.0 + Vector3.UP * (.55+Facilities.bunk_rise(slot.id)) - resident.position
 	resident.visual.rotation.x = -PI/2
+	if is_instance_valid(sleep_bed):
+		transfer_to_bed(start,facing,false,0.0)
+	else:
+		resident.transition_from(start,facing,.65)
+		resident.body.rotation.x = PI/2
+		resident.perch_transition.tween_property(resident.body,"rotation:x",0.0,.65)
+
+func transfer_to_bed(start: Vector3, facing: float, waking: bool, from_pitch: float) -> void:
+	var bed := sleep_bed
+	var upper := Facilities.bunk_rise(slot.get("id","")) > 0.0
+	var rise := Facilities.bunk_rise(slot.get("id",""))
+	var seated := bed.to_global(Vector3(0,.44+rise,1.03))
+	var ladder := bed.get_node_or_null("BunkLadder") as Node3D if upper else null
+	var foot := ladder.to_global(Vector3(0,.02,.27)) if ladder != null else seated
+	var top := foot+Vector3.UP*rise
+	var actor := resident as Resident
+	if actor.perch_transition != null: actor.perch_transition.kill()
+	actor.seat_motion.position = Vector3.ZERO
+	actor.seat_motion.rotation = Vector3.ZERO
+	var end := actor.visual.global_position
+	var end_yaw := bed.global_rotation.y
+	var ladder_yaw := ladder.global_rotation.y+PI if ladder != null else end_yaw
+	if not waking:
+		bed_pillow = end
+		bed_entry_facing = facing
+		bed_camera_angle = INF
+	var initial_progress := bed_entry_progress if waking else 0.0
+	var lower := 0.61 if upper else 0.0
+	# Keep the simulated occupancy in place while the doll gets on or off the mattress.
+	var animate := func(t: float):
+		var u := initial_progress*(1.0-t) if waking else t
+		bed_entry_progress = u
+		var ground := end if waking else start
+		var pillow := bed_pillow
+		var pose: Vector3
+		var pitch: float
+		var yaw_at: float
+		var knees := 0.0
+		var climb := 0.0
+		if upper and u < lower:
+			var v := u/lower
+			climb = smoothstep(.20,.85,v)
+			pose = ground.lerp(foot,smoothstep(.0,.21,v)).lerp(top,climb)
+			yaw_at = lerp_angle(bed_entry_facing,ladder_yaw,smoothstep(.0,.24,v))
+			pitch = 0.0
+		else:
+			var v := inverse_lerp(lower,1.0,u)
+			pose = (top if upper else ground).lerp(seated,smoothstep(.0,.40,v)).lerp(pillow,smoothstep(.44,1.0,v))
+			yaw_at = lerp_angle(ladder_yaw if upper else bed_entry_facing,end_yaw,smoothstep(.0,.38,v))
+			pitch = lerpf(0.0,from_pitch if waking and initial_progress >= .999 else -PI/2,smoothstep(.40,1.0,v))
+			knees = smoothstep(.03,.38,v)*(1.0-smoothstep(.59,.97,v))
+		actor.visual.rotation.y = yaw_at
+		actor.body.rotation.x = pitch-actor.visual.rotation.x
+		actor.seat_motion.position = pose-end
+		for i in 2:
+			var step := sin(climb*TAU*1.5+i*PI)*sin(climb*PI)
+			actor.legs[i].rotation.x = -.83*knees-.46*step
+			actor.arms[i].rotation.x = Resident.REST_ARM_PITCH-.79*sin(PI*climb)+.36*step
+	animate.call(0.0)
+	sleep_step = actor.create_tween()
+	actor.perch_transition = sleep_step
+	sleep_step.tween_method(animate,0.0,1.0,(1.42 if upper else .86)*(maxf(.12,initial_progress) if waking else 1.0))
 
 func queue_rubbish(room) -> void:
 	var id: String = home.recycling.property_ids.get(room,"")
@@ -5833,7 +7399,11 @@ func finish(completed: bool, award_visit := true, applied_sticker := 0) -> void:
 		if completed and award_visit and type in Facilities.STOCKED_MEAL_VENUES:
 			completed = home.consume_dining_portions(visit_id,1 if outing_partner == null else 2)
 		var needs_restored := visit_needs(type) if completed else []
-		var outcome := "Bought a new outfit" if completed and type == Facilities.CLOTHES_SHOP else ""
+		var outcome := ""
+		if completed and type == Facilities.CLOTHES_SHOP:
+			outcome = "Bought a wardrobe of outfits" if fitting != null and not fitting.selections.is_empty() else "Bought a new outfit"
+		if action == FACILITY+outfit_shopping_id:
+			outfit_shopping_id = ""
 		if completed and pottery != null:
 			outcome = pottery.outcome
 		if completed and type == Facilities.SKINCARE:
@@ -5975,8 +7545,11 @@ func finish(completed: bool, award_visit := true, applied_sticker := 0) -> void:
 			plan()
 			return
 		if refill_shopping and shopping_step == 3:
-			start_delivery()
+			start_delivery(trolley.get_node_or_null("CheckoutBag") if has_trolley() else null)
 			return
+		if completed and shopping_step == 3 and has_trolley():
+			var bag := trolley.get_node_or_null("CheckoutBag") as Node3D
+			if bag != null: carry_purchased_bag(bag,Vector3(0,.194,.05))
 		clear_shopping()
 		stop_using()
 		queue.pop_front()
@@ -5991,9 +7564,11 @@ func finish(completed: bool, award_visit := true, applied_sticker := 0) -> void:
 			return
 		home.set_food(action.trim_prefix(REFILL),home.CAPACITY)
 	elif completed:
+		if action == Toys.PLAY:
+			finish_leisure(Toys.PLAY)
 		if action == Facilities.PICK_ORANGES:
 			home.record_orange_harvest(slot.key)
-			home.leisure.add(resident,"oranges",home.HARVEST_SIZE)
+			home.leisure.add(resident,"oranges",home.ORANGE_HARVEST_SIZE)
 			picked_orange_pile = food
 			food = null
 			update_picked_orange_pile()
@@ -6018,7 +7593,7 @@ func finish(completed: bool, award_visit := true, applied_sticker := 0) -> void:
 					finish_leisure(action)
 				else:
 					needs[need] = meal_fullness() if action == "Eat" else 100.0
-	var scraps = activity_room() if completed and action in ["Eat",COOK,TAKEAWAY,BOBA_WALK] else null
+	var scraps = activity_room() if completed and action in ["Eat",COOK,TAKEAWAY] else null
 	if completed and action == "Eat" and not using_fridge.is_empty():
 		scraps = home.graph.fridge_rooms.get(using_fridge,scraps)
 	stop_using()
@@ -6030,5 +7605,5 @@ func finish(completed: bool, award_visit := true, applied_sticker := 0) -> void:
 	queue_rubbish(scraps)
 	plan()
 	if completed and action == Facilities.PICK_ORANGES and queue.is_empty():
-		message = "Picked %d oranges · Drop off at a fridge or grocery" % home.HARVEST_SIZE
+		message = "Picked %d oranges · Drop off at a fridge or grocery" % home.ORANGE_HARVEST_SIZE
 	home.save_in = 0.0

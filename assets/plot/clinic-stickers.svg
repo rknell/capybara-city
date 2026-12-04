@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="144" viewBox="0 0 192 144">
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- Love heart -->
+    <path fill="#e87088" d="M24 39C20 36 6 26 6 17C6 7 19 4 24 14C29 4 42 7 42 17C42 26 28 36 24 39Z"/>
+    <path fill="none" stroke="#ffc0bd" stroke-width="3" d="M12 18Q12 13 17 13"/>
+    <!-- Apple -->
+    <g transform="translate(48 0)">
+      <path fill="none" stroke="#795449" stroke-width="3" d="M24 16Q25 10 22 6"/>
+      <path fill="#70a46c" d="M25 12Q26 4 36 5Q34 13 25 12Z"/>
+      <path fill="#da554e" d="M24 16C37 9 43 21 38 31C34 41 28 42 24 39C20 42 14 41 10 31C5 21 11 9 24 16Z"/>
+      <path fill="none" stroke="#ffad91" stroke-width="3" d="M14 25Q13 20 17 19"/>
+    </g>
+    <!-- Rainbow -->
+    <g transform="translate(96 0)" fill="none" stroke-width="4">
+      <path stroke="#e87088" d="M7 34V28a17 17 0 0 1 34 0v6"/>
+      <path stroke="#eda359" d="M11 34V28a13 13 0 0 1 26 0v6"/>
+      <path stroke="#f4cc61" d="M15 34V28a9 9 0 0 1 18 0v6"/>
+      <path stroke="#6daeb4" d="M19 34V28a5 5 0 0 1 10 0v6"/>
+    </g>
+    <!-- Daisy -->
+    <g transform="translate(144 0)">
+      <path fill="#f0a8b7" d="M24 15C11 0 1 19 16 24C1 29 11 48 24 33C37 48 47 29 32 24C47 19 37 0 24 15Z"/>
+      <circle cx="24" cy="24" r="8" fill="#eaa54f"/>
+      <circle cx="22" cy="22" r="2" fill="#ffe3a3"/>
+    </g>
+    <!-- Butterfly -->
+    <g transform="translate(0 48)">
+      <path fill="#b58acb" d="M23 23C19 9 3 6 7 20C8 24 10 25 14 27C4 32 10 43 19 36L24 30L29 36C38 43 44 32 34 27C38 25 40 24 41 20C45 6 29 9 25 23Z"/>
+      <path fill="none" stroke="#715178" stroke-width="3" d="M24 32V20M24 20L20 15M24 20L28 15"/>
+      <circle cx="13.5" cy="18" r="2.5" fill="#f6bad0"/>
+      <circle cx="34.5" cy="18" r="2.5" fill="#f6bad0"/>
+    </g>
+    <!-- Ladybug -->
+    <g transform="translate(48 48)">
+      <circle cx="24" cy="15" r="8" fill="#53404a"/>
+      <ellipse cx="24" cy="27" rx="14" ry="13" fill="#e06963"/>
+      <path stroke="#53404a" stroke-width="2" d="M24 14V39"/>
+      <path fill="#53404a" d="M20 22a3 3 0 1 1-6 0a3 3 0 1 1 6 0m14 0a3 3 0 1 1-6 0a3 3 0 1 1 6 0m-15 10a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0m15 0a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0"/>
+    </g>
+    <!-- Strawberry -->
+    <g transform="translate(96 48)">
+      <path fill="#e66a81" d="M24 14C33 10 40 17 38 25C36 32 28 41 24 41S12 32 10 25C8 17 15 10 24 14Z"/>
+      <path fill="#6c9f67" d="M23 12L23 6Q26 6 27 12Q32 9 37 13L29 18L24 16L18 19L11 14Q16 10 23 12Z"/>
+      <path stroke="#ffe5b0" stroke-width="2.5" d="M16 23l1 2m7-2v2m8-2l-1 2m-10 5l1 2m5-2l-1 2"/>
+    </g>
+    <!-- Moon -->
+    <g transform="translate(144 48)">
+      <path fill="#eeb85c" d="M26 7A17 17 0 1 0 39 31A15 15 0 0 1 26 7Z"/>
+      <path fill="#b78acb" d="M35 9L37 14L42 16L37 18L35 23L33 18L28 16L33 14Z"/>
+    </g>
+    <!-- Cloud -->
+    <g transform="translate(0 96)">
+      <path fill="#85badc" d="M13 34A8 8 0 1 1 14 18C17 8 30 8 33 19A7.5 7.5 0 1 1 34 34Z"/>
+      <path fill="none" stroke="#d4eaf5" stroke-width="3" d="M19 19Q20 15 24 15"/>
+    </g>
+    <!-- Bumblebee -->
+    <g transform="translate(48 96)">
+      <path fill="#abd7db" d="M23 24C9 22 13 8 20 12Q25 15 24 22Q26 8 33 12C41 17 32 23 23 24Z"/>
+      <ellipse cx="24" cy="28" rx="15" ry="10" fill="#efbd58"/>
+      <path fill="none" stroke="#5e4843" stroke-width="3.5" d="M19 21Q14 28 19 35M26 20Q21 28 26 36"/>
+      <circle cx="33" cy="26" r="1.6" fill="#5e4843"/>
+    </g>
+    <!-- Duckling -->
+    <g transform="translate(96 96)">
+      <path fill="#ecad60" d="M33 20L43 23L35 27Z"/>
+      <path fill="#f1c551" d="M8 22Q16 27 23 23A8 8 0 1 1 36 24Q38 38 24 38Q8 38 8 22Z"/>
+      <path fill="none" stroke="#e7a64d" stroke-width="2.5" d="M16 30Q21 34 26 30"/>
+      <circle cx="32" cy="19" r="1.6" fill="#5e4843"/>
+    </g>
+    <!-- Bandage -->
+    <g transform="translate(144 96) rotate(-35 24 24)">
+      <rect x="5" y="15" width="38" height="18" rx="8" fill="#eaa98f"/>
+      <rect x="17" y="16" width="14" height="16" rx="3" fill="#f5c6a5"/>
+      <path stroke="#bf7f71" stroke-width="2.5" d="M12 21h.1m-.1 6h.1m23-6h.1m-.1 6h.1"/>
+      <path fill="#dd7787" d="M24 28C15 22 21 18 24 22C27 18 33 22 24 28Z"/>
+    </g>
+  </g>
+</svg>

@@ -209,8 +209,16 @@ func run() -> void:
 		"both viewers watch the film and get popcorn")
 	var boat: Node3D = editor.nodes[second_screen].get_node("MovieBoat")
 	var movie_start := -.26 * float(editor.nodes[second_screen].get_meta("movie_width"))
-	for frame in 30:
+	var kernels_at_mouth := {}
+	for frame in 210:
 		await physics_frame
+		for viewer in [first,second]:
+			if not is_instance_valid(viewer.food): continue
+			var kernel: Node3D = viewer.food.get_node("SharedKernel")
+			if kernel.visible and kernel.global_position.distance_to(viewer.mouth_position()) < .04:
+				kernels_at_mouth[viewer.resident] = true
+		if kernels_at_mouth.size() == 2: break
+	check(kernels_at_mouth.size() == 2,"both friends take a visible kernel to the mouth")
 	check(boat.position.x > movie_start,"the larger television animates during the movie")
 	town.interact()
 	check(not host.sitting and not guest.sitting and not editor.nodes[second_screen].get_meta("screening",false)
@@ -261,10 +269,17 @@ func run() -> void:
 		await physics_frame
 	check(host.sitting and guest.sitting and host.position.distance_to(guest.position) > .65,
 		"both friends eat on separate cushions without a TV")
+	var couch_bites := {}
 	for frame in 360:
+		for diner in [first,second]:
+			if not is_instance_valid(diner.food): continue
+			var bite := diner.food.get_node_or_null("Serving") as Node3D
+			if bite != null and bite.visible and bite.global_position.distance_to(diner.mouth_position()) < .035 and not couch_bites.has(diner):
+				couch_bites[diner] = frame
 		if first.visit_id.is_empty():
 			break
 		await physics_frame
+	check(couch_bites.size() == 2 and absi(couch_bites[first]-couch_bites[second]) > 5,"the two couch diners lift their portions on different beats")
 	check(first.visit_id.is_empty() and second.visit_id.is_empty() and first.needs.Hunger > 95 and second.needs.Hunger > 95
 		and first.needs.Friendship > 95 and second.needs.Friendship > 95 and home.food_stock(fridge) == 2,
 		"both friends finish together and use exactly two portions")
@@ -276,8 +291,10 @@ func run() -> void:
 	first.next_outing.clear()
 	second.next_outing.clear()
 	check(not home.start_friendly_visit(first,meal_id),"different approaches to a single chair still count as one seat")
-	var second_chair := Vector4i(0,3,1,1)
+	var second_chair := Vector4i(0,4,1,1)
+	var meal_table := Vector4i(0,3,1,1)
 	chairs[second_chair] = ["Chair",0]
+	chairs[meal_table] = ["Round oak table",0]
 	editor.apply(chairs)
 	first.needs.Hunger = 20.0
 	first.choose_activity()
@@ -289,9 +306,45 @@ func run() -> void:
 		await physics_frame
 	check(host.sitting and guest.sitting and host.position.distance_to(guest.position) > .65,
 		"the friends sit in separate chairs")
+	var tabletop: Node3D = editor.nodes[meal_table]
+	for frame in 45:
+		await physics_frame
+	check(is_instance_valid(first.home_plate) and is_instance_valid(second.home_plate)
+		and first.home_plate.get_parent() == tabletop and second.home_plate.get_parent() == tabletop
+		and first.home_plate.position.distance_to(second.home_plate.position) > .24
+		and is_equal_approx(first.home_plate.position.y,Editor.surface_height("Round oak table")),
+		"both friends set their own plates on the tabletop")
+	var diners_who_ate := {}
+	var both_finished := false
+	for frame in 360:
+		for diner in [first,second]:
+			if is_instance_valid(diner.food) and diner.food.visible and diner.food.global_position.distance_to(diner.mouth_position()) < .035:
+				diners_who_ate[diner] = true
+		if is_instance_valid(first.home_plate) and is_instance_valid(second.home_plate) and not first.food.visible and not second.food.visible:
+			both_finished = true
+			break
+		await physics_frame
+	check(diners_who_ate.size() == 2 and both_finished,"both invited diners take a bite and leave empty plates")
 	editor.demolish(second_chair)
 	check(first.visit_id.is_empty() and second.visit_id.is_empty() and not host.sitting and not guest.sitting
-		and home.food_stock(fridge) == 2,"removing an occupied chair cancels both visits before spending food")
+		and first.home_plate == null and second.home_plate == null and home.food_stock(fridge) == 2,
+		"removing an occupied chair clears both plates before spending food")
+
+	home.leisure.add(host,"produce",1)
+	first.request("Eat")
+	var bite_lifted := false
+	var solo_empty_plate := false
+	for frame in 420:
+		await physics_frame
+		if is_instance_valid(first.home_plate) and first.home_plate.get_parent() == tabletop:
+			if first.food.visible and first.food.global_position.distance_to(first.mouth_position()) < .035:
+				bite_lifted = true
+			if not first.food.visible: solo_empty_plate = true
+		if first.queue.is_empty():
+			break
+	check(bite_lifted and solo_empty_plate and first.home_plate == null and home.leisure.count(host,"produce") == 0,
+		"a solo resident lifts food from their plate and clears it after eating")
+	editor.demolish(meal_table)
 	town.set_view(Town.View.PLAY)
 
 	for appliance: String in Facilities.KITCHEN_APPLIANCES:
@@ -306,11 +359,20 @@ func run() -> void:
 		var moved := false
 		var toast_popped := false
 		var tasted := false
+		var hand_met_appliance := false
+		var dish_in_paw := false
 		for frame in 430:
 			await physics_frame
 			moved = moved or moving.position.distance_to(rest) > .025 or moving.rotation.length() > .10
 			toast_popped = toast_popped or first.message == "Toast popped up!"
-			tasted = tasted or (first.message.begins_with("Tasting ") and is_instance_valid(first.food))
+			if first.kitchen != null:
+				var left := host.arms[0].to_global(Vector3(-.105,-.39,.065))
+				hand_met_appliance = hand_met_appliance or left.distance_to(first.kitchen.handhold()) < .045
+				var right := host.arms[1].to_global(Vector3(.105,-.39,.065))
+				if is_instance_valid(first.food) and first.food.visible:
+					dish_in_paw = dish_in_paw or right.distance_to(first.food.global_position) < .045
+					tasted = tasted or (first.message.begins_with("Tasting ") and first.food.global_position.distance_to(first.mouth_position()) < .035)
+		check(hand_met_appliance and dish_in_paw,"the paws touch the appliance and the dish · "+appliance)
 		check(moved and (appliance != "Toaster" or toast_popped),"the appliance animates its moving part · "+appliance)
 		check(tasted and first.kitchen == null and moving.position == rest and moving.rotation.is_zero_approx()
 			and first.needs.Hunger > 69 and first.needs.Hunger < 75,
@@ -343,6 +405,8 @@ func run() -> void:
 	check(first.kitchen == null and first.queue.is_empty() and first.needs.Hunger <= 10.0
 		and home.food_stock(fridge) == 2,"interrupted meal prep releases both fixtures without spending a portion")
 	editor.undo()
+	kitchen_layout[meal_table] = ["Round oak table",0]
+	editor.apply(kitchen_layout)
 	host.position = editor.center(fridge_slot.at)
 	first.needs.Hunger = 10.0
 	town.set_view(Town.View.TOWN)
@@ -352,11 +416,13 @@ func run() -> void:
 	for frame in 900:
 		await physics_frame
 		cooked = cooked or first.kitchen != null
-		ate = ate or (first.message == "Eating toast" and first.needs.Hunger > 45 and first.needs.Hunger < 56)
+		ate = ate or (first.message == "Eating toast" and first.needs.Hunger > 45 and first.needs.Hunger < 56
+			and is_instance_valid(first.home_plate) and first.home_plate.get_parent() == editor.nodes[meal_table])
 		if first.queue.is_empty():
 			break
 	check(cooked and ate and first.needs.Hunger >= 99.0 and home.food_stock(fridge) == 1,
-		"a hungry resident cooks on their own and finishes one portion at full hunger")
+		"a hungry resident cooks toast, eats it from a plate and finishes one portion at full hunger")
+	kitchen_layout.erase(meal_table)
 	var oven_bench := Vector4i(0,1,3,1)
 	kitchen_layout[oven_bench] = [Facilities.COUNTERS[1],1]
 	kitchen_layout[oven_bench+editor.COUNTERTOP_OFFSET] = ["Home oven",1]
@@ -391,7 +457,7 @@ func run() -> void:
 	await check_build_catalog(town)
 	check_tables_and_chairs(town)
 	check_home_decor_placement(town.editor)
-	check_spa_capacity(town)
+	await check_spa_capacity(town)
 	for ext in [".plots",".home",".wardrobe",".legacy"]:
 		DirAccess.remove_absolute(prefix+ext)
 	print("Home furniture failures: ",failures)
@@ -445,9 +511,18 @@ func check_spa_capacity(town: Town) -> void:
 		if index < 4:
 			check(routine.bath_seat == index and is_instance_valid(routine.bath_steam),"the spa assigns an individual seat and steam")
 			steam.append(routine.bath_steam)
-			positions[guest.visual.global_position] = true
 		else:
 			check(routine.bath_seat < 0,"the spa rejects a fifth capybara")
+	for frame in 58: await physics_frame
+	var spa_center: Vector3 = editor.nodes[spa].global_position
+	for i in 4:
+		var guest := town.residents[i]
+		var toward := spa_center-guest.visual.global_position
+		toward.y = 0
+		check(guest.visual.global_basis.z.normalized().dot(toward.normalized()) > .96,"spa guests face into the tub")
+		for occupied: Vector3 in positions:
+			check(guest.visual.global_position.distance_to(occupied) > .74,"neighboring spa seats have room between them")
+		positions[guest.visual.global_position] = true
 	check(positions.size() == 4,"four capybaras have distinct soaking positions")
 	home.routines[town.residents[0]].cancel("Wash")
 	if steam.all(is_instance_valid):
@@ -534,7 +609,7 @@ func check_build_catalog(town: Town) -> void:
 	check(hud.palette_scroll.scroll_vertical == 0 and hud.choices["Door"].is_visible_in_tree() and hud.choices["Window"].is_visible_in_tree()
 		and hud.choices["Wall"].is_visible_in_tree(),"clicking Walls again returns to the basic pieces")
 	var wall_filters := {
-		"Doors":Editor.Cottage.DOORS, "Windows":Editor.WINDOWS, "Wall finishes":Editor.WALL_FINISHES,
+		"Doors":Editor.Cottage.DOORS + Editor.PASSAGEWAYS, "Windows":Editor.WINDOWS, "Wall finishes":Editor.WALL_FINISHES,
 		"Exterior lights":Editor.Cottage.LIGHTS,
 		"Paint":Editor.PAINTED_WALLS, "Wallpaper":Editor.PATTERNS, "Tile":Editor.TILED_WALLS,
 		"Wood":Editor.WOOD_WALLS, "Brick & Stone":Editor.MASONRY_WALLS,
@@ -700,8 +775,8 @@ func check_build_catalog(town: Town) -> void:
 	hud.palette_filter_buttons["Crops"].pressed.emit()
 	check(hud.palette_options == [Facilities.CROP_BED], "the farm keeps a dedicated Crops filter under Facilities")
 	town._build_action("Floor")
-	check(hud.palette_options.size() == Editor.OUTDOOR_PATHS.size() and "Path" in hud.palette_options,
-		"farm Ground offers the outdoor path finishes")
+	check(hud.palette_options == town.build_options("Floor") and "Path" in hud.palette_options and "Mud" in hud.palette_options,
+		"farm Ground offers paths and terrain finishes")
 	town._build_action("Outdoors")
 	check(hud.palette_filter_buttons["Trees"].is_visible_in_tree() and not hud.category_buttons["Street"].visible,
 		"farm Outdoors offers landscaping and hides the Street tab")

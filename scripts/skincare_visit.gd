@@ -223,7 +223,7 @@ func pose(routine: RefCounted, elapsed: float, delta: float) -> void:
 			for i in 2:
 				var side := float(i*2-1)
 				var angle := elapsed*7.0 + i*PI
-				reach(routine,i,Vector3(side*(.27+.055*cos(angle)),1.23+.058*sin(angle),.37),massage)
+				reach(routine,i,resident.head_point(side*(.27+.055*cos(angle)),1.23+.058*sin(angle))+Vector3.BACK*.038,massage)
 			resident.head_joint.rotation.x -= .095*massage
 			for i in pieces.size():
 				var rise := clampf((elapsed-.36-i*.29)/1.23,0.0,1.0)
@@ -251,9 +251,10 @@ func pose(routine: RefCounted, elapsed: float, delta: float) -> void:
 			var rinse := smoothstep(3.92,4.87,elapsed)
 			resident.set_face_mask(brush_on*(1.0-rinse))
 			tool.visible = elapsed > .25 and elapsed < 2.65
-			tool.position = Vector3(lerpf(-.29,.30,brush_on),1.29+.18*absf(sin(elapsed*6.2)),.46)
 			tool.rotation.z = -.55+.48*cos(elapsed*6.2)
-			reach(routine,1,tool.position+Vector3.UP.rotated(Vector3.BACK,tool.rotation.z)*.065,
+			var stroke: Vector3 = resident.head_point(lerpf(-.29,.30,brush_on),1.29+.18*absf(sin(elapsed*6.2)))
+			tool.position = stroke+Vector3.BACK*.020-tool.basis*Vector3(0,-.075,0)
+			reach(routine,1,tool.position+tool.basis*Vector3.UP*.065,
 				smoothstep(.23,.49,elapsed)*(1.0-smoothstep(2.30,2.72,elapsed)))
 		PATCHES:
 			for i in pieces.size():
@@ -273,15 +274,15 @@ func pose(routine: RefCounted, elapsed: float, delta: float) -> void:
 		SERUM:
 			var side := lerpf(-1.0,1.0,smoothstep(.74,2.37,elapsed))
 			tool.visible = elapsed > .23 and elapsed < 2.73
-			tool.position = Vector3(side*.28,1.74,.37)
+			tool.position = resident.head_point(side*.28,1.39)+Vector3(0,.30,.030)
 			tool.rotation.z = .18*sin(elapsed*5.2)
 			reach(routine,1,tool.position+Vector3.UP*.061,
 				smoothstep(.20,.40,elapsed)*(1.0-smoothstep(2.43,2.75,elapsed)))
 			for i in pieces.size():
 				var start := .66 + i*.65
 				var fall := clampf((elapsed-start)/.60,0.0,1.0)
-				var drop_x := (i-1)*.27
-				pieces[i].position = Vector3(drop_x,lerpf(1.58,1.22,fall*fall),.39)
+				var landing: Vector3 = resident.head_point((i-1)*.27,1.39)+Vector3.BACK*.018
+				pieces[i].position = (tool.position-Vector3.UP*.18).lerp(landing,fall*fall)
 				pieces[i].visible = fall > 0 and fall < 1.0
 				var shine := smoothstep(2.98,3.28,elapsed-i*.19)*(1.0-smoothstep(3.44,4.24,elapsed-i*.19))
 				show_spark(bursts[i],shine,elapsed+i*.58)
@@ -293,7 +294,7 @@ func pose(routine: RefCounted, elapsed: float, delta: float) -> void:
 func reach(routine: RefCounted, paw: int, at: Vector3, amount: float) -> void:
 	if amount > 0.0:
 		var arm: Node3D = attendant.arms[paw if attendant_side < 0.0 else 1-paw]
-		routine.pose_reaching_paw(arm,to_global(at+Vector3(attendant_side*.055,0,-.035)),amount,2.85 if step == SERUM else 2.45)
+		routine.pose_reaching_paw(arm,to_global(at),amount,3.15)
 
 func show_spark(star: Node3D, amount: float, time: float) -> void:
 	star.visible = amount > .01

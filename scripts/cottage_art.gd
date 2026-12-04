@@ -2,9 +2,51 @@ extends RefCounted
 
 const Art = preload("res://scripts/toy_art.gd")
 const DOORS := ["Door","Sage cottage door","Blue glazed door"]
+const HONEYWOOD_ARCH := "Honeywood arch"
+const LINEN_PASSAGE := "Linen curtain passage"
+const PETAL_DOOR := "Petal panel door"
+const PASSAGEWAYS := [HONEYWOOD_ARCH,LINEN_PASSAGE,PETAL_DOOR]
 const WINDOWS := ["Window","Rose planter window","Sage planter window","Buttercup planter window","Lavender planter window"]
 const LIGHTS := ["Cottage lantern","Copper wall sconce"]
 const RISE := .14
+
+static var ceiling_beam := timber_beam_mesh()
+
+static func timber_beam_mesh() -> ArrayMesh:
+	var profile: Array[Vector2] = []
+	var normals: Array[Vector2] = []
+	for corner in 4:
+		var diagonal := Vector2.from_angle((corner+.5)*PI/2).sign()
+		for step in 5:
+			var normal := Vector2.from_angle((corner+step/4.0)*PI/2)
+			profile.append(diagonal*.31+normal*.19)
+			normals.append(normal)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in profile.size():
+		for point: Vector2i in [Vector2i(0,i),Vector2i(1,i),Vector2i(1,i+1),
+				Vector2i(0,i),Vector2i(1,i+1),Vector2i(0,i+1)]:
+			var rim := profile[point.y%profile.size()]
+			var normal := normals[point.y%profile.size()]
+			surface.set_normal(Vector3(0,normal.x,normal.y))
+			surface.set_uv(Vector2(point.x,float(point.y)/profile.size()))
+			surface.add_vertex(Vector3(point.x-.5,rim.x,rim.y))
+	var mesh := surface.commit()
+	var grain := FastNoiseLite.new()
+	grain.frequency = .08
+	var tones := Gradient.new()
+	tones.colors = PackedColorArray([Color("a9683f"),Color("dba36f")])
+	var texture := NoiseTexture2D.new()
+	texture.width = 64
+	texture.height = 256
+	texture.seamless = true
+	texture.color_ramp = tones
+	texture.noise = grain
+	var timber := StandardMaterial3D.new()
+	timber.albedo_texture = texture
+	timber.roughness = .88
+	mesh.surface_set_material(0,timber)
+	return mesh
 
 static func door(parent: Node3D, style: String, ghost: bool) -> void:
 	var color: String = "41e2ff" if ghost else ["aa684c","759078","677f9a"][DOORS.find(style)]
@@ -14,35 +56,14 @@ static func door(parent: Node3D, style: String, ghost: bool) -> void:
 		Art.box(parent,Vector3(side*.345,.38,.082),Vector3(.036,.76,.027),trim)
 	var inner_radius := .302
 	var outer_radius := .389
-	# Make a half ring so the center of the doorway stays open.
-	var mesh := SurfaceTool.new()
-	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 16:
-		var a := PI*i/16.0
-		var b := PI*(i+1)/16.0
-		var quad: Array[Vector2] = [Vector2.from_angle(a)*inner_radius,Vector2.from_angle(a)*outer_radius,
-			Vector2.from_angle(b)*outer_radius,Vector2.from_angle(b)*inner_radius]
-		for face in [[0,1,2,0,2,3],[3,2,1,3,1,0]]:
-			var depth := -.081 if face[0] == 0 else .081
-			for index: int in face:
-				mesh.add_vertex(Vector3(quad[index].x,quad[index].y,depth))
-		for pair in [[0,3],[2,1]]:
-			var p := Vector3(quad[pair[0]].x,quad[pair[0]].y,.081)
-			var q := Vector3(quad[pair[1]].x,quad[pair[1]].y,.081)
-			for corner: Vector3 in [p,q,q-Vector3.BACK*.162,p,q-Vector3.BACK*.162,p-Vector3.BACK*.162]:
-				mesh.add_vertex(corner)
-	mesh.generate_normals()
-	var arch := Art.piece(parent,mesh.commit(),Vector3(0,.75,0),Vector3.ONE,color)
+	var arch := draw_arch(parent,.75,Vector2.ONE*inner_radius,Vector2.ONE*outer_radius,.081,color)
 	arch.set_meta("cosmetic_kind",5.0)
 	arch.set_meta("cosmetic_inner_radius",inner_radius/outer_radius)
 	var threshold := Art.box(parent,Vector3(0,.024,0),Vector3(.73,.047,.205),"d5a587")
 	threshold.name = &"DoorLintel"
 	for x in [-.35,.35]:
 		Art.oval(parent,Vector3(x,.45,.096),Vector3(.048,.071,.034),"e5b575")
-	var leaf := Node3D.new()
-	leaf.name = "CottageDoorLeaf"
-	leaf.position = Vector3(-.30,0,0)
-	parent.add_child(leaf)
+	var leaf := door_leaf(parent,-.30)
 	Art.box(leaf,Vector3(.29,.372,0),Vector3(.58,.73,.046),color)
 	var crown := SurfaceTool.new()
 	crown.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -69,6 +90,103 @@ static func door(parent: Node3D, style: String, ghost: bool) -> void:
 		Art.box(leaf,Vector3(.29,.69,.030),Vector3(.33,.28,.027),trim)
 		Art.box(leaf,Vector3(.29,.69,.047),Vector3(.27,.22,.017),"b5d4cf")
 		Art.box(leaf,Vector3(.29,.69,.059),Vector3(.026,.22,.015),color)
+
+static func door_leaf(parent: Node3D, hinge_x: float) -> Node3D:
+	var leaf := Node3D.new()
+	leaf.name = "CottageDoorLeaf"
+	leaf.position.x = hinge_x
+	parent.add_child(leaf)
+	return leaf
+
+static func draw_arch(parent: Node3D, spring: float, inner: Vector2, outer: Vector2, depth: float, color: String) -> MeshInstance3D:
+	# Make a half ring so the center of the doorway stays open.
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 16:
+		var a := Vector2.from_angle(PI*i/16.0)
+		var b := Vector2.from_angle(PI*(i+1)/16.0)
+		var quad: Array[Vector2] = [a*inner,a*outer,b*outer,b*inner]
+		for face in [[0,1,2,0,2,3],[3,2,1,3,1,0]]:
+			var z := -depth if face[0] == 0 else depth
+			for index: int in face:
+				mesh.add_vertex(Vector3(quad[index].x,quad[index].y,z))
+		for pair in [[0,3],[2,1]]:
+			var p := Vector3(quad[pair[0]].x,quad[pair[0]].y,depth)
+			var q := Vector3(quad[pair[1]].x,quad[pair[1]].y,depth)
+			var back := Vector3.BACK*depth*2.0
+			for corner: Vector3 in [p,q,q-back,p,q-back,p-back]:
+				mesh.add_vertex(corner)
+	mesh.generate_normals()
+	return Art.piece(parent,mesh.commit(),Vector3(0,spring,0),Vector3.ONE,color)
+
+static func door_spandrel(parent: Node3D, spring: float, outer: Vector2, color: String) -> MeshInstance3D:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 16:
+		var a := Vector2.from_angle(PI*(1.0-i/16.0))*outer
+		var b := Vector2.from_angle(PI*(1.0-(i+1)/16.0))*outer
+		var left := -.4 if i == 0 else a.x
+		var right := .4 if i == 15 else b.x
+		var quad := [Vector2(left,spring+a.y),Vector2(left,1.145),Vector2(right,1.145),Vector2(right,spring+b.y)]
+		for side in [-1,1]:
+			for corner in [0,1,2,0,2,3] if side == 1 else [0,2,1,0,3,2]:
+				mesh.add_vertex(Vector3(quad[corner].x,quad[corner].y,side*.045))
+	mesh.generate_normals()
+	return Art.piece(parent,mesh.commit(),Vector3.ZERO,Vector3.ONE,color)
+
+static func passageway(parent: Node3D, style: String, ghost: bool) -> void:
+	var frame: String = "41e2ff" if ghost else {
+		HONEYWOOD_ARCH: "c89665", LINEN_PASSAGE: "cca990", PETAL_DOOR: "e5c9b0",
+	}[style]
+	var arch := style == HONEYWOOD_ARCH
+	var jamb_height := .82 if arch else 1.065
+	for side in [-1,1]:
+		Art.box(parent,Vector3(side*.36,jamb_height/2,0),Vector3(.08,jamb_height,.10),frame)
+	if arch:
+		draw_arch(parent,.82,Vector2(.32,.235),Vector2(.40,.315),.05,frame)
+		var bead := "a6f3ff" if ghost else "e8bd8b"
+		for side in [-1,1]:
+			for face in [-1,1]:
+				Art.box(parent,Vector3(side*.337,.41,face*.051),Vector3(.024,.82,.013),bead)
+		draw_arch(parent,.82,Vector2(.325,.24),Vector2(.349,.264),.058,bead)
+	else:
+		Art.clay_block(parent,Vector3(0,1.083,0),Vector3(.80,.104,.13),frame)
+		if style == LINEN_PASSAGE:
+			draw_linen_curtains(parent,ghost)
+		else:
+			draw_petal_panel(parent,ghost)
+	var sill := Art.box(parent,Vector3(0,.009,0),Vector3(.75,.018,.13),frame)
+	sill.name = &"DoorLintel"
+
+static func draw_linen_curtains(parent: Node3D, ghost: bool) -> void:
+	var folds := ["97edff","cbf7ff","b3f3ff"] if ghost else ["d79190","f2b5a9","e8a399"]
+	for side in [-1,1]:
+		for pleat in 3:
+			var top := Vector2(side*(.145+pleat*.068),1.04)
+			var tie := Vector2(side*(.275+pleat*.023),.57)
+			var hem := Vector2(side*(.205+pleat*.045),.075+pleat*.027)
+			for line in [[top,tie],[tie,hem]]:
+				var start: Vector2 = line[0]
+				var end: Vector2 = line[1]
+				var middle := (start+end)*.5
+				var fold := Art.clay_block(parent,Vector3(middle.x,middle.y,0),
+					Vector3(.085,start.distance_to(end)+.026,.07),folds[pleat])
+				fold.rotation.z = (start-end).angle()-PI/2
+		Art.oval(parent,Vector3(side*.30,.57,0),Vector3(.12,.038,.102),"a6f3ff" if ghost else "ecc182")
+		for face in [-1,1]:
+			Art.oval(parent,Vector3(side*.267,.532,face*.047),Vector3(.037,.068,.033),"a6f3ff" if ghost else "ecc182")
+
+static func draw_petal_panel(parent: Node3D, ghost: bool) -> void:
+	var leaf := door_leaf(parent,-.312)
+	Art.clay_block(leaf,Vector3(.312,.529,0),Vector3(.624,1.02,.042),"76e3fc" if ghost else "a890b2")
+	for face in [-1,1]:
+		for panel in [Vector2(.34,.29),Vector2(.75,.37)]:
+			Art.clay_block(leaf,Vector3(.284,panel.x,face*.023),Vector3(.40,panel.y,.019),"c3f5ff" if ghost else "c7afc8")
+		var handle := Vector3(.536,.55,face*.039)
+		for i in 5:
+			var petal := Vector2.from_angle(TAU*i/5.0)*.023
+			Art.oval(leaf,handle+Vector3(petal.x,petal.y,0),Vector3(.031,.031,.023),"c3f5ff" if ghost else "f4d8c8")
+		Art.oval(leaf,handle+Vector3.BACK*face*.013,Vector3(.036,.036,.029),"a6f3ff" if ghost else "ddb674")
 
 static func steps(parent: Node3D, side: int) -> void:
 	var stairs := Node3D.new()

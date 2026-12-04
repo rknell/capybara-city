@@ -44,6 +44,9 @@ func run() -> void:
 	town.editor.start_road(town.editor.center(Vector2i(-24,7)))
 	town.editor.extend_road(town.editor.center(Vector2i(26,7)))
 	town.editor.commit()
+	var first_projects := Town.MayorProjects.scan(home)
+	check(first_projects.front().type == Facilities.GROCERY and first_projects.front().message.contains("food"),
+		"a new town gets a food outlet as its first build recommendation")
 	var grocery := town.editor.structure_template(Vector2i(-19,1),Facilities.GROCERY)
 	check(not grocery.is_empty() and home.pending_build_venue.is_empty(),"a build before appointment leaves no pending project")
 	routine.needs.Health = 20.0

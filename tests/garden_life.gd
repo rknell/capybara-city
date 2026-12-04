@@ -144,6 +144,7 @@ func run() -> void:
 		"closing the postcard camera restores the HUD and camera mask")
 	check(not town.neighborhood.environment.fog_enabled and not town.neighborhood.postcard_scenery.visible,
 		"the postcard-only backdrop clears when returning to town")
+	await muddy_walk(town)
 	for suffix in [".plots",".home",".wardrobe"]:
 		DirAccess.remove_absolute(prefix+suffix)
 	print("Garden life failures: ",failures)
@@ -151,3 +152,32 @@ func run() -> void:
 
 func cottage_id(town: Town) -> String:
 	return town.editor.structures.keys().front()
+
+func muddy_walk(town: Town) -> void:
+	var editor := town.editor
+	var mud := Vector2i(10,12)
+	var tile := mud
+	for surface in ["Mud","Sand"]:
+		editor.tool = surface
+		editor.aim(editor.center(tile))
+		editor.commit()
+		check(editor.pieces.get(Vector4i(0,tile.x,tile.y,0),[""])[0] == surface,"the footprint route includes "+surface)
+		tile.x += 1
+	var resident := town.residents[0]
+	town._build_action("Done")
+	town.pick_resident(resident)
+	resident.position = editor.center(mud)-Vector3.RIGHT*.31
+	town.set_view(town.View.PLAY)
+	town.yaw = 0
+	town.stick = Vector2.RIGHT
+	for step in 68:
+		await physics_frame
+		town._physics_process(1.0/60)
+	town.stick = Vector2.ZERO
+	var prints := town.garden.get_children().filter(func(node): return node is MeshInstance3D and node.mesh == town.garden.paw_print)
+	check(prints.size() >= 5 and editor.cell_at(prints.back().position).x > mud.x
+		and not is_equal_approx(prints[0].position.z,prints[1].position.z)
+		and prints.back().material_override.albedo_color.a < prints.front().material_override.albedo_color.a,
+		"walking out of mud leaves alternating prints that grow fainter")
+	await create_timer(town.garden.FOOTPRINT_LIFETIME+.2).timeout
+	check(prints.all(func(print): return not is_instance_valid(print)),"muddy prints fade and are removed")

@@ -123,6 +123,7 @@ func run() -> void:
 		"the second visitor sits while the first is being treated")
 	var attended := {}
 	var closest_heads := INF
+	var tool_contacts := {}
 	for frame in 2100:
 		var treatment: Treatment = routine.skincare_visit
 		if treatment != null:
@@ -139,6 +140,14 @@ func run() -> void:
 					animated = guest.face_material != null and guest.face_material.get_shader_parameter("face_mask") > .85
 				Treatment.SERUM:
 					animated = treatment.tool.visible and treatment.pieces.any(func(drop): return drop.visible)
+			if treatment.step in [Treatment.MASK,Treatment.SERUM] and treatment.tool.visible:
+				var grip := treatment.tool.to_global(Vector3.UP*(.065 if treatment.step == Treatment.MASK else .061))
+				for arm: Node3D in assigned.arms:
+					var palm := arm.to_global(Vector3(signf(arm.position.x)*.105,-.39,.065))
+					if palm.distance_to(grip) < .055: tool_contacts[treatment.step] = true
+				if treatment.step == Treatment.MASK:
+					var tip := treatment.to_local(treatment.tool.to_global(Vector3.DOWN*.075))
+					if tip.distance_to(guest.head_point(tip.x,tip.y)) < .04: tool_contacts["face"] = true
 			if animated and guest.sitting:
 				effects[station] = true
 			if treatment.attendant == assigned and assigned.arms.any(func(arm): return absf(arm.rotation.z) > .25):
@@ -152,6 +161,7 @@ func run() -> void:
 			break
 		await physics_frame
 	check(stages == Facilities.SKINCARE_STATIONS and effects.size() == stages.size(),"all five stations animate in order: %s" % [stages])
+	check(tool_contacts.size() == 3,"the brush meets the face and the attendant holds the brush and dropper")
 	check(attended.size() == stages.size(),"the attendant moves their paws to apply all five treatments")
 	check(closest_heads >= 1.0,"the attendant keeps their head clear throughout treatment (closest: %.2f)" % closest_heads)
 	check(routine.needs["Skin care"] > 99.0,"completing the circuit fills the Skin care need")

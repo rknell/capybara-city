@@ -74,13 +74,15 @@ func run() -> void:
 	check(not town.hud.stand_picker.is_visible_in_tree() and town.hud.stand_visit.visible
 		and town.hud.stand_change_visitor.visible and "Visitors today · 0" in town.hud.stand_status.text,
 		"assigning the first operator reveals visitor actions and the count")
-	town.home.game_time = 23.0*town.home.HOUR
+	town.home.game_time = 9.0*town.home.HOUR - 0.01
+	check(not town.home.workplace_ready(id), "the stand is closed just before 09:00")
+	town.home.game_time = 17.0*town.home.HOUR
 	var worker_routine = town.home.routines[worker]
 	var guest_routine = town.home.routines[visitor]
 	town._update_stand()
 	check(town.hud.stand_visit.disabled and not town.home.workplace_ready(id) and "Closed" in town.hud.stand_status.text,
 		"staffed carts close in the evening")
-	town.home.game_time = town.home.MORNING
+	town.home.game_time = town.home.SHOP_OPEN
 	town._update_stand()
 	check(not town.hud.stand_visit.disabled and town.home.called_worker(id) == null,"the cart reopens when staff are available on call in the morning")
 	town._update_workplace_signs()
@@ -97,11 +99,22 @@ func run() -> void:
 	await physics_frame
 	check("Visitors today · 1" in town.hud.stand_status.text,"the count updates while the customer waits")
 	worker_routine.request("Sleep")
+	var packed_bag: Node3D
+	var item_above_bag := false
+	var item_inside_bag := false
 	for frame in 1000:
 		await physics_frame
+		if is_instance_valid(guest_routine.stand_bag):
+			packed_bag = guest_routine.stand_bag
+			var item := packed_bag.get_node("PackedItem") as Node3D
+			item_above_bag = item_above_bag or item.position.y > .08
+			item_inside_bag = item_inside_bag or item.position.y < -.10
 		if town.home.purchases.get(visitor.resident_id,{}).get("Groceries",0) > 0:
 			break
 	check(town.home.purchases.get(visitor.resident_id,{}).get("Groceries",0) == 1,"the visitor buys groceries after the worker arrives")
+	check(item_above_bag and item_inside_bag,"the operator lowers the item through the bag opening")
+	check(is_instance_valid(packed_bag) and packed_bag.get_parent() == visitor.arms[1]
+		and packed_bag.position.distance_to(guest_routine.BAG_HAND) < .02,"the shopper leaves gripping the same packed bag")
 	await physics_frame
 	await physics_frame
 	check(town.home.called_worker(id) == null and worker_routine.work_id.is_empty() and "Sleep" in worker_routine.queue,"the worker resumes their queued errand after service")
@@ -110,12 +123,31 @@ func run() -> void:
 	town.set_view(Town.View.DRESS)
 	town.hud.creator_categories["Workwear"].pressed.emit()
 	var workwear: Array = town.hud.creator_cards["Workwear"]
-	check(workwear.size() == 3,"stand operators have three uniforms")
+	check(workwear.size() == 4,"stand operators have three uniforms and None")
+	workwear.back().pressed.emit()
+	var casual_name: String = town.hud.creator_model.outfit_name
+	town.hud.done.pressed.emit()
+	town.home.update_uniforms()
+	check(worker.uniform_style == "None" and worker.outfit_name == casual_name,
+		"None keeps the operator in casual clothes during service")
+	var reloaded := Town.new()
+	reloaded.editor.path = town.editor.path
+	reloaded.home.path = town.home.path
+	reloaded.wardrobe_save_path = town.wardrobe_save_path
+	root.add_child(reloaded)
+	var operator := reloaded.residents[1]
+	check(operator.uniform_style == "None" and operator.outfit_name == casual_name,
+		"reloading the town keeps the on-duty operator in casual clothes")
+	reloaded.free()
+	town.set_view(Town.View.DRESS)
+	town.hud.creator_categories["Workwear"].pressed.emit()
+	workwear = town.hud.creator_cards["Workwear"]
+	check(workwear.back().button_pressed,"Dress remembers the workwear opt-out")
 	workwear[2].pressed.emit()
 	var stand_style: String = workwear[2].text
 	town.hud.done.pressed.emit()
 	town.set_view(Town.View.TOWN)
-	town.home.game_time = town.home.CLOSING
+	town.home.game_time = town.home.SHOP_CLOSE
 	town.home.decide(0.0)
 	check(worker.wearing_casual and worker.uniform_style == stand_style and stand_style not in worker.outfit_name,
 		"the operator changes into their casual outfit at closing and keeps their workwear choice")
@@ -124,7 +156,7 @@ func run() -> void:
 	check(stand_style in town.hud.creator_model.outfit_name and worker.wearing_casual,
 		"Dress previews workwear after hours without changing the resident")
 	town.hud.close_appearance()
-	town.home.game_time = town.home.MORNING
+	town.home.game_time = town.home.SHOP_OPEN
 	town.home.decide(0.0)
 	check(not worker.wearing_casual and stand_style in worker.outfit_name,"the operator dons their chosen workwear when the stand reopens")
 	town.editor.grab(key)
@@ -168,7 +200,7 @@ func run() -> void:
 	town.home.game_time = town.home.DAY
 	town._update_stand()
 	check("Visitors today · 0" in town.hud.stand_status.text,"the count resets at the next in-game midnight")
-	town.home.game_time = town.home.DAY+town.home.MORNING+town.home.Routine.MORNING_WINDOW
+	town.home.game_time = town.home.DAY+town.home.SHOP_OPEN+town.home.Routine.MORNING_WINDOW
 	var picker := town.hud.stand_picker
 	town.hud.stand_staff.toggle.pressed.emit()
 	var sandy := town.residents[3]
@@ -211,6 +243,9 @@ func run() -> void:
 	var bench: Node3D = town.editor.nodes[bench_key]
 	check(is_instance_valid(guest_routine.food) and guest_routine.food.name == "TakeawayBag"
 		and not visitor.sitting and guest_routine.slot.get("key") == bench_key,"the cart hands over a bag for the walk to the bench")
+	if is_instance_valid(guest_routine.food):
+		check(guest_routine.food.global_position.distance_to(visitor.arms[1].to_global(guest_routine.BAG_HAND)) < .03,
+			"the takeaway handle stays in the carrying paw")
 	check(town.home.called_worker(cart_id) == null and town.home.visitors_today(cart_id) == 1
 		and guest_routine.needs.Hunger < 45.0,"pickup releases the worker and leaves hunger for the meal")
 	check(not town.home.bench_seat_free(bench,guest_routine.slot.get("bench_index",-1)),"the customer reserves their bench seat on the way")
@@ -366,10 +401,33 @@ func run() -> void:
 	check(town.home.stand_worker(boba_id) == town.residents[3] and is_equal_approx(guest_routine.boba_remaining,remaining)
 		and is_instance_valid(guest_routine.food) and guest_routine.food.get_parent() == visitor.arms[1],
 		"reloading restores the staffed cart and the remaining walk with the cup")
-	for frame in 660:
+	var lifted := false
+	var sips := 0
+	var empty_cup: Node3D = guest_routine.food
+	var dropped := false
+	var empty_frames := 0
+	var empty_start := Vector3.ZERO
+	for frame in 2400:
 		await physics_frame
+		if guest_routine.boba_remaining == 0.0:
+			empty_frames += 1
+			if empty_frames == 1:
+				empty_start = visitor.position
+				town.stick = Vector2(.7,0)
+			elif empty_frames == 12:
+				town.stick = Vector2.ZERO
+				check(visitor.position.distance_to(empty_start) > .03,"manual movement carries the empty cup before disposal resumes")
+		if is_instance_valid(empty_cup):
+			if empty_cup.get_parent().name == &"CupBin":
+				dropped = true
+			var mouth := visitor.head_space.to_global(visitor.head_point(.025,1.015))
+			var near_mouth := empty_cup.to_global(Vector3(.035,.210,0)).distance_to(mouth) < .03
+			if near_mouth and not lifted:
+				sips += 1
+			lifted = near_mouth
 		if not guest_routine.queue.has(town.home.Routine.BOBA_WALK):
 			break
+	check(sips >= 2 and dropped,"the customer repeatedly sips and drops the same cup into the cart bin")
 	check(guest_routine.boba_remaining == 0.0 and not is_instance_valid(guest_routine.food)
 		and town.home.visitors_today(boba_id) == 1,"the walk finishes and removes the cup without ordering again")
 

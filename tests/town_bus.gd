@@ -97,7 +97,7 @@ func run() -> void:
 	town._pick_workplace_resident(driver,false)
 	check(home.facility_ready(id) and home.facility_worker(id) == driver and home.staff_limit(id) == 1,
 		"the depot's picker assigns one adult driver")
-	check(driver.uniform >= 0 and driver.workwear_choices().size() == 3,
+	check(driver.uniform >= 0 and driver.workwear_choices().size() == 4,
 		"the assigned driver has a default uniform and two workwear alternatives")
 	depot = service.depots[id]
 	route = depot.route
@@ -136,12 +136,18 @@ func run() -> void:
 	var slowed := false
 	var saw_waiter := false
 	var first_guest := town.residents[0]
+	first_guest.wear_cape(Town.Resident.CAPE_CHOICES.find("Moonlight cape"))
+	var cape = first_guest.clothing_mesh.get_node("CapeFabric")
+	var cape_lifted := false
 	var first_routine = home.routines[first_guest]
 	for frame in 4800:
 		var before: Vector3 = depot.bus.position
 		var previous: float = home.game_time
 		home.game_time += 1.0/60
 		service.tick(1.0/60,previous)
+		cape._physics_process(1.0/60)
+		if first_guest.sitting and cape.speed > 5.0:
+			cape_lifted = true
 		var moved: float = before.distance_to(depot.bus.position)
 		if not saw_waiter and first_routine.message == Bus.WAITING:
 			saw_waiter = true
@@ -167,6 +173,7 @@ func run() -> void:
 		if depot.next == -1:
 			break
 	check(saw_waiter,"a guest at the curb starts waiting before the bus arrives")
+	check(cape_lifted,"the moving bus lifts the seated passenger’s cape")
 	check(loaded and slowed,"the bus slows at the curb and picks up guests")
 	check(service.riders.is_empty() and depot.next == -1,"the bus drops everyone off and returns to the depot")
 	check(not driver.sitting and service.drivers.is_empty(),"the driver gets off when the bus returns")

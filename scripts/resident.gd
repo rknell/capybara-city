@@ -35,7 +35,12 @@ const FUR_PATTERNS := [
 	["Marbled", 3],
 	["Brindle", 3],
 	["Panda", 3],
+	["Electric", 3],
+	["Neon Sun", 3],
 ]
+const ELECTRIC_FUR := 15
+const NEON_SUN_FUR := 16
+const NEON_SUN_ACCENTS := [Color("ff792c"), Color("ffe55c")]
 const DEFAULT_FUR_ACCENTS := [Color("594038"), Color("fff0d8")]
 const WALK_SPEED := 3.3
 const SCOOTER_SPEED := 5.8
@@ -51,6 +56,7 @@ const STICKER_WRIST_ROTATION := Vector3(.384,-.619,0)
 const FOREPAW_ELBOW := Vector3(.372,.550,.051)
 const BODY_SHAPE_MIN := 0.85
 const BODY_SHAPE_MAX := 1.15
+const OUTFIT_SCENARIOS := ["Casual","Work","Swim","Sport","Formal","Exercise"]
 const LEGACY_CLOTHES := ["None", "Bakery apron", "Blue overalls", "Doctor’s coat", "Police uniform", "Pumpkin costume", "Grocer’s apron", "Shop vest", "Chef’s jacket", "Teacher’s cardigan", "Trainer’s top", "School uniform", "Barista apron", "Christmas jumper"]
 const EXPRESSIONS := ["Calm", "Happy", "Surprised", "Angry", "Annoyed", "Sleepy", "Sad", "Winking", "Worried", "Laughing", "Proud"]
 const CHRISTMAS_JUMPER := 13
@@ -60,7 +66,20 @@ const FIRST_HAT := Wardrobe.FIRST_HAT
 const STETHOSCOPE := "Duck stethoscope"
 const Clinic = preload("res://scripts/clinic_art.gd")
 
-static var CLOTHES := LEGACY_CLOTHES + Wardrobe.CATALOG.keys()
+# Saved clothes once had three cape outfits and eight retired styles before the onesies.
+const LEGACY_CAPES := ["Cherry cape","Moonlight cape","Forest cape"]
+static var CAPE_CHOICES := ["None"] + Wardrobe.CAPES.keys()
+static var CLOTHES := _saved_clothes_list()
+
+static func _saved_clothes_list() -> Array:
+	var clothes_list := LEGACY_CLOTHES + Wardrobe.CATALOG.keys()
+	var start := clothes_list.find("Floppy puppy onesie")
+	for label in LEGACY_CAPES:
+		clothes_list.insert(start,label)
+		start += 1
+	for slot in 8:
+		clothes_list.insert(start,"")
+	return clothes_list
 static var head_skin: TriangleMesh
 static var doll_torso_skin: TriangleMesh
 static var doll_sections: Dictionary[float, Vector2] = {}
@@ -75,7 +94,10 @@ var outfit_name := ""
 var is_child := false
 var body_shape := Vector2.ONE
 var clothes := 0
+var scenario_outfits := {}
+var active_scenario := ""
 var extra := 0
+var cape := 0
 var shoes := Shoes.BARE
 var croc_charms := Vector3i.ZERO
 var wearing_casual := false
@@ -85,11 +107,13 @@ var sports_jersey := ""
 var uniform := -1
 var uniform_extra := -1
 var uniform_role := ""
+const NO_WORKWEAR := "None"
 var uniform_style := ""
 var workwear_preferences := {}
 var clothing_mesh: Node3D
 var accessory_mesh: Node3D
 var visual_base := Node3D.new()
+var seat_motion := Node3D.new()
 var cosmetic_clearance := Node3D.new()
 var visual: Node3D
 var body: Node3D
@@ -97,6 +121,9 @@ var head_joint: Node3D
 var head_space: Node3D
 var orange_pile_mount := Node3D.new()
 var ears: Array[Node3D] = []
+var floppy_ears: Array[Node3D] = []
+var ear_last_position := Vector3.INF
+var ear_phase := 0.0
 var legs: Array[Node3D] = []
 var shoe_mounts: Array[Node3D] = []
 var arms: Array[Node3D] = []
@@ -116,12 +143,24 @@ var makeup_image: Image
 var makeup_texture: ImageTexture
 var face_material: ShaderMaterial
 var sitting := false
+var walked_this_tick := false
+var muddy_steps := 0
+var muddy_distance := 0.0
+var muddy_left := false
 var riding_scooter := false
 var sit_anchor := Vector3.ZERO
 var sit_target := Vector3.ZERO
 var sit_duration := 0.0
 var sit_elapsed := 0.0
 var sit_start_yaw := 0.0
+var reach_gesture: Tween
+var scooter_phase := 0.0
+var scooter_heading := 0.0
+var scooter_lean := 0.0
+var perch_transition: Tween
+var perched := false
+var perch_amount := 0.0
+var bunk_ladder: Node3D
 var sit_end_yaw := 0.0
 var cinema_chair: Node3D
 var leaving_cinema_chair := false
@@ -148,7 +187,8 @@ func assemble(label: String, coat: String, _muzzle: String, outfit: Vector2i, ch
 	visual.scale = Vector3.ONE * size
 	add_child(visual_base)
 	cosmetic_clearance.name = "CosmeticClearance"
-	visual_base.add_child(cosmetic_clearance)
+	visual_base.add_child(seat_motion)
+	seat_motion.add_child(cosmetic_clearance)
 	cosmetic_clearance.add_child(visual)
 	body = DollBody.instantiate()
 	body.position.y = -LEG_DROP
@@ -216,7 +256,8 @@ func assemble(label: String, coat: String, _muzzle: String, outfit: Vector2i, ch
 	FaceArt.build(self, head_space)
 	blink_clock = float(absi(hash(label)) % 100) * 0.028
 	set_expression(0)
-	clothes = outfit.x
+	cape = legacy_cape(outfit.x)
+	clothes = _current_clothes_index(outfit.x)
 	extra = outfit.y
 	_update_outfit()
 
@@ -239,6 +280,9 @@ func set_fur_pattern(pattern: int, accents: PackedColorArray) -> void:
 
 func fur_colours() -> PackedColorArray:
 	return PackedColorArray([Color(coat_color), fur_accents[0], fur_accents[1]])
+
+func has_animated_fur() -> bool:
+	return fur_pattern == ELECTRIC_FUR or fur_pattern == NEON_SUN_FUR
 
 func set_body_shape(shape: Vector2) -> void:
 	var previous_proportions := body_proportions()
@@ -347,21 +391,60 @@ func _update_eyes() -> void:
 
 func wear(accessory: bool, index: int) -> void:
 	var options := extra_choices() if accessory else CLOTHES
-	if index < 0 or index >= options.size() or options[index] == "":
+	if index < 0 or index >= options.size() or (accessory and options[index] == ""):
 		return
 	if accessory:
 		extra = index
 	else:
-		clothes = index
+		clothes = _current_clothes_index(index)
 	_update_outfit()
 
+static func legacy_cape(index: int) -> int:
+	return maxi(0,CAPE_CHOICES.find(CLOTHES[index]))
+
+static func _current_clothes_index(index: int) -> int:
+	return 0 if CLOTHES[index] == "" or legacy_cape(index) > 0 else index
+
 static func default_clothes() -> Array:
-	return CLOTHES.slice(0,CHRISTMAS_JUMPER) + CLOTHES.slice(CHRISTMAS_JUMPER+1)
+	var choices := CLOTHES.slice(0,CHRISTMAS_JUMPER) + CLOTHES.slice(CHRISTMAS_JUMPER+1)
+	return choices.filter(func(label): return (label != "" and label not in LEGACY_CAPES and label not in Wardrobe.SWIM
+			and label not in Wardrobe.SPORT and label not in Wardrobe.EXERCISE))
+
+static func scenario_choices(scenario: String) -> Array:
+	match scenario:
+		"Casual": return default_clothes()
+		"Work":
+			var labels := LEGACY_CLOTHES.slice(1,CHRISTMAS_JUMPER)
+			labels.erase("Pumpkin costume")
+			for designs: Dictionary in Wardrobe.WORKWEAR.values():
+				for label: String in designs:
+					if label not in labels:
+						labels.append(label)
+			return labels
+		"Swim": return Wardrobe.SWIM.keys()
+		"Sport": return Wardrobe.SPORT.keys()
+		"Formal": return Wardrobe.FORMAL.keys()
+		"Exercise": return Wardrobe.EXERCISE.keys()
+	return []
+
+func set_scenario_outfits(saved: Variant) -> void:
+	scenario_outfits = {}
+	if saved is Dictionary:
+		for scenario: String in OUTFIT_SCENARIOS:
+			var index: Variant = saved.get(scenario)
+			if scenario != "Casual" and index is int and index in range(CLOTHES.size()) and CLOTHES[index] in scenario_choices(scenario):
+				scenario_outfits[scenario] = index
+	_update_outfit()
+
+func wear_scenario(scenario: String) -> void:
+	if active_scenario != scenario:
+		active_scenario = scenario
+		_update_outfit()
 
 func workwear_choices() -> Array:
 	if uniform_role.is_empty():
 		return []
-	return [CLOTHES[uniform]] + Wardrobe.WORKWEAR[uniform_role].keys()
+	return [CLOTHES[uniform]] + Wardrobe.WORKWEAR[uniform_role].keys() + [NO_WORKWEAR]
 
 func wear_uniform(index: int, hat := -1, role := "", style := "") -> void:
 	if uniform == index and uniform_extra == hat and uniform_role == role and uniform_style == style:
@@ -378,12 +461,18 @@ func preview_casual(enabled: bool) -> void:
 		_update_outfit()
 
 func preview_fitting_outfit(index: int) -> void:
-	fitting_outfit = index
-	_update_outfit()
+	if fitting_outfit != index:
+		fitting_outfit = index
+		_update_outfit()
 
 func wear_swimsuit(enabled: bool) -> void:
 	if wearing_swimsuit != enabled:
 		wearing_swimsuit = enabled
+		_update_outfit()
+
+func wear_cape(index: int) -> void:
+	if index >= 0 and index < CAPE_CHOICES.size() and cape != index:
+		cape = index
 		_update_outfit()
 
 func wear_shoes(style: int, charms: Vector3i) -> void:
@@ -411,11 +500,27 @@ func wear_jersey(color: String) -> void:
 		_update_outfit()
 
 func _update_outfit() -> void:
+	set_physics_process(false)
+	floppy_ears.clear()
+	ear_last_position = Vector3.INF
 	for mount in shoe_mounts:
 		mount.visible = not wearing_swimsuit
-	var wearing_uniform := uniform >= 0 and not wearing_casual and fitting_outfit < 0
-	var shirt := uniform if wearing_uniform else (fitting_outfit if fitting_outfit >= 0 else clothes)
+	var scenario: String = "Swim" if wearing_swimsuit else active_scenario
+	var chosen: int = scenario_outfits.get(scenario,-1)
+	var wearing_uniform := (uniform >= 0 and uniform_style != NO_WORKWEAR and not wearing_casual
+		and fitting_outfit < 0 and scenario.is_empty())
+	var shirt := clothes
+	if fitting_outfit >= 0:
+		shirt = fitting_outfit
+	elif chosen >= 0:
+		shirt = chosen
+	elif wearing_uniform:
+		shirt = scenario_outfits.get("Work",uniform) if uniform_style.is_empty() else uniform
+	var swim_design: Array = Wardrobe.SWIM.get(CLOTHES[shirt],Wardrobe.SWIM["Teal swimsuit"])
 	var style := uniform_style if wearing_uniform else ""
+	var hooded := not wearing_swimsuit and sports_jersey.is_empty() and style.is_empty() and Wardrobe.ANIMAL_SUITS.has(CLOTHES[shirt])
+	for ear in ears:
+		ear.visible = not hooded
 	var accessory := maxi(0,uniform_extra) if wearing_uniform else extra
 	for old in [clothing_mesh,accessory_mesh]:
 		if old != null:
@@ -424,20 +529,33 @@ func _update_outfit() -> void:
 	clothing_mesh = Node3D.new()
 	body.add_child(clothing_mesh)
 	accessory_mesh = Node3D.new()
+	var cape_label: String = CAPE_CHOICES[cape]
+	if cape > 0:
+		var base_outfit: String = CLOTHES[shirt] if not wearing_swimsuit and sports_jersey.is_empty() and style.is_empty() else ""
+		Wardrobe.build_cape(self,clothing_mesh,Wardrobe.CAPES[cape_label],base_outfit)
 	if wearing_swimsuit:
 		body.add_child(accessory_mesh)
-		Wardrobe.build_swimsuit(self,clothing_mesh)
-		outfit_name = "Swimsuit"
+		Wardrobe.build_swimsuit(self,clothing_mesh,swim_design)
+		outfit_name = CLOTHES[chosen] if chosen >= 0 else "Swimsuit"
+		if cape > 0:
+			outfit_name += "  ·  " + cape_label
 		return
 	if not sports_jersey.is_empty():
 		body.add_child(accessory_mesh)
-		Wardrobe.build_sports_jersey(self,clothing_mesh,sports_jersey)
+		var design: Array = Wardrobe.SPORT.get(CLOTHES[shirt],[])
+		if not design.is_empty():
+			Wardrobe.build_workwear(self,clothing_mesh,["sport",sports_jersey,design[2]])
+		else:
+			Wardrobe.build_sports_jersey(self,clothing_mesh,sports_jersey)
 		outfit_name = "Team jersey"
+		if cape > 0:
+			outfit_name += "  ·  " + cape_label
 		if shoes != Shoes.BARE:
 			outfit_name += "  ·  " + Shoes.STYLES[shoes]
 		return
 	if style.is_empty():
 		Wardrobe.build_clothes(self,clothing_mesh,shirt,CLOTHES[shirt])
+		set_physics_process(not floppy_ears.is_empty())
 	else:
 		Wardrobe.build_workwear(self,clothing_mesh,Wardrobe.WORKWEAR[uniform_role][style])
 	var accessory_name: String = extra_choices()[accessory]
@@ -456,6 +574,8 @@ func _update_outfit() -> void:
 	var worn: Array[String] = []
 	if shirt != 0:
 		worn.append(CLOTHES[shirt] if style.is_empty() else style)
+	if cape > 0:
+		worn.append(cape_label)
 	if accessory != 0 and not accessory_name.is_empty():
 		worn.append(accessory_name)
 	if shoes != Shoes.BARE:
@@ -494,7 +614,37 @@ func walk(direction: Vector3, delta: float) -> void:
 		if direction.length_squared() > 0.01:
 			visual.rotation.y = lerp_angle(visual.rotation.y, atan2(direction.x, direction.z), minf(delta * 12.0, 1.0))
 	var moving := direction.length_squared() > 0.01 and get_real_velocity().length_squared() > 0.01
+	walked_this_tick = walked_this_tick or (moving and not sitting)
 	animate_walk(moving,delta)
+
+static func pose_reaching_paw(arm: Node3D, target: Vector3, amount: float, max_extension := 1.65, rest_pitch := -.16) -> void:
+	var grip := Vector3(signf(arm.position.x)*.105,-.39,.065)
+	var reach: Vector3 = arm.get_parent_node_3d().to_local(target)-arm.position
+	var grip_basis := Basis(Quaternion(Vector3.DOWN,grip.normalized()))
+	var rest := Basis.from_euler(Vector3(rest_pitch,0,0))*grip_basis
+	var aim := Basis(Quaternion(Vector3.DOWN,reach.normalized()))
+	var extension := lerpf(1.0,clampf(reach.length()/grip.length(),.75,max_extension),amount)
+	arm.basis = rest.slerp(aim,amount).scaled_local(Vector3(1,extension,1))*grip_basis.transposed()
+
+func _physics_process(delta: float) -> void:
+	if floppy_ears.is_empty() or delta <= 0.0:
+		return
+	var at := global_position
+	var speed := 0.0
+	if ear_last_position.is_finite():
+		speed = at.distance_to(ear_last_position) / delta
+	ear_last_position = at
+	# Boarding and other placement jumps should not kick the ears outward.
+	if speed > 12.0:
+		speed = 0.0
+	var strength := clampf(speed / WALK_SPEED, 0.0, 1.25)
+	ear_phase = fmod(ear_phase + delta * minf(speed / WALK_SPEED, 1.4) * 11.0, TAU)
+	for i in floppy_ears.size():
+		var side := -1.0 if i == 0 else 1.0
+		var phase := ear_phase - i*.23
+		var swing := Vector3(.50 * sin(phase - .35), 0, side * (.16 - .24 * cos(2.0 * phase)))
+		var hinge := floppy_ears[i]
+		hinge.rotation = hinge.rotation.lerp(swing * strength, 1.0 - exp(-16.0 * delta))
 
 func animate_walk(moving: bool, delta: float) -> void:
 	moving = moving and not riding_scooter
@@ -504,6 +654,9 @@ func animate_walk(moving: bool, delta: float) -> void:
 	rest_phase += delta * (11.0 if moving else 2.1)
 	var wave := sin(rest_phase)
 	var seated := float(sitting)
+	if perched or perch_amount > 0.0:
+		perch_amount = move_toward(perch_amount,float(perched),delta/.34)
+		if perched or not sitting: seated = smoothstep(.0,1.0,perch_amount)
 	var reclined := 0.0
 	var seat_offset := Vector3.ZERO
 	var cinema_pose := is_instance_valid(cinema_chair) or leaving_cinema_chair
@@ -545,7 +698,17 @@ func animate_walk(moving: bool, delta: float) -> void:
 		legs[index].rotation.y = (-0.15 if index == 0 else 0.15) * seated
 		arms[index].rotation.x = lerpf(REST_ARM_PITCH - stride * 0.28,-0.35,seated)
 	if riding_scooter:
-		visual.position.y = SCOOTER_DECK_HEIGHT
+		scooter_phase += delta
+		var step_up := smoothstep(0.0,.38,scooter_phase)
+		var push := sin(PI*clampf((scooter_phase-.16)/.75,0.0,1.0))
+		var turn := angle_difference(scooter_heading,visual.rotation.y)
+		if delta > 0.0:
+			scooter_lean = lerpf(scooter_lean,clampf(-turn/delta*.11,-.25,.25),1.0-exp(-9.0*delta))
+		scooter_heading = visual.rotation.y
+		visual.position.y = SCOOTER_DECK_HEIGHT*step_up
+		body.rotation.z += scooter_lean
+		legs[0].rotation.x = -.58*sin(PI*step_up)
+		legs[1].rotation.x = .64*push
 		for arm: Node3D in arms:
 			arm.rotation.x = -1.25
 
@@ -569,13 +732,117 @@ func sit(at: Vector3, duration := 0.0, facing := 0.0) -> void:
 		sit_end_yaw = facing
 	sitting = true
 
+# The seat is occupied immediately while the rendered body settles onto it.
+func perch(at: Vector3, facing: float) -> void:
+	var start := visual.global_position
+	var yaw_start := visual.global_rotation.y
+	sit(at,0.0,facing)
+	perched = true
+	transition_from(start,yaw_start,.36)
+
+func climb_bunk(ladder: Node3D, descending: bool) -> void:
+	if not is_instance_valid(ladder): return
+	var start := seat_motion.position
+	var end := visual.global_position-start
+	var base := ladder.to_global(Vector3(0,.02,.26))-end
+	var top := base+Vector3.UP*.89
+	var first := top if descending else base
+	var second := base if descending else top
+	if perch_transition != null: perch_transition.kill()
+	perch_transition = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	perch_transition.tween_property(seat_motion,"position",first,.18)
+	perch_transition.parallel().tween_property(seat_motion,"rotation:y",angle_difference(visual.rotation.y,ladder.global_rotation.y+PI),.18)
+	perch_transition.tween_property(seat_motion,"position",second,.50)
+	perch_transition.parallel().tween_method(func(t: float):
+		for i in 2:
+			var step := sin(t*TAU*1.5+i*PI)*sin(t*PI)
+			legs[i].rotation.x = -.40-.52*step
+			arms[i].rotation.x = -.92+.48*step,0.0,1.0,.50)
+	perch_transition.tween_property(seat_motion,"position",Vector3.ZERO,.24)
+	perch_transition.parallel().tween_property(seat_motion,"rotation:y",0.0,.24)
+
+func transition_from(start: Vector3, facing: float, seconds: float, delay := 0.0) -> void:
+	if perch_transition != null:
+		perch_transition.kill()
+	seat_motion.rotation.y = angle_difference(visual.global_rotation.y-seat_motion.rotation.y,facing)
+	seat_motion.position += start-visual.global_position
+	perch_transition = create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	perch_transition.tween_property(seat_motion,"position",Vector3.ZERO,seconds).set_delay(delay)
+	perch_transition.tween_property(seat_motion,"rotation:y",0.0,seconds).set_delay(delay)
+
+func reach_once(point: Vector3, seconds := .48) -> void:
+	if reach_gesture != null: reach_gesture.kill()
+	var paw: Node3D = arms[1]
+	reach_gesture = create_tween()
+	reach_gesture.tween_method(func(t: float):
+		pose_reaching_paw(paw,point,sin(PI*t),2.25,REST_ARM_PITCH),0.0,1.0,seconds)
+
+func reach_for_handle(handle: Node3D, seconds: float, stance_angle := 0.0) -> void:
+	if reach_gesture != null: reach_gesture.kill()
+	var target := weakref(handle) as WeakRef
+	var direction := handle.global_position-global_position
+	visual.rotation.y = atan2(direction.x,direction.z)+stance_angle
+	var paw := arms[1]
+	reach_gesture = create_tween()
+	reach_gesture.tween_method(func(t: float):
+		var grip := target.get_ref() as Node3D
+		if grip != null:
+			var amount := smoothstep(0.0,.23,t)*(1.0-smoothstep(.74,1.0,t))
+			var reach := global_position.distance_to(grip.global_position)
+			body.rotation.x = .47*smoothstep(.62,1.10,reach)*amount
+			pose_reaching_paw(paw,grip.global_position,amount,2.45,REST_ARM_PITCH),0.0,1.0,seconds)
+	reach_gesture.tween_callback(func(): paw.basis = Basis.from_euler(Vector3(REST_ARM_PITCH,0,0)))
+
+func react_to_arcade(scored: bool, near_miss: bool, plush: Node3D, camera: Camera3D) -> void:
+	if reach_gesture != null: reach_gesture.kill()
+	var start_yaw := visual.rotation.y
+	var toy := weakref(plush) as WeakRef if plush != null else null
+	reach_gesture = create_tween()
+	reach_gesture.tween_method(func(t: float):
+		if not velocity.is_zero_approx():
+			reach_gesture.kill()
+			t = 1.0
+		else:
+			var toward := camera.global_position-global_position
+			visual.rotation.y = lerp_angle(start_yaw,atan2(toward.x,toward.z),smoothstep(0.0,.32,t))
+		var pose := smoothstep(0.0,.26,t)*(1.0-smoothstep(.65,1.0,t))
+		var prize: Node3D = toy.get_ref() if toy != null else null
+		if prize != null:
+			var held := Vector3(-.21,.55,.45).lerp(Vector3(-.19,.88,.62),pose)
+			prize.global_position = visual.to_global(held)
+			for i in 2:
+				var side := -1.0 if i == 0 else 1.0
+				pose_reaching_paw(arms[i],visual.to_global(held+Vector3(side*.11,-.05,0)),pose,2.25)
+			head_joint.rotation.x = .18*pose
+		else:
+			var hand := Vector3(.54,1.22,.24) if scored else Vector3(.42,.64,.53)
+			pose_reaching_paw(arms[1],visual.to_global(hand),pose,2.25)
+			head_joint.rotation.z = -.17*pose if scored else .12*pose
+			head_joint.rotation.y = REST_HEAD_YAW+(.28*sin(t*TAU*2.0)*pose if near_miss else 0.0)
+			head_joint.rotation.x = .21*pose if not scored else -.09*pose,0.0,1.0,1.05)
+
+func mount_scooter() -> void:
+	riding_scooter = true
+	scooter_phase = 0.0
+	scooter_heading = visual.rotation.y
+	scooter_lean = 0.0
+	animate_walk(false,0.0)
+
 func sit_in_cinema(chair: Node3D) -> void:
 	sit(chair.to_global(Vector3(0,.30,.035)),.94,chair.rotation.y)
 	cinema_chair = chair
 
 func stand() -> void:
 	if sitting:
+		var start := visual.global_position
+		var facing := visual.global_rotation.y
 		position = sit_anchor
+		if perched:
+			perched = false
+			transition_from(start,facing,.32)
+			if is_instance_valid(bunk_ladder):
+				climb_bunk(bunk_ladder,true)
+				bunk_ladder = null
 		sitting = false
 		leaving_cinema_chair = is_instance_valid(cinema_chair) and sit_elapsed > 0.0
 		if leaving_cinema_chair:

@@ -14,6 +14,7 @@ const BEDDING_COLORS := {
 	"Dugong":"70bdbf","Dragon":"8ca286","Flowers":"88a483",
 }
 const BEDSPREAD_PRINTS = preload("res://assets/plot/bedspread-prints.svg")
+const RAINBOW_COLORS := ["e68b94","edb879","f3d690","9fc59f","98b9df"]
 const BED_PALETTES := {
 	"Oak spindle bed": ["bb8e62","a8b786"],
 	"Rose upholstered bed": ["bc828a","e2a4a4"],
@@ -23,6 +24,10 @@ const BED_PALETTES := {
 	Facilities.PRINCESS_BED: ["ebbc9a","e596ba"],
 	Facilities.RACECAR_BED: ["ce5245","506c89"],
 	Facilities.BUNK_BED: ["729688","e7b370"],
+	Facilities.MUSHROOM_BUNK: ["b98b67","8da778"],
+	Facilities.ROCKET_BUNK: ["466888","496f9a"],
+	Facilities.SANDCASTLE_BUNK: ["d4a573","70b5b6"],
+	Facilities.RAINBOW_BUNK: ["a08ac1","eeb4c5"],
 	Facilities.CLOUD_BED: ["e0e5f7","a5b6e6"],
 	Facilities.TREEHOUSE_BED: ["ac7b54","a6b77d"],
 	Facilities.BOAT_BED: ["507f85","80c3b9"],
@@ -34,6 +39,7 @@ static var furniture_leg := CylinderMesh.new()
 static var bedding_swatches: Dictionary[String, Texture2D] = {}
 static var bedspread_materials: Dictionary[String, StandardMaterial3D] = {}
 static var bedspread_top := QuadMesh.new()
+static var rainbow_arch: ArrayMesh
 
 static func _static_init() -> void:
 	cylinder.height = 1.0
@@ -254,7 +260,7 @@ static func draw_bed(parent: Node3D, item: String, bedding: String) -> void:
 					Art.disc(parent,Vector3(x*1.2,.14,z),Vector3(.133,.025,.133),"ded2bf").rotation.z = PI/2
 			Art.box(parent,Vector3(0,.51,-.30),Vector3(.73,.063,.19),frame)
 			Art.box(parent,Vector3(0,.328,1.157),Vector3(.094,.035,.08),"fff0bc")
-		Facilities.BUNK_BED:
+		var bunk when bunk in Facilities.BUNK_BEDS:
 			for x in [-.33,.33]:
 				for z in [-.32,1.11]:
 					Art.box(parent,Vector3(x,.66,z),Vector3(.07,1.32,.07),frame)
@@ -264,12 +270,15 @@ static func draw_bed(parent: Node3D, item: String, bedding: String) -> void:
 				Art.box(parent,Vector3(0,1.20,z),Vector3(.66,.17,.052),frame)
 			Art.box(parent,Vector3(0,.97,.40),Vector3(.73,.11,1.50),frame)
 			Art.box(parent,Vector3(0,1.06,.40),Vector3(.65,.11,1.39),"fff0df")
-			Art.box(parent,Vector3(0,1.113,.57),Vector3(.63,.055,1.02),"b2c4dc")
+			var upper_duvet := "b2c4dc" if bunk == Facilities.BUNK_BED else Color(duvet).lightened(.22).to_html(false)
+			Art.box(parent,Vector3(0,1.113,.57),Vector3(.63,.055,1.02),upper_duvet)
 			Art.oval(parent,Vector3(0,1.128,-.17),Vector3(.49,.10,.28),"fff8e9")
-			for x in [.02,.29]:
-				Art.box(parent,Vector3(x,.62,1.144),Vector3(.039,1.24,.051),"d0aa7b")
+			var ladder := FacilityArt.hinge(parent,Vector3(.155,0,1.15),"BunkLadder")
+			for x in [-.135,.135]:
+				Art.box(ladder,Vector3(x,.62,-.006),Vector3(.039,1.24,.051),"d0aa7b")
 			for height in [.23,.43,.63,.83,1.03]:
-				Art.box(parent,Vector3(.155,height,1.15),Vector3(.27,.041,.053),"d0aa7b")
+				Art.box(ladder,Vector3(0,height,0),Vector3(.27,.041,.053),"d0aa7b")
+			draw_bunk_details(parent,bunk,frame)
 		Facilities.CLOUD_BED:
 			Art.oval(parent,Vector3(0,.65,-.31),Vector3(.73,.72,.15),"b3c0ec")
 			for puff in [Vector3(-.23,.63,.28),Vector3(.21,.65,.32),Vector3(0,.51,.42)]:
@@ -309,6 +318,80 @@ static func draw_bed(parent: Node3D, item: String, bedding: String) -> void:
 			Art.oval(parent,Vector3(-.25,.96,-.32),Vector3(.059,.065,.059),"ebc484")
 			Art.piece(parent,pennant,Vector3(-.12,.87,-.32),Vector3(.118,.24,.023),"d97963").rotation.z = -PI/2
 
+static func draw_bunk_details(parent: Node3D, style: String, frame: String) -> void:
+	match style:
+		Facilities.MUSHROOM_BUNK:
+			for x in [-.25,.25]:
+				for z in [-.275,1.075]:
+					Art.oval(parent,Vector3(x,1.33,z),Vector3(.25,.15,.25),"f8dfb9")
+					Art.oval(parent,Vector3(x,1.405,z),Vector3(.30,.21,.25),"cb665d")
+					for spot in [Vector3(-.081,.034,.098),Vector3(.067,.064,.083),Vector3(.006,.094,-.024)]:
+						Art.oval(parent,Vector3(x,1.405,z)+spot,Vector3(.062,.042,.053),"fff1d4")
+			for x in [-.35,.35]:
+				for z in [.14,.39,.64]:
+					Art.oval(parent,Vector3(x,1.265,z),Vector3(.045,.087,.18),"81a36f").rotation.x = -.45
+		Facilities.ROCKET_BUNK:
+			for x in [-.32,.32]:
+				Art.oval(parent,Vector3(x*.94,1.26,-.29),Vector3(.20,.75,.22),"ece5da")
+				Art.oval(parent,Vector3(x*.94,1.52,-.29),Vector3(.16,.24,.18),"de735a")
+				Art.piece(parent,pennant,Vector3(x,.94,-.13),Vector3(.28,.38,.10),"de735a").rotation.y = PI/2
+				Art.box(parent,Vector3(x*1.07,.986,.49),Vector3(.066,.077,1.16),"de735a")
+				for z in [.27,.76]:
+					disc(parent,Vector3(x*1.10,1.21,z),Vector3(.157,.054,.157),"e9cc90").rotation.z = PI/2
+					disc(parent,Vector3(x*1.19,1.21,z),Vector3(.111,.025,.111),"8ad6de").rotation.z = PI/2
+			Art.box(parent,Vector3(0,1.22,1.143),Vector3(.24,.075,.024),"ece5da")
+		Facilities.SANDCASTLE_BUNK:
+			for x in [-.32,.32]:
+				for z in [-.30,1.10]:
+					disc(parent,Vector3(x*.94,.76,z),Vector3(.155,1.52,.155),frame)
+					disc(parent,Vector3(x*.94,1.44,z),Vector3(.20,.12,.20),"efd09a")
+					for merlon in [Vector2(-.065,-.057),Vector2(.065,-.057),Vector2(-.065,.057),Vector2(.065,.057)]:
+						Art.box(parent,Vector3(x*.94+merlon.x,1.52,z+merlon.y),Vector3(.063,.10,.063),"efd09a")
+				Art.box(parent,Vector3(x,1.19,.39),Vector3(.062,.145,1.33),frame)
+				for z in [-.12,.13,.38,.63,.88]:
+					Art.box(parent,Vector3(x,1.30,z),Vector3(.066,.09,.13),"efd09a")
+			Art.box(parent,Vector3(0,1.24,1.142),Vector3(.185,.10,.024),"9a6a4c")
+			Art.oval(parent,Vector3(0,1.29,1.142),Vector3(.185,.18,.024),"9a6a4c")
+		Facilities.RAINBOW_BUNK:
+			if rainbow_arch == null:
+				rainbow_arch = build_rainbow_arch()
+			for z in [-.33,1.12]:
+				var arch := MeshInstance3D.new()
+				arch.mesh = rainbow_arch
+				arch.position = Vector3(0,1.30,z)
+				parent.add_child(arch)
+				for x in [-.23,.23]:
+					for puff in range(3):
+						Art.oval(parent,Vector3(x+(puff-1)*.07,1.29+.041*(puff%2),z),Vector3(.145,.13,.14),"fff4e8")
+			for x in [-.33,.33]:
+				for stripe in RAINBOW_COLORS.size():
+					Art.box(parent,Vector3(x,1.265,stripe*.195),Vector3(.057,.078,.19),RAINBOW_COLORS[stripe])
+
+static func build_rainbow_arch() -> ArrayMesh:
+	var arch := ArrayMesh.new()
+	for stripe in RAINBOW_COLORS.size():
+		var band := SurfaceTool.new()
+		band.begin(Mesh.PRIMITIVE_TRIANGLES)
+		band.set_smooth_group(-1)
+		var radius := .29-stripe*.038
+		var previous := PackedVector3Array()
+		for step in range(25):
+			var angle := step*PI/24.0
+			var radial := Vector3(cos(angle),sin(angle),0)
+			var outer := radial*radius
+			var inner := radial*(radius-.038)
+			var depth := Vector3.BACK*.0275
+			var edge := PackedVector3Array([outer+depth,inner+depth,inner-depth,outer-depth])
+			if step > 0:
+				for face in range(4):
+					var next := (face+1)%4
+					band.add_triangle_fan(PackedVector3Array([previous[face],previous[next],edge[next],edge[face]]))
+			previous = edge
+		band.generate_normals()
+		band.set_material(Art.material(RAINBOW_COLORS[stripe]))
+		band.commit(arch)
+	return arch
+
 static func draw(parent: Node3D, item: String, placed: bool, connections := []) -> void:
 	match item:
 		var decor when decor in Facilities.HOME_DECOR:
@@ -320,7 +403,9 @@ static func draw(parent: Node3D, item: String, placed: bool, connections := []) 
 		Facilities.SPA_TUB:
 			draw_spa_tub(parent)
 		var tub when tub in Facilities.BATHTUBS:
-			draw_tub(parent,Facilities.BATHTUBS.find(tub))
+			var basin := FacilityArt.hinge(parent,Vector3.ZERO,"Basin")
+			basin.scale = Vector3(1.19,1.28,1.19)
+			draw_tub(basin,Facilities.BATHTUBS.find(tub))
 		var counter when counter in Facilities.COUNTERS:
 			draw_counter(parent,Facilities.COUNTERS.find(counter),connections)
 		var sink when sink in Facilities.SINKS:
@@ -338,21 +423,23 @@ static func draw(parent: Node3D, item: String, placed: bool, connections := []) 
 		var tv when tv in Facilities.TVS:
 			draw_tv(parent,Facilities.TVS.find(tv))
 		"Retro fridge":
-			Art.box(parent,Vector3(0,.57,-.025),Vector3(.62,1.06,.52),"a34b42")
+			fridge_cabinet(parent,.62,1.10,.52,-.025,"a34b42")
 			disc(parent,Vector3(0,1.09,-.025),Vector3(.62,.15,.52),"a34b42")
 			var front := fridge_front(parent)
 			Art.box(front,Vector3(0,.47,.24),Vector3(.59,.78,.10),"e47e68")
 			Art.box(front,Vector3(0,.99,.24),Vector3(.59,.22,.10),"e47e68")
 			for y in [.76,.96]:
-				Art.oval(front,Vector3(.10,y,.30),Vector3(.28,.065,.075),"fff2d6")
+				var handle := Art.oval(front,Vector3(.10,y,.30),Vector3(.28,.065,.075),"fff2d6")
+				if y < .8: handle.name = "Handle"
 			Art.box(parent,Vector3(0,.047,0),Vector3(.56,.085,.48),"665255")
 		"Futuristic fridge":
-			Art.box(parent,Vector3(0,.59,-.02),Vector3(.64,1.18,.54),"434763")
+			fridge_cabinet(parent,.64,1.18,.54,-.02,"434763")
 			var front := fridge_front(parent)
 			for x in [-.151,.151]:
 				Art.box(front,Vector3(x,.62,.255),Vector3(.275,1.02,.085),"75829e")
 			Art.box(front,Vector3(0,.60,.299),Vector3(.015,1.0,.01),"a4eced")
 			Art.box(front,Vector3(.14,.79,.302),Vector3(.16,.23,.016),"293246")
+			Art.box(front,Vector3(.22,.60,.323),Vector3(.032,.19,.040),"bddcdb").name = "Handle"
 			for y in [.76,.81,.86]:
 				Art.box(front,Vector3(.14,y,.313),Vector3(.095,.018,.008),"8ce5e6")
 		Facilities.GLASS_DOOR_FRIDGE:
@@ -382,18 +469,29 @@ static func draw(parent: Node3D, item: String, placed: bool, connections := []) 
 			glass.albedo_color.a = .25
 			glass.roughness = .22
 			pane.material_override = glass
-			Art.box(front,Vector3(.255,.63,.347),Vector3(.026,.24,.032),"d1c59e")
+			Art.box(front,Vector3(.255,.63,.347),Vector3(.026,.24,.032),"d1c59e").name = "Handle"
 		"Country fridge":
-			Art.box(parent,Vector3(0,.56,0),Vector3(.65,1.12,.59),"738466")
+			fridge_cabinet(parent,.65,1.12,.59,0,"738466")
 			var front := fridge_front(parent)
 			for y in [.33,.83]:
 				Art.box(front,Vector3(0,y,.305),Vector3(.54,.44,.038),"9aa780")
 				Art.box(front,Vector3(0,y,.328),Vector3(.44,.34,.018),"859778")
-				Art.oval(front,Vector3(.18,y+.12,.357),Vector3(.065,.065,.057),"e6bb7d")
+				var knob := Art.oval(front,Vector3(.18,y+.12,.357),Vector3(.065,.065,.057),"e6bb7d")
+				if y < .5: knob.name = "Handle"
 		var light when light in Facilities.LAMPS + Facilities.LIGHTS:
 			draw_light(parent,light,placed)
 		var light when light in Facilities.CEILING_LIGHTS:
 			draw_ceiling_light(parent,light,placed)
+
+static func fridge_cabinet(parent: Node3D, width: float, height: float, depth: float, center_z: float, color: String) -> void:
+	var back := center_z-depth*.5
+	Art.box(parent,Vector3(0,height*.5,back+.035),Vector3(width,height,.07),color)
+	for side in [-1,1]:
+		Art.box(parent,Vector3(side*(width*.5-.025),height*.5,center_z),Vector3(.05,height,depth),color)
+	for y in [.035,height-.035]:
+		Art.box(parent,Vector3(0,y,center_z),Vector3(width,.07,depth),color)
+	for y in [.35,.62,.88]:
+		Art.box(parent,Vector3(0,y,center_z),Vector3(width-.10,.025,depth-.025),"dae6d9")
 
 static func fridge_front(parent: Node3D) -> Node3D:
 	var pivot := FacilityArt.hinge(parent,Vector3(-.30,0,.25),"FridgeDoor")
@@ -530,7 +628,7 @@ static func draw_laundry_appliance(parent: Node3D, dryer: bool) -> void:
 	Art.box(parent,Vector3(0,.70,.292),Vector3(.61,.12,.035),accent)
 	Art.oval(parent,Vector3(.23,.70,.321),Vector3(.095,.095,.046),"f7f3e9")
 	Art.box(parent,Vector3(-.17,.70,.315),Vector3(.19,.041,.02),"695965" if dryer else "465f66")
-	Art.oval(parent,Vector3(0,.365,.298),Vector3(.47,.47,.09),accent)
+	Art.oval(parent,Vector3(0,.365,.298),Vector3(.45,.45,.07),"38494d")
 	Art.oval(parent,Vector3(0,.365,.334),Vector3(.36,.36,.065),"584c5b" if dryer else "416069")
 	var drum := Node3D.new()
 	drum.name = "LaundryDrum"
@@ -538,7 +636,14 @@ static func draw_laundry_appliance(parent: Node3D, dryer: bool) -> void:
 	drum.position = Vector3(0,.365,.365)
 	Art.oval(drum,Vector3(-.07,.065,0),Vector3(.16,.068,.016),"b7a2ad" if dryer else "a5cecd")
 	Art.oval(drum,Vector3(.058,-.068,0),Vector3(.12,.08,.014),"dca878" if dryer else "82a6bf")
-	Art.box(parent,Vector3(.205,.37,.352),Vector3(.065,.10,.045),"fff1df")
+	var door := FacilityArt.hinge(parent,Vector3(-.217,.365,.37),"LaundryDoor")
+	var rim := TorusMesh.new()
+	rim.inner_radius = .179
+	rim.outer_radius = .237
+	rim.rings = 24
+	rim.ring_segments = 8
+	Art.piece(door,rim,Vector3(.217,0,.014),Vector3(1,.43,1),accent).rotation.x = PI/2
+	Art.box(door,Vector3(.422,.005,.03),Vector3(.065,.10,.045),"fff1df").name = "Handle"
 
 static func draw_wardrobe(parent: Node3D, style: int) -> void:
 	var frame: String = ["9e6b4d","617d68","a26c75"][style]
@@ -780,7 +885,7 @@ static func draw_tub(parent: Node3D, style: int) -> void:
 					Art.oval(parent,Vector3(x,.08,z),Vector3(.13,.16,.13),"b78e58")
 			Art.oval(parent,Vector3(0,.25,0),Vector3(.71,.37,.76),"f1e4d5")
 			disc(parent,Vector3(0,.314,0),Vector3(.73,.085,.76),"fff5e7")
-			disc(parent,Vector3(0,.36,0),Vector3(.59,.018,.64),"91c9d1")
+			disc(parent,Vector3(0,.36,0),Vector3(.59,.018,.64),"91c9d1").name = "WaterSurface"
 		1:
 			disc(parent,Vector3(0,.205,0),Vector3(.72,.41,.72),"b57546")
 			for band in [.09,.31]:
@@ -790,21 +895,21 @@ static func draw_tub(parent: Node3D, style: int) -> void:
 				var seam := Art.box(parent,Vector3(.355*cos(angle),.201,.355*sin(angle)),Vector3(.014,.18,.014),"d49a67")
 				seam.rotation.y = -angle
 			disc(parent,Vector3(0,.411,0),Vector3(.72,.033,.72),"e4b884")
-			disc(parent,Vector3(0,.433,0),Vector3(.60,.014,.60),"81bfc5")
+			disc(parent,Vector3(0,.433,0),Vector3(.60,.014,.60),"81bfc5").name = "WaterSurface"
 		3:
 			for x in [-.23,.23]:
 				Art.box(parent,Vector3(x,.047,0),Vector3(.08,.094,.44),"665250")
 			Art.oval(parent,Vector3(0,.23,0),Vector3(.71,.38,.75),"b56d56")
 			disc(parent,Vector3(0,.332,0),Vector3(.74,.046,.76),"dc9d77")
-			disc(parent,Vector3(0,.36,0),Vector3(.61,.016,.64),"9acbd0")
+			disc(parent,Vector3(0,.36,0),Vector3(.61,.016,.64),"9acbd0").name = "WaterSurface"
 		4:
 			disc(parent,Vector3(0,.197,0),Vector3(.73,.39,.73),"7b8286")
 			disc(parent,Vector3(0,.369,0),Vector3(.75,.075,.75),"a2aaa7")
-			disc(parent,Vector3(0,.414,0),Vector3(.54,.016,.54),"87babf")
+			disc(parent,Vector3(0,.414,0),Vector3(.54,.016,.54),"87babf").name = "WaterSurface"
 		_:
 			Art.box(parent,Vector3(0,.15,0),Vector3(.68,.30,.73),"be9f9c")
 			Art.box(parent,Vector3(0,.31,0),Vector3(.74,.068,.76),"ecd6ca")
-			Art.box(parent,Vector3(0,.348,0),Vector3(.59,.014,.62),"9eced4")
+			Art.box(parent,Vector3(0,.348,0),Vector3(.59,.014,.62),"9eced4").name = "WaterSurface"
 			for i in range(8):
 				var x := -.27 + float(i % 4)*.17
 				var y := .09 + .10 * floorf(i/4.0) + .022*(i%3)
@@ -825,7 +930,7 @@ static func draw_spa_tub(parent: Node3D) -> void:
 		var angle := index*TAU/24
 		var slat := Art.box(parent,Vector3(.751*sin(angle),.233,.751*cos(angle)),Vector3(.022,.30,.012),"805344")
 		slat.rotation.y = angle
-	disc(parent,Vector3.UP*.439,Vector3(1.33,.020,1.33),"79c9cd")
+	disc(parent,Vector3.UP*.439,Vector3(1.33,.020,1.33),"79c9cd").name = "WaterSurface"
 	var rim := TorusMesh.new()
 	rim.inner_radius = .625
 	rim.outer_radius = .784

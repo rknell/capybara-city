@@ -239,13 +239,85 @@ func run() -> void:
 	await process_frame
 	check(town.hud.creator.visible and town.hud.creator_view.get_world_3d() != town.get_world_3d()
 		and editor.lowered_walls.has(lone_wall),"Dress previews the resident independently of foreground walls")
-	pip.position = editor.center(Vector2i(2,2))
+	var café_tile := Vector2i(2,2)
+	var lamp_key := Vector4i(0,café_tile.x,café_tile.y,editor.CEILING_LAYER)
+	var layout := editor.pieces.duplicate()
+	layout[lamp_key] = ["Pendant light",0]
+	editor.apply(layout)
+	var lamp: Node3D = editor.nodes[lamp_key]
+	var normal_lamp_height := lamp.position.y
+	pip.position = editor.center(café_tile)
 	await process_frame
 	await process_frame
 	town.set_view(Town.View.PLAY)
 	await process_frame
 	await process_frame
 	check(editor.lowered_walls.is_empty(),"Play as uses full-height walls")
+	check(editor.play_ceilings.is_visible_in_tree(),"Play as enables indoor ceilings")
+	check(editor.play_wall_tops[0].is_visible_in_tree() and editor.play_wall_tops[0].get_child_count() > 0,
+		"the indoor walls extend to meet the ceiling")
+	var ceiling := editor.ceiling_y(café_tile)
+	check(ceiling > editor.STORY_HEIGHT+.70 and editor.ceiling_y(Vector2i(9,1)) > editor.STORY_HEIGHT+.70,
+		"the café and cottage have generous ceiling height above the usual story")
+	var beam_rows: Array[float] = []
+	for beam: MeshInstance3D in editor.play_wall_tops[0].get_children():
+		if beam.mesh == editor.Cottage.ceiling_beam and absf(beam.position.x-editor.center(café_tile).x) < editor.STEP:
+			beam_rows.append(beam.position.z)
+	beam_rows.sort()
+	check(beam_rows.size() == 4 and is_equal_approx(beam_rows[1]-beam_rows[0],editor.STEP),
+		"the café's rounded timber beams run one tile apart")
+	check(is_equal_approx(lamp.position.y,ceiling-.04),"the pendant hangs from the raised ceiling")
+	if DisplayServer.get_name() != "headless":
+		var ceilings := editor.play_ceilings.multimesh
+		var ceiling_cells := {}
+		var cells := editor.play_ceiling_heights.keys()
+		for i in ceilings.instance_count:
+			var tile := ceilings.get_instance_transform(i)
+			var cell: Vector2i = cells[i]
+			ceiling_cells[cell] = tile.basis.y.y < 0.0 and is_equal_approx(tile.origin.y,editor.ceiling_y(cell)) \
+				and editor.cell_at(Vector3(tile.origin.x,editor.center(cell).y,tile.origin.z)) == cell
+		check(ceiling_cells.get(Vector2i(2,2),false) and ceiling_cells.get(Vector2i(9,1),false)
+			and ceiling_cells.size() == editor.roof_for_cell.size(),
+			"the café and home have downward-facing ceilings over their roof footprints")
+	check(pip.visible and editor.nodes[table_key].visible,"indoor ceilings keep residents and furniture visible")
+	var cottage_roof: Node3D = editor.roof_for_cell[Vector2i(9,1)]
+	check(cottage_roof.is_visible_in_tree() and cottage_roof.position.y-.30 > editor.ceiling_y(Vector2i(9,1)),
+		"Play as displays the exterior roof above the high ceiling")
+	town.yaw = 0.0
+	town.pitch = 1.03
+	town._update_camera()
+	check(town.camera.position.y < editor.ceiling_y(Vector2i(2,2)),"the Play as camera stays under the café ceiling when tilted")
+	var camera_floor := Vector3(town.camera.position.x,pip.position.y,town.camera.position.z)
+	check(editor.roof_for_cell.has(editor.cell_at(camera_floor)),"the indoor camera stays on the room side of the wall")
+	pip.position = editor.center(Vector2i(3,3))
+	town.pitch = .26
+	town._update_camera()
+	camera_floor = Vector3(town.camera.position.x,pip.position.y,town.camera.position.z)
+	check(editor.roof_for_cell.has(editor.cell_at(camera_floor)),"the indoor camera stays inside when backed up to the doorway")
+	pip.position = editor.center(Vector2i(3,4))
+	town._update_camera()
+	var near_reach := town.play_camera_reach
+	pip.position.z -= .40
+	town._update_camera(1.0/60.0)
+	var first_reach := town.play_camera_reach
+	for step in 30:
+		town._update_camera(1.0/60.0)
+	check(first_reach > near_reach and town.play_camera_reach > first_reach+.20,
+		"the camera eases back out when walking away from a doorway")
+	pip.position = editor.center(Vector2i(-16,7))
+	town.pitch = 1.03
+	town._update_camera()
+	town._update_cutaways()
+	check(town.camera.position.y > editor.CEILING_SURFACE and not editor.roof_for_cell.has(editor.cell_at(pip.position)),
+		"outdoors has open sky and restores the full camera tilt")
+	check(cottage_roof.is_visible_in_tree() and editor.roofs.visible and not editor.roofs_visible and pip.visible,
+		"the cottage roof remains visible outside without switching to the overhead cutaway")
+	town.set_view(Town.View.FOLLOW)
+	check(not editor.play_ceilings.is_visible_in_tree() and not editor.play_wall_tops[0].is_visible_in_tree(),
+		"Follow opens the ceiling again")
+	check(not cottage_roof.is_visible_in_tree() and is_equal_approx(cottage_roof.position.y,cottage_roof.get_meta("town_height")),
+		"Follow restores the original overview roof geometry")
+	check(is_equal_approx(lamp.position.y,normal_lamp_height),"Follow restores the normal lighting fixture height")
 	for suffix in [".plots",".home",".wardrobe"]:
 		DirAccess.remove_absolute(prefix+suffix)
 	print("Wall cutaway failures: ",failures)

@@ -86,6 +86,7 @@ var present_spots: Array[Dictionary] = []
 var drinking_spots: Array[Dictionary] = []
 var orange_tree_spots: Array[Dictionary] = []
 var playground_spots := {}
+var toy_spots := {}
 
 func _init(editor: Node3D) -> void:
 	pieces = editor.pieces
@@ -124,7 +125,7 @@ func _init(editor: Node3D) -> void:
 		if room != null:
 			room.structures.append(id)
 			structure_rooms[id] = room
-	find_paving(editor.sidewalks)
+	find_paving(editor.road_border)
 	build_navigation(editor.sidewalks)
 	for id: String in editor.outdoor_areas:
 		var yard: Room = structure_rooms.get(id)
@@ -132,6 +133,16 @@ func _init(editor: Node3D) -> void:
 			map_outdoor_access(yard,structure_types[id] == Facilities.FARM)
 	find_fishing_spots(editor)
 	for key: Vector4i in pieces:
+		if key.w == Editor.COUNTERTOP_LAYER and pieces[key][0] in Editor.Toys.ITEMS:
+			var support := key-Editor.COUNTERTOP_OFFSET
+			var spots: Array[Dictionary] = []
+			for face: Vector2i in editor.cells(support,pieces[support]):
+				for step: Vector2i in STEPS:
+					var at := face+step
+					if Editor.on_board(at) and nav.has_point(id_at(at)) and edge(at,face).is_empty():
+						spots.append({"key":key,"at":at,"face":face})
+			toy_spots[key] = spots
+			continue
 		if pieces[key][0] == Facilities.DRINKING_FOUNTAIN:
 			var face := Vector2i(key.y,key.z)
 			var at := face+Editor.front_step(pieces[key][1])
@@ -225,7 +236,7 @@ func _init(editor: Node3D) -> void:
 			continue
 		if room_has_access(room) and kind != Facilities.WARM_POOL:
 			unreachable_fixtures[key] = true
-		if kind == Facilities.EXERCISE_MAT:
+		if kind in [Facilities.EXERCISE_MAT,Facilities.INSTRUCTOR_MAT]:
 			if reachable.has(cell):
 				var mat := {"key":key,"at":cell,"face":cell}
 				room.slots.get_or_add(kind,mat)
@@ -255,7 +266,7 @@ func _init(editor: Node3D) -> void:
 		for tile in footprint:
 			for step: Vector2i in steps:
 				var access: Vector2i = tile+step
-				if step != front and (kind in [Facilities.FITTING_BOOTH,Facilities.SKINCARE_SHELF,Facilities.VANITY] + Facilities.SKINCARE_STATIONS or (kind in [Facilities.BARBECUE,Facilities.BREAD_DISPLAY] and footprint.size() == 2)):
+				if step != front and (kind in [Facilities.SLIME_BENCH,Facilities.FITTING_BOOTH,Facilities.SKINCARE_SHELF,Facilities.VANITY] + Facilities.SLIME_STATIONS + Facilities.SKINCARE_STATIONS or (kind in [Facilities.BARBECUE,Facilities.BREAD_DISPLAY] and footprint.size() == 2)):
 					continue
 				if step != front and kind != Facilities.PRODUCE_DISPLAY and kind in Facilities.LAUNDRY_FIXTURES + Facilities.GROCERY_DISPLAYS + [Facilities.CINEMA_SNACK_STAND,Facilities.STICKER_DISPENSER]:
 					continue
@@ -334,7 +345,7 @@ func _init(editor: Node3D) -> void:
 					break
 			continue
 		var staff_fixture: String = fixtures[1] if type == "Doctor" else {
-			Facilities.GROCERY:"Register", Facilities.POTTERY:"Pottery worktable",
+			Facilities.GYM:Facilities.INSTRUCTOR_MAT, Facilities.GROCERY:"Register", Facilities.POTTERY:"Pottery worktable",
 		}.get(type,fixtures[0])
 		var staff_slots: Array = room.service_slots.get(staff_fixture,[])
 		if staff_fixture in Editor.STAFFED_COUNTERS:
@@ -358,8 +369,6 @@ func _init(editor: Node3D) -> void:
 			if not room.service_stations.is_empty():
 				continue
 		for staff: Dictionary in staff_slots:
-			if type == Facilities.GYM and room.service_slots.get(Facilities.EXERCISE_MAT,[]).any(func(mat): return mat.at == staff.at):
-				continue
 			if data.has("activity"):
 				var service: Array = room.guest_seats if not room.guest_seats.is_empty() else room.service_slots.get(fixtures[1],[])
 				if not service.any(func(slot): return slot.at != staff.at and (type != "Doctor" or slot.key == staff.key)):
@@ -695,18 +704,18 @@ func edge(a: Vector2i,b: Vector2i) -> String:
 	var item: Array = pieces.get(Editor.edge_key(a,b),[""])
 	if Editor.gate_is_open(item):
 		return ""
-	return "Door" if item[0] in Editor.Cottage.DOORS else item[0]
+	return "Door" if item[0] in Editor.WALKTHROUGH_DOORS else item[0]
 
-func find_paving(sidewalks: Dictionary) -> void:
+func find_paving(road_border: Dictionary) -> void:
 	var queue: Array[Vector2i] = []
-	for cell: Vector2i in sidewalks:
+	for cell: Vector2i in road_border:
 		if not blocked(cell) and not room_at.has(cell):
 			queue.append(cell)
 			paving[cell] = true
 	for cell in queue:
 		for step: Vector2i in STEPS:
 			var neighbor := cell+step
-			if BOARD.has_point(neighbor) and not paving.has(neighbor) and not blocked(neighbor) and surface(neighbor) in Editor.OUTDOOR_SURFACES and edge(cell,neighbor).is_empty():
+			if BOARD.has_point(neighbor) and not paving.has(neighbor) and not blocked(neighbor) and surface(neighbor) in Editor.OUTDOOR_PATHS and edge(cell,neighbor).is_empty():
 				paving[neighbor] = true
 				queue.append(neighbor)
 
@@ -716,7 +725,7 @@ func blocked(cell: Vector2i) -> bool:
 	if not occupied.has(cell):
 		return false
 	var item: String = pieces[occupied[cell]][0]
-	return item not in [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT] + Editor.SCOOTERS + Facilities.BINS and (enclosed.has(cell) or item not in Editor.OUTDOOR_LIGHTS)
+	return item not in Editor.RAMP_RISE and item not in [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT,Facilities.INSTRUCTOR_MAT] + Editor.SCOOTERS + Facilities.BINS and (enclosed.has(cell) or item not in Editor.OUTDOOR_LIGHTS)
 
 func id_at(cell: Vector2i) -> int:
 	return (cell.y-BOARD.position.y)*BOARD.size.x + cell.x-BOARD.position.x
@@ -813,6 +822,12 @@ func connect_trolley(key: Vector4i) -> void:
 					target = access
 					distance = path.size()
 	if best != null:
+		var front := face+Editor.front_step(pieces[key][1])
+		if BOARD.has_point(front) and not room_at.has(front) and edge(face,front).is_empty() and nav.has_point(id_at(front)):
+			for door: Vector2i in best.entrances:
+				if not nav.get_id_path(id_at(door),id_at(front)).is_empty():
+					target = front
+					break
 		best.slots.get_or_add("Trolley return",{"key":key,"at":target,"face":face,"id":""})
 		nearest = best
 	if nearest != null:

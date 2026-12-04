@@ -51,6 +51,29 @@ func run() -> void:
 	await open_creator(town,bed_key)
 	check(town.hud.creator.visible and not town.hud.confirm_creation.disabled
 		and town.hud.creator_home.text.ends_with("%d, %d" % [bed_key.y,bed_key.z]),"the free bed opens the creator and identifies the chosen bed")
+	town.hud.creator_categories["Fur"].pressed.emit()
+	town.hud.creator_pattern_button.pressed.emit()
+	await process_frame
+	var sun_button := town.hud.creator_pattern_buttons[Town.Resident.NEON_SUN_FUR]
+	town.hud.creator_scroll.ensure_control_visible(sun_button)
+	await process_frame
+	tap(sun_button.get_global_rect().get_center())
+	var sun := town.hud.creator_model
+	check(sun_button.text == "Neon Sun" and sun.fur_pattern == Town.Resident.NEON_SUN_FUR
+		and town.hud.creator_fur_slots[2].is_visible_in_tree()
+		and town.hud.creator_view.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE,
+		"Neon Sun previews continuously and exposes both colour accents")
+	check(sun.coat_color == Town.Resident.COATS["Honey"]
+		and sun.fur_accents == PackedColorArray(Town.Resident.NEON_SUN_ACCENTS),
+		"Neon Sun keeps the base coat and starts with its warm palette")
+	town.hud.creator_fur_slots[2].pressed.emit()
+	town.hud.creator_fur_presets["Chestnut"].pressed.emit()
+	var sun_accents := PackedColorArray([Town.Resident.NEON_SUN_ACCENTS[0], Color(Town.Resident.COATS["Chestnut"])])
+	town.hud.creator_pattern_buttons[Town.Resident.ELECTRIC_FUR].pressed.emit()
+	check(sun.fur_accents == PackedColorArray(Town.Resident.DEFAULT_FUR_ACCENTS),
+		"switching from Neon Sun restores the other patterns' palette")
+	sun_button.pressed.emit()
+	check(sun.fur_accents == sun_accents, "returning to Neon Sun keeps the edited sun palette")
 	var escape := InputEventKey.new()
 	escape.physical_keycode = KEY_ESCAPE
 	escape.pressed = true
@@ -100,9 +123,45 @@ func run() -> void:
 		check(labels.count(label) == 1,"one Clothes card for " + label)
 	for label: String in Town.Resident.Wardrobe.FORMAL:
 		check(labels.count(label) == 1,"one Clothes card for " + label)
+	var first_retired := Town.Resident.CLOTHES.find("Forest cape") + 1
+	for index in range(first_retired,first_retired+8):
+		town.hud.creator_model.wear(false,index)
+		check(town.hud.creator_model.clothes == 0,"retired clothing slots equip None")
+	check("" not in labels and Town.Resident.CLOTHES[first_retired+8] == "Floppy puppy onesie",
+		"retired slots stay hidden and later saved outfits keep their indices")
+	for label: String in Town.Resident.Wardrobe.ANIMAL_SUITS:
+		check(labels.count(label) == 1,"one animal onesie card for " + label)
+		var model := town.hud.creator_model
+		model.wear(false,Town.Resident.CLOTHES.find(label))
+		await process_frame
+		check(model.head_space.get_node_or_null("AnimalHood") != null and not model.ears[0].visible,
+			label + " mounts its hood on the animated head")
+		if label in ["Floppy puppy onesie","Lop-eared bunny onesie"]:
+			check(model.floppy_ears.size() == 2,label + " has two ear hinges")
+			var start := model.position
+			for mode in ["walking","seated on the bus","on the e-scooter"]:
+				model.sitting = mode == "seated on the bus"
+				model.riding_scooter = mode == "on the e-scooter"
+				for step in 10:
+					model.position.x += model.WALK_SPEED / 60.0
+					await physics_frame
+				for hinge in model.floppy_ears:
+					check(hinge.rotation.length() > .05,label + " ears swing while " + mode)
+				for step in 40:
+					await physics_frame
+				for hinge in model.floppy_ears:
+					check(hinge.rotation.length() < .001,label + " ears settle at rest")
+			model.sitting = false
+			model.riding_scooter = false
+			model.position = start
+		model.wear(false,0)
+		check(model.floppy_ears.is_empty(),"removing the hood clears the ear hinges")
+		await process_frame
+		check(model.head_space.get_node_or_null("AnimalHood") == null and model.ears[0].visible,
+			"changing out of " + label + " removes the hood and restores the ears")
 	var scroll_area := town.hud.creator_scroll
 	var final_creator_card: Button = creator_clothes.back()
-	var final_outfit := Town.Resident.CLOTHES.find("Midnight blue ball gown")
+	var final_outfit := Town.Resident.CLOTHES.find(final_creator_card.text)
 	var clipped_card_at := final_creator_card.get_global_rect().get_center()
 	check(not scroll_area.get_global_rect().has_point(clipped_card_at) and town.hud.button_at(clipped_card_at) != final_creator_card,
 		"clipped creator cards cannot be tapped")
@@ -126,6 +185,15 @@ func run() -> void:
 		and town.hud.creator_model.clothes == final_outfit
 		and town.hud.creator_model.clothing_mesh.get_child_count() > 0,
 		"a late outfit card has a thumbnail and updates the live preview")
+	town.hud.creator_categories["Capes"].pressed.emit()
+	var cape_cards: Array = town.hud.creator_cards["Capes"]
+	cape_cards[2].pressed.emit()
+	check(town.hud.creator_model.clothes == final_outfit and town.hud.creator_model.cape == 2
+		and town.hud.creator_model.clothing_mesh.has_node("CapeFabric"),"a cape layers over the selected outfit")
+	cape_cards[0].pressed.emit()
+	check(town.hud.creator_model.clothes == final_outfit and not town.hud.creator_model.clothing_mesh.has_node("CapeFabric"),
+		"removing a cape keeps the outfit")
+	cape_cards[2].pressed.emit()
 	tap(town.hud.creator_categories["Fur"].get_global_rect().get_center())
 	await process_frame
 	var cocoa := Town.Resident.COATS["Cocoa"] as String
@@ -144,8 +212,8 @@ func run() -> void:
 	var pattern_button := town.hud.creator_pattern_button
 	var patterns := town.hud.creator_pattern_buttons
 	var fur_slots := town.hud.creator_fur_slots
-	check(patterns.size() == 15 and not fur_slots[0].is_visible_in_tree(),
-		"the pattern menu has 14 patterns and Solid uses one colour")
+	check(patterns.size() == Town.Resident.FUR_PATTERNS.size() and not fur_slots[0].is_visible_in_tree(),
+		"the menu includes every fur pattern and Solid uses one colour")
 	tap(pattern_button.get_global_rect().get_center())
 	await process_frame
 	tap(patterns[1].get_global_rect().get_center())
@@ -321,9 +389,18 @@ func run() -> void:
 		var portrait := town.hud.resident_portrait(maple)
 		town.set_view(Town.View.DRESS)
 		town.hud.creator_categories["Fur"].pressed.emit()
-		patterns[1].pressed.emit()
+		pattern_button.pressed.emit()
+		await process_frame
+		var electric := Town.Resident.ELECTRIC_FUR
+		check(patterns[electric].text == "Electric", "the Electric wardrobe index matches its button")
+		scroll_area.ensure_control_visible(patterns[electric])
+		await process_frame
+		tap(patterns[electric].get_global_rect().get_center())
+		check(town.hud.creator_model.fur_pattern == electric and fur_slots[2].is_visible_in_tree()
+			and town.hud.creator_view.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE,
+			"Electric previews animated lightning and exposes both accent colours")
 		town.hud.done.pressed.emit()
-		check(maple.fur_pattern == 1 and maple.fur_accents == custom_accents and town.hud.resident_portrait(maple) != portrait,
+		check(maple.fur_pattern == electric and maple.fur_accents == custom_accents and town.hud.resident_portrait(maple) != portrait,
 			"a pattern-only edit saves and refreshes the portrait")
 		town.set_view(Town.View.DRESS)
 		town.hud.creator_categories["Fur"].pressed.emit()
@@ -331,7 +408,7 @@ func run() -> void:
 		cocoa_chip.pressed.emit()
 		town.hud.done.pressed.emit()
 		custom_accents[0] = Color(cocoa)
-		check(maple.fur_pattern == 1 and maple.coat_color == custom_fur and maple.fur_accents == custom_accents,
+		check(maple.fur_pattern == electric and maple.coat_color == custom_fur and maple.fur_accents == custom_accents,
 			"an accent-only edit saves and keeps the other colours")
 		var id := maple.resident_id
 		town.set_view(Town.View.TOWN)
@@ -353,10 +430,10 @@ func run() -> void:
 		if reloaded.residents.size() == 4:
 			var restored := reloaded.residents[3]
 			check(restored.resident_id == id and restored.resident_name == "Maple" and restored.clothes == final_outfit
-				and restored.extra == boba_hat and restored.coat_color == custom_fur and restored.expression == 1
+				and restored.cape == 2 and restored.extra == boba_hat and restored.coat_color == custom_fur and restored.expression == 1
 				and restored.body_shape.is_equal_approx(custom_shape),"stable ID, custom fur, body shape and edited outfit reload")
-			check(restored.fur_pattern == 1 and restored.fur_accents == custom_accents,
-				"the pattern and its palette survive reopening the town")
+			check(restored.fur_pattern == electric and restored.fur_accents == custom_accents,
+				"the Electric pattern and its palette survive reopening the town")
 			check(restored.shoes == shoes.GUMBOOTS and restored.croc_charms == croc_charms
 				and restored.shoe_mounts[0].get_child_count() > 0,"the chosen shoes and saved charm arrangement reload")
 			check(reloaded.home.bed_owner(bed_id) == restored,"bed assignment reloads for custom resident")

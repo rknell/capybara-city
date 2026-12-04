@@ -8,8 +8,10 @@ signal issues_opened
 signal bed_creation_requested
 signal resident_created(bed: String, label: String, coat: String, clothes: int, extra: int,
 	child: bool, body_shape: Vector2, expression: int, shoes: int, croc_charms: Vector3i,
-	fur_pattern: int, fur_accents: PackedColorArray)
+	fur_pattern: int, fur_accents: PackedColorArray, cape: int, scenario_outfits: Dictionary)
 signal appearance_saved(model: Resident)
+signal random_resident_requested(bed: String)
+signal outfit_shopping_requested
 signal dressing_closed
 signal mode_picked(mode: int)
 signal home_action(action: String)
@@ -31,6 +33,7 @@ signal stand_action(action: String)
 signal workplace_resident_picked(resident: Resident, stand: bool)
 signal lift_descended
 signal interacted
+signal toy_mix_in(kind: String)
 signal ambience_toggled
 signal sky_opened
 signal postcard_opened
@@ -124,6 +127,7 @@ var creator_preview: TextureRect
 var creator_preview_finger := -1
 var creator_preview_mouse := false
 var creator_fur_colours := PackedColorArray()
+var creator_alternate_accents := PackedColorArray()
 var creator_fur_slot := 0
 var creator_fur_pattern := 0
 var creator_pattern_button: Button
@@ -140,7 +144,7 @@ var creator_scroll: ScrollContainer
 var creator_grid: GridContainer
 var creator_categories: Dictionary[String, Button] = {}
 var creator_cards: Dictionary[String, Array] = {}
-var creator_choices := {"Clothes":0,"Shoes":0,"Extras":0,"Body":0,"Expression":0,"Workwear":0}
+var creator_choices := {"Clothes":0,"Capes":0,"Shoes":0,"Extras":0,"Body":0,"Expression":0,"Workwear":0}
 var creator_category := "Clothes"
 var creator_charms := Vector3i.ZERO
 var creator_charm_slot := 0
@@ -158,6 +162,9 @@ var creator_sliders: Dictionary[String,HSlider] = {}
 var creator_active_slider: HSlider
 var creator_slider_pointer := -1
 var random_name_button: Button
+var random_resident_button: Button
+var outfit_shopping_button: Button
+var outfit_scenario: OptionButton
 var residents_scroll: ScrollContainer
 var roster_row: VBoxContainer
 var residents_button: Button
@@ -216,6 +223,7 @@ var facility_picker: ResidentPicker
 var facility_unassign: Button
 var facility_enroll: Button
 var facility_visit: Button
+var facility_outfit_shopping: Button
 var gym_program: VBoxContainer
 var gym_rotation: Label
 var gym_activity_buttons := {}
@@ -230,6 +238,10 @@ var tree_light_buttons: Array[Array] = []
 var tree_light_error: Label
 var makeup_prompt: PanelContainer
 var makeup_prompt_text: Button
+var mayor_prompt_content: VBoxContainer
+var mayor_prompt_toggle: Button
+var mayor_prompt_badge: Label
+var mayor_prompt_placeholder: Texture2D
 var mayor_portrait: Button
 var mayor_report_title: Label
 var mayor_alternate: Button
@@ -357,6 +369,8 @@ var plush_status: Label
 var plush_error: Label
 var recycle_button: Button
 var hint: PanelContainer
+var home_entry_notice: PanelContainer
+var home_entry_message: Label
 var choices := {}
 var category_buttons := {}
 var build_status: Label
@@ -384,6 +398,9 @@ var restore_stats: PanelContainer
 var stats_dismissed := false
 var controls: Label
 var action: Button
+var toy_panel: PanelContainer
+var toy_instructions: Label
+var toy_mix_ins: HBoxContainer
 var talk_button: Button
 var lift_down: Button
 var follow: Button
@@ -506,12 +523,16 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	makeup_prompt = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-205,22,410,0))
 	makeup_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panels.erase(makeup_prompt)
-	var prompt_stack := VBoxContainer.new()
-	prompt_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	makeup_prompt.add_child(prompt_stack)
+	var prompt_layout := HBoxContainer.new()
+	prompt_layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	makeup_prompt.add_child(prompt_layout)
+	mayor_prompt_content = VBoxContainer.new()
+	mayor_prompt_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mayor_prompt_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prompt_layout.add_child(mayor_prompt_content)
 	var prompt_row := HBoxContainer.new()
 	prompt_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	prompt_stack.add_child(prompt_row)
+	mayor_prompt_content.add_child(prompt_row)
 	mayor_portrait = _resident_reference(prompt_row)
 	mayor_portrait.custom_minimum_size = Vector2(58,56)
 	mayor_portrait.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -537,9 +558,27 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	for state: String in ["normal","hover","pressed","hover_pressed","disabled"]:
 		makeup_prompt_text.add_theme_stylebox_override(state,StyleBoxEmpty.new())
 	makeup_prompt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	mayor_appoint = _button(prompt_stack,"Select a capybara",Callable())
+	mayor_appoint = _button(mayor_prompt_content,"Select a capybara",Callable())
 	mayor_appoint.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	mayor_appoint.hide()
+	mayor_prompt_toggle = _button(prompt_layout,"−",_toggle_mayor_prompt)
+	mayor_prompt_toggle.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	mayor_prompt_toggle.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mayor_prompt_toggle.expand_icon = true
+	mayor_prompt_toggle.tooltip_text = "Minimise mayor prompts"
+	mayor_prompt_toggle.accessibility_name = mayor_prompt_toggle.tooltip_text
+	mayor_prompt_placeholder = _icon_texture(0)
+	mayor_prompt_badge = _label(mayor_prompt_toggle,"!",21)
+	mayor_prompt_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	mayor_prompt_badge.offset_left = -19
+	mayor_prompt_badge.offset_right = -3
+	mayor_prompt_badge.offset_top = -3
+	mayor_prompt_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mayor_prompt_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mayor_prompt_badge.add_theme_color_override("font_color",Color("bc252d"))
+	mayor_prompt_badge.add_theme_color_override("font_outline_color",Color("fff9ed"))
+	mayor_prompt_badge.add_theme_constant_override("outline_size",4)
+	mayor_prompt_badge.hide()
 	makeup_prompt.minimum_size_changed.connect(_fit_town_prompt,CONNECT_DEFERRED)
 	makeup_prompt.hide()
 	christmas_panel = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-200,22,400,0))
@@ -938,6 +977,7 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	facility_change_visitor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	facility_visit = _button(facility,"",func(): facility_action.emit("Visit"))
 	facility_visit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	facility_outfit_shopping = _button(facility,"Shop for outfits",func(): facility_action.emit("Shop for outfits"))
 	facility_staff = _workplace_staff(facility,facility_action.emit,true)
 	facility_picker = _resident_picker(facility_staff.menu,"",func(resident): workplace_resident_picked.emit(resident,false))
 	facility_enroll = _button(facility,"Enroll pupil",func(): facility_action.emit("Pupils"))
@@ -980,6 +1020,14 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 
 	hint = _panel(surface, Control.PRESET_BOTTOM_LEFT, Rect2(26, -56, 0, 36))
 	controls = _label(hint, "", 15)
+	home_entry_notice = _panel(surface,Control.PRESET_CENTER_TOP,Rect2(-180,76,360,0))
+	panels.erase(home_entry_notice)
+	home_entry_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home_entry_message = _label(home_entry_notice,"",16)
+	home_entry_message.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	home_entry_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	home_entry_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	home_entry_notice.hide()
 	card = _panel(surface,Control.PRESET_BOTTOM_RIGHT,Rect2(-390,-20,365,0))
 	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var card_stack := VBoxContainer.new()
@@ -1098,6 +1146,9 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 		var button := _button(care,entry,func(): home_action.emit(entry))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		home_buttons[entry] = button
+	var toy_action: String = editor.Toys.PLAY
+	home_buttons[toy_action] = _button(profile,toy_action,func(): home_action.emit(toy_action))
+	home_buttons[toy_action].hide()
 	home_buttons["Invite a friend to eat"] = _button(profile,"Invite a friend to eat",func(): home_action.emit("Invite a friend to eat"))
 	work_status = _label(profile,"",14)
 	work_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1379,6 +1430,18 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	action.offset_bottom = -71
 	panels.append(action)
 	action.hide()
+	toy_panel = _panel(surface,Control.PRESET_CENTER_BOTTOM,Rect2(-238,-225,476,0))
+	var toy_controls := VBoxContainer.new()
+	toy_panel.add_child(toy_controls)
+	toy_instructions = _label(toy_controls,"",15)
+	toy_instructions.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toy_instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toy_mix_ins = HBoxContainer.new()
+	toy_mix_ins.alignment = BoxContainer.ALIGNMENT_CENTER
+	toy_controls.add_child(toy_mix_ins)
+	for kind: String in editor.Toys.MIX_INS:
+		_button(toy_mix_ins,kind,func(): toy_mix_in.emit(kind))
+	toy_panel.hide()
 	talk_button = _button(surface,"Talk",func(): chat_opened.emit())
 	talk_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	talk_button.offset_left = -105
@@ -1494,6 +1557,14 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	creator_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	creator_scroll.follow_focus = true
 	form.add_child(creator_scroll)
+	outfit_scenario = OptionButton.new()
+	outfit_scenario.accessibility_name = "Outfit scenario"
+	outfit_scenario.custom_minimum_size.y = 44
+	for scenario: String in Resident.OUTFIT_SCENARIOS:
+		outfit_scenario.add_item(scenario)
+	outfit_scenario.item_selected.connect(func(_index): _show_creator_category("Clothes"))
+	form.add_child(outfit_scenario)
+	form.move_child(outfit_scenario,creator_scroll.get_index())
 	var appearance := VBoxContainer.new()
 	appearance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	appearance.add_theme_constant_override("separation",10)
@@ -1530,7 +1601,7 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	creator_grid = GridContainer.new()
 	creator_grid.columns = 4
 	appearance.add_child(creator_grid)
-	for category: String in ["Clothes","Shoes","Extras","Fur","Body","Expression","Workwear"]:
+	for category: String in ["Clothes","Capes","Shoes","Extras","Fur","Body","Expression","Workwear"]:
 		var tab := _button(tabs,category,func():
 			creator_categories[category].grab_focus()
 			_show_creator_category(category))
@@ -1538,8 +1609,15 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		creator_categories[category] = tab
 		creator_cards[category] = []
-	for label: String in Resident.default_clothes():
+	for label: String in Resident.scenario_choices("Casual"):
 		_add_creator_card("Clothes",Resident.CLOTHES.find(label),label)
+	for scenario: String in Resident.OUTFIT_SCENARIOS.slice(1):
+		creator_cards[scenario] = []
+		_add_creator_card(scenario,-1,"Default")
+		for label: String in Resident.scenario_choices(scenario):
+			_add_creator_card(scenario,Resident.CLOTHES.find(label),label)
+	for index in Resident.CAPE_CHOICES.size():
+		_add_creator_card("Capes",index,Resident.CAPE_CHOICES[index])
 	for index in Resident.Shoes.STYLES.size():
 		_add_creator_card("Shoes",index,Resident.Shoes.STYLES[index])
 	var extras := Resident.extra_choices()
@@ -1597,6 +1675,8 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	var actions := HBoxContainer.new()
 	content.add_child(actions)
 	_button(actions,"Cancel",close_appearance)
+	random_resident_button = _button(actions,"Random capybara",func(): random_resident_requested.emit(creator_bed))
+	outfit_shopping_button = _button(actions,"Shop for outfits",func(): outfit_shopping_requested.emit())
 	confirm_creation = _button(actions,"Create",_submit_creation)
 	confirm_creation.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	done = _button(actions,"Save changes",func(): appearance_saved.emit(creator_model))
@@ -1687,7 +1767,42 @@ func _fit_card() -> void:
 		card.offset_top = card.offset_bottom - card.get_combined_minimum_size().y
 
 func _fit_town_prompt() -> void:
-	makeup_prompt.size.y = makeup_prompt.get_combined_minimum_size().y
+	var minimum := makeup_prompt.get_combined_minimum_size()
+	if mayor_prompt_content.visible:
+		var half_width := maxf(410,minimum.x)*.5
+		makeup_prompt.offset_left = -half_width
+		makeup_prompt.offset_right = half_width
+	else:
+		makeup_prompt.offset_left = -26 - minimum.x
+		makeup_prompt.offset_right = -26
+	makeup_prompt.size.y = minimum.y
+
+func _toggle_mayor_prompt() -> void:
+	var minimised := mayor_prompt_content.visible
+	mayor_prompt_content.visible = not minimised
+	mayor_prompt_toggle.text = "" if minimised else "−"
+	mayor_prompt_toggle.custom_minimum_size = Vector2.ONE*TOUCH_TARGET if minimised or touch_layout else Vector2(45,44)
+	mayor_prompt_toggle.tooltip_text = "Open mayor messages" if minimised else "Minimise mayor prompts"
+	mayor_prompt_toggle.accessibility_name = mayor_prompt_toggle.tooltip_text
+	mayor_prompt_badge.visible = minimised
+	_update_mayor_prompt_icon()
+	if minimised:
+		makeup_prompt.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	else:
+		makeup_prompt.remove_theme_stylebox_override("panel")
+	makeup_prompt.set_anchors_preset(Control.PRESET_TOP_RIGHT if minimised else Control.PRESET_CENTER_TOP)
+	makeup_prompt.offset_top = 100 if minimised else 22
+	_fit_town_prompt()
+
+func show_mayor_portrait(mayor: Resident) -> void:
+	show_resident_reference(mayor_portrait,mayor,"",true)
+	_update_mayor_prompt_icon()
+
+func _update_mayor_prompt_icon() -> void:
+	if mayor_prompt_content.visible:
+		mayor_prompt_toggle.icon = null
+	else:
+		mayor_prompt_toggle.icon = mayor_portrait.icon if mayor_portrait.visible else mayor_prompt_placeholder
 
 func _center_residents_window() -> void:
 	var half_height := residents_window.get_combined_minimum_size().y * .5
@@ -1796,6 +1911,10 @@ func _piece_preview(editor: Node3D, entry: String, button: Button) -> Texture2D:
 		layer = 5
 	editor.draw_piece(stage,Vector4i(0,0,0,layer),[entry,0],false,true)
 	stage.get_child(0).position = Vector3.ZERO
+	if entry == editor.SCOOTER_RAMP:
+		return _preview_texture(view,Vector3.UP*.14,Vector3(.8,.9,1.6),.96)
+	if entry in editor.Toys.ITEMS:
+		return _preview_texture(view,Vector3.UP*.15,Vector3(.40,.50,1),.49)
 	if entry in editor.Facilities.CEILING_LIGHTS:
 		return _preview_texture(view,Vector3(0,-.14,0),Vector3(1,-1.15,2),.83)
 	if entry in editor.Facilities.HOME_DECOR:
@@ -1826,6 +1945,8 @@ func _piece_preview(editor: Node3D, entry: String, button: Button) -> Texture2D:
 		var height: float = playground.HEIGHTS[entry]
 		var center := Vector3((size.x-1)*editor.STEP,height,(size.y-1)*editor.STEP)*.5
 		return _preview_texture(view,center,Vector3(2,1.7,3),1.35*maxf(height,maxi(size.x,size.y)*editor.STEP))
+	if entry in editor.Facilities.BUNK_BEDS and entry != editor.Facilities.BUNK_BED:
+		return _preview_texture(view,Vector3(0,.77,.40),Vector3(2,1.6,3),2.50)
 	if entry in editor.Facilities.TALL_BEDS:
 		return _preview_texture(view,Vector3(0,.64,.40),Vector3(2,1.6,3),2.25)
 	if entry in [editor.Facilities.PRINCESS_BED,editor.Facilities.CLOUD_BED,editor.Facilities.BOAT_BED]:
@@ -1865,11 +1986,14 @@ func _appearance_thumbnail(category: String, index: int, button: Button) -> Text
 	view.size = Vector2i(112,78)
 	var model := Resident.new()
 	view.add_child(model)
-	var clothes := index if category == "Clothes" else 0
+	var clothes := maxi(0,index) if category == "Clothes" or category in Resident.OUTFIT_SCENARIOS else 0
 	var extra := index if category == "Extras" else 0
 	var coat: String = Resident.COATS["Honey"]
 	var child := (category == "Workwear" and creator_resident.is_child) or (category == "Body" and index == 1)
 	model.assemble("Preview",coat,"",Vector2i(clothes,extra),child)
+	if category == "Swim" and index == -1:
+		model.wear_swimsuit(true)
+		return _preview_texture(view,Vector3(0,.56,.10),Vector3(.7,.25,3),1.14)
 	if category == "Shoes":
 		model.wear_shoes(index,Vector3i.ZERO)
 		_show_shoe_detail(model,true)
@@ -1877,6 +2001,11 @@ func _appearance_thumbnail(category: String, index: int, button: Button) -> Text
 		return _preview_texture(view,Vector3(model.shoe_mounts[1].global_position.x,.115,.07),Vector3(1.35,1.16,3),.34)
 	if category == "Workwear":
 		var style: String = creator_resident.workwear_choices()[index] if index > 0 else ""
+		if style == Resident.NO_WORKWEAR:
+			model.wear(false,creator_choices["Clothes"])
+			model.wear(true,creator_choices["Extras"])
+			model.wear_cape(creator_choices["Capes"])
+			model.wear_shoes(creator_choices["Shoes"],creator_charms)
 		model.wear_uniform(creator_resident.uniform,creator_resident.uniform_extra,creator_resident.uniform_role,style)
 		return _preview_texture(view,Vector3(0,.43 if child else .56,.10),Vector3(.7,.25,3),.88 if child else 1.14)
 	if category == "Expression":
@@ -1893,6 +2022,11 @@ func _appearance_thumbnail(category: String, index: int, button: Button) -> Text
 		return _preview_texture(view,model.head_space.to_global(Vector3(0,1.52 if extra == Resident.SANTA_HAT else 1.43,.12)),Vector3(.7,.35,3),.98)
 	if extra == 1:
 		return _preview_texture(view,Vector3(0,.84,.12),Vector3(.7,.2,3),.95)
+	if clothes > 0 and Resident.CLOTHES[clothes] in Resident.Wardrobe.ANIMAL_SUITS:
+		return _preview_texture(view,Vector3(0,.91,0),Vector3(.7,.3,3),2.02)
+	if category == "Capes":
+		model.wear_cape(index)
+		return _preview_texture(view,Vector3(0,.56,-.12),Vector3(1.5,.45,-3),1.14)
 	if clothes > 0:
 		return _preview_texture(view,Vector3(0,.56,.10),Vector3(.7,.25,3),1.14)
 	return _preview_texture(view,Vector3(0,.83,0),Vector3(.7,.3,3),1.88)
@@ -2397,13 +2531,20 @@ func reveal_resident(index: int) -> void:
 		if names[index].visible:
 			residents_scroll.ensure_control_visible(names[index])
 
-func open_creator(taken_names: Array[String], bed: String, cell: Vector2i) -> void:
+func open_creator(taken_names: Array[String], bed: String, cell: Vector2i, random_available := false) -> void:
+	random_resident_button.disabled = not random_available
+	random_resident_button.text = "Random capybara" if random_available else "Random · Build a clothes shop"
+	random_resident_button.tooltip_text = "" if random_available else "Build a reachable Clothes shop with a fitting booth to unlock Random."
 	creator_unavailable_names = taken_names.duplicate()
 	creator_bed = bed
 	creator_home.text = "Moving into the bed at %d, %d" % [cell.x,cell.y]
 	creator_name.clear()
 	_open_appearance(null)
 	creator_name.grab_focus()
+
+func set_outfit_shop_available(available: bool) -> void:
+	outfit_shopping_button.disabled = not available
+	outfit_shopping_button.tooltip_text = "" if available else "An open Clothes shop with an assistant is needed."
 
 func _open_appearance(resident: Resident) -> void:
 	creator_resident = resident
@@ -2413,12 +2554,18 @@ func _open_appearance(resident: Resident) -> void:
 		creator_home.text = "Child" if resident.is_child else "Adult"
 	creator_name_fields.visible = creating
 	confirm_creation.visible = creating
+	random_resident_button.visible = creating
+	outfit_shopping_button.visible = not creating
+	outfit_scenario.select(0)
 	confirm_creation.disabled = false
 	done.visible = not creating
 	creator_error.text = ""
 	creator_angle = 0.0
 	creator_pitch = 0.0
 	creator_choices["Clothes"] = 0 if creating else resident.clothes
+	for scenario: String in Resident.OUTFIT_SCENARIOS.slice(1):
+		creator_choices[scenario] = -1 if creating else resident.scenario_outfits.get(scenario,-1)
+	creator_choices["Capes"] = 0 if creating else resident.cape
 	creator_choices["Shoes"] = Resident.Shoes.BARE if creating else resident.shoes
 	creator_charms = Vector3i.ZERO if creating else resident.croc_charms
 	creator_charm_slot = 0
@@ -2429,6 +2576,8 @@ func _open_appearance(resident: Resident) -> void:
 	if creating:
 		creator_fur_colours.append_array(Resident.DEFAULT_FUR_ACCENTS)
 	creator_fur_pattern = 0 if creating else resident.fur_pattern
+	# Keep the solar palette and the regular markings independently editable while browsing.
+	creator_alternate_accents = PackedColorArray(Resident.DEFAULT_FUR_ACCENTS if creator_fur_pattern == Resident.NEON_SUN_FUR else Resident.NEON_SUN_ACCENTS)
 	creator_fur_slot = 0
 	creator_pattern_grid.hide()
 	_sync_creator_patterns()
@@ -2472,13 +2621,33 @@ static func _suggest_name(field: LineEdit, candidates: Array, unavailable: Array
 	field.caret_column = suggestion.length()
 	field.text_changed.emit(suggestion)
 
+func _creator_card_category() -> String:
+	if creator_category == "Clothes" and outfit_scenario.selected > 0:
+		return Resident.OUTFIT_SCENARIOS[outfit_scenario.selected]
+	return creator_category
+
+func _preview_outfit_scenario() -> void:
+	var category := _creator_card_category()
+	var preview: int = creator_model.scenario_outfits.get(category,-1)
+	creator_model.preview_casual(category != "Workwear" and category != "Work")
+	creator_model.preview_fitting_outfit(preview)
+	creator_model.wear_swimsuit(category == "Swim")
+
 func _add_creator_card(category: String, index: int, label: String) -> void:
 	var choice := _preview_card(creator_grid,label,func():
 		creator_choices[category] = index
+		if category in Resident.OUTFIT_SCENARIOS:
+			if index < 0:
+				creator_model.scenario_outfits.erase(category)
+			else:
+				creator_model.scenario_outfits[category] = index
+			_preview_outfit_scenario()
 		_show_creator_selection()
 		match category:
 			"Body":
 				_update_creator_preview()
+			"Capes":
+				creator_model.wear_cape(index)
 			"Shoes":
 				creator_model.wear_shoes(index,creator_charms)
 				_show_croc_charms()
@@ -2487,7 +2656,7 @@ func _add_creator_card(category: String, index: int, label: String) -> void:
 			"Workwear":
 				var style := "" if index == 0 else label
 				creator_model.wear_uniform(creator_model.uniform,creator_model.uniform_extra,creator_model.uniform_role,style)
-			_:
+			"Clothes","Extras":
 				creator_model.wear(category == "Extras",index)
 		_frame_creator_preview()
 	)
@@ -2506,29 +2675,33 @@ func _show_creator_category(category: String) -> void:
 	creator_grid.visible = category != "Fur" and (category != "Body" or creator_resident == null)
 	creator_body_options.visible = category == "Body"
 	creator_fur_options.visible = category == "Fur"
+	outfit_scenario.visible = category == "Clothes"
 	for tab: String in creator_categories:
 		creator_categories[tab].set_pressed_no_signal(tab == category)
+	var shown := _creator_card_category()
+	for tab: String in creator_cards:
 		for choice: Button in creator_cards[tab]:
-			choice.visible = tab == category and (tab != "Body" or creator_resident == null)
+			choice.visible = tab == shown and (tab != "Body" or creator_resident == null)
 			if choice.visible and choice.icon == null:
 				choice.icon = _appearance_thumbnail(tab,choice.get_meta("choice_index"),choice)
 				if tab == "Clothes":
 					_cache_preview(choice)
 	_show_creator_selection()
 	_show_croc_charms()
-	creator_model.preview_casual(category != "Workwear")
+	_preview_outfit_scenario()
 	_frame_creator_preview()
 	if creator_resident != null:
 		await get_tree().process_frame
 		if creator.visible and creator_category == category:
-			for choice: Button in creator_cards[category]:
+			for choice: Button in creator_cards[shown]:
 				if choice.is_visible_in_tree() and choice.button_pressed:
 					creator_scroll.ensure_control_visible(choice)
 					break
 
 func _show_creator_selection() -> void:
-	for choice: Button in creator_cards[creator_category]:
-		choice.set_pressed_no_signal(choice.get_meta("choice_index") == creator_choices[creator_category])
+	var category := _creator_card_category()
+	for choice: Button in creator_cards[category]:
+		choice.set_pressed_no_signal(choice.get_meta("choice_index") == creator_choices[category])
 
 func _show_croc_charms() -> void:
 	creator_charm_options.visible = creator_category == "Shoes" and creator_choices["Shoes"] == Resident.Shoes.CROCS
@@ -2569,6 +2742,11 @@ func _build_creator_patterns() -> void:
 	creator_fur_options.add_child(creator_pattern_grid)
 	for index in Resident.FUR_PATTERNS.size():
 		var choice := _button(creator_pattern_grid,Resident.FUR_PATTERNS[index][0],func():
+			if (index == Resident.NEON_SUN_FUR) != (creator_fur_pattern == Resident.NEON_SUN_FUR):
+				var previous_accents := creator_fur_colours.slice(1)
+				creator_fur_colours.resize(1)
+				creator_fur_colours.append_array(creator_alternate_accents)
+				creator_alternate_accents = previous_accents
 			creator_fur_pattern = index
 			if creator_fur_slot >= Resident.FUR_PATTERNS[index][1]:
 				creator_fur_slot = 0
@@ -2738,6 +2916,10 @@ func _update_creator_preview() -> void:
 	var clothes: int = creator_choices["Clothes"]
 	var outfit := Vector2i(clothes,extra)
 	creator_model.assemble("Preview",creator_fur_colours[0].to_html(false),"",outfit,creator_choices["Body"] == 1)
+	for scenario: String in Resident.OUTFIT_SCENARIOS.slice(1):
+		if creator_choices[scenario] >= 0:
+			creator_model.scenario_outfits[scenario] = creator_choices[scenario]
+	creator_model.wear_cape(creator_choices["Capes"])
 	creator_model.wear_shoes(creator_choices["Shoes"],creator_charms)
 	creator_model.set_expression(creator_choices["Expression"])
 	if creator_resident != null:
@@ -2768,14 +2950,25 @@ func _refresh_creator_appearance() -> void:
 	creator_model.set_body_shape(Vector2(creator_sliders["Width"].value,creator_sliders["Height"].value))
 	_frame_creator_preview()
 
+func glance_in_mirror() -> void:
+	var model := creator_model
+	var head := model.head_joint
+	var rest := head.rotation
+	var glance := model.create_tween()
+	glance.tween_method(func(t: float):
+		var look := smoothstep(0.0,.33,t)*(1.0-smoothstep(.56,1.0,t))
+		head.rotation = rest+Vector3(.23,-.31,-.08)*look
+		if not model.has_animated_fur(): creator_view.render_target_update_mode = SubViewport.UPDATE_ONCE,
+		0.0,1.0,.76)
+
 func _frame_creator_preview() -> void:
 	var height := creator_model.body_shape.y
 	var camera := creator_view.get_camera_3d()
-	var extra := creator_model.extra if creator_model.wearing_casual or creator_model.uniform < 0 else creator_model.uniform_extra
+	var extra := creator_model.extra if creator_model.wearing_casual or creator_model.uniform_style == Resident.NO_WORKWEAR or creator_model.uniform < 0 else creator_model.uniform_extra
 	var tall_hat: bool = extra >= Resident.FIRST_HAT and Resident.extra_choices()[extra] != Resident.STETHOSCOPE and not creator_model.is_child
 	var target := Vector3(0,(.87 if tall_hat else .73) * creator_model.visual.scale.y,0)
 	camera.size = (2.05 if tall_hat else 1.83) * maxf(1.0,height)
-	var angle := Vector3(-2.10,.48,3)
+	var angle := Vector3(-2.10,.48,-3 if creator_category == "Capes" else 3)
 	_show_shoe_detail(creator_model,creator_category == "Shoes")
 	if creator_category == "Shoes":
 		target = Vector3(0,.11,.07) * creator_model.visual.scale
@@ -2783,7 +2976,7 @@ func _frame_creator_preview() -> void:
 		angle = Vector3(.62,1.15,3)
 	var offset := angle.rotated(Vector3.RIGHT,creator_pitch).rotated(Vector3.UP,creator_angle)
 	camera.look_at_from_position(target+offset,target)
-	creator_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	creator_view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if creator_model.has_animated_fur() else SubViewport.UPDATE_ONCE
 
 func _show_shoe_detail(model: Resident, detail: bool) -> void:
 	var show_paws := not detail or model.shoes in [Resident.Shoes.BARE,Resident.Shoes.FLIP_FLOPS,Resident.Shoes.JELLY]
@@ -2797,7 +2990,7 @@ func _submit_creation() -> void:
 	if creator.visible and confirm_creation.visible and not confirm_creation.disabled:
 		resident_created.emit(creator_bed,creator_name.text,creator_model.coat_color,creator_model.clothes,
 			creator_model.extra,creator_model.is_child,creator_model.body_shape,creator_model.expression,
-			creator_model.shoes,creator_model.croc_charms,creator_model.fur_pattern,creator_model.fur_accents)
+			creator_model.shoes,creator_model.croc_charms,creator_model.fur_pattern,creator_model.fur_accents,creator_model.cape,creator_model.scenario_outfits)
 
 func show_checklist(lines: Array[String]) -> void:
 	var formatted: Array[String] = []
@@ -3121,7 +3314,7 @@ func _refresh_catalog() -> void:
 				lights = lights + workshop_editor.OUTDOOR_LIGHTS
 			groups = {
 				"Exterior lights": lights, "Exterior wall coverings": workshop_editor.EXTERIOR_WALL_FINISHES,
-				"Doors": workshop_editor.DOORS, "Windows": workshop_editor.WINDOWS,
+				"Doors": workshop_editor.EXTERIOR_DOORS, "Windows": workshop_editor.WINDOWS,
 			}
 		elif palette_category == "Appliances" and _default_catalog_area() == "All rooms":
 			groups = groups.duplicate()
@@ -3129,7 +3322,7 @@ func _refresh_catalog() -> void:
 			groups.erase("Bins")
 		elif catalog_area == "Exterior" and palette_category == "Walls" and not outdoor_build:
 			groups = {
-				"Doors": workshop_editor.DOORS, "Windows": workshop_editor.WINDOWS,
+				"Doors": workshop_editor.EXTERIOR_DOORS, "Windows": workshop_editor.WINDOWS,
 				"Exterior wall coverings": workshop_editor.EXTERIOR_WALL_FINISHES,
 				"Exterior lights": workshop_editor.Cottage.LIGHTS,
 			}
@@ -3324,6 +3517,8 @@ func show_resident(resident, mode: int) -> void:
 	camera_button.visible = mode < 2
 	build_entry.visible = mode == 0 and not build_panel.visible
 	hint.visible = mode == 2
+	if mode != 2:
+		home_entry_notice.hide()
 	for button in names:
 		button.set_pressed_no_signal(resident != null and button.accessibility_name == resident.resident_name)
 	if resident != null:
@@ -3523,10 +3718,27 @@ func _icon_button(parent: Control, index: int, caption: String, callback: Callab
 	button.accessibility_name = caption
 	return button
 
+func show_toy_controls(active: bool, in_reach: bool, slime: bool, playing: bool) -> void:
+	toy_panel.visible = active
+	hint.visible = playing and not active
+	if active:
+		toy_mix_ins.visible = slime and in_reach
+		if not in_reach:
+			toy_instructions.text = "Walk back to the toy to keep playing"
+			return
+		var control := "Left thumb to walk · Drag" if touch_layout else "WASD to walk · Drag or arrows"
+		var down := "Poke" if slime else "Squeeze"
+		toy_instructions.text = control + " · ↓ " + down + " · ↑ Stretch" + (" · ↔ Stir" if slime else "")
+
 func show_interaction(label: String) -> void:
 	action.visible = not label.is_empty()
 	if action.visible:
 		action.text = label
+
+func show_home_entry_issue(message: String) -> void:
+	home_entry_notice.visible = not message.is_empty()
+	if home_entry_notice.visible:
+		home_entry_message.text = message
 
 func show_stick(active: bool, at: Vector2, offset: Vector2) -> void:
 	pad.visible = active
@@ -3537,7 +3749,7 @@ func show_stick(active: bool, at: Vector2, offset: Vector2) -> void:
 func over_panel(at: Vector2) -> bool:
 	if not makeup_prompt_text.disabled and makeup_prompt_text.is_visible_in_tree() and makeup_prompt_text.get_global_rect().has_point(at):
 		return true
-	for control: Control in [mayor_appoint,mayor_portrait,mayor_alternate]:
+	for control: Control in [mayor_appoint,mayor_portrait,mayor_alternate,mayor_prompt_toggle]:
 		if control.is_visible_in_tree() and control.get_global_rect().has_point(at):
 			return true
 	return _top_panel_at(at) != null or _workplace_marker_at(at) != null

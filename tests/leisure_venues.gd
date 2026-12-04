@@ -74,8 +74,11 @@ func run() -> void:
 	editor.start_road(editor.center(Vector2i(-31,7)))
 	editor.extend_road(editor.center(Vector2i(32,7)))
 	editor.commit()
+	editor.start_road(editor.center(Vector2i(14,20)))
+	editor.extend_road(editor.center(Vector2i(22,20)))
+	editor.commit()
 	var anchors := {
-		Facilities.BAKERY:Vector2i(-29,0),Facilities.LIBRARY:Vector2i(-20,0),
+		Facilities.SLIME:Vector2i(15,13),Facilities.BAKERY:Vector2i(-29,0),Facilities.LIBRARY:Vector2i(-20,0),
 		Facilities.ARCADE:Vector2i(-11,0),Facilities.POTTERY:Vector2i(-2,0),
 		Facilities.GARDEN:Vector2i(-26,13),Facilities.PICNIC:Vector2i(-16,13),
 		Facilities.SPRINGS:Vector2i(-6,13),Facilities.PLAYGROUND:Vector2i(5,13)
@@ -136,13 +139,41 @@ func run() -> void:
 	first.choose_activity()
 	check(first.visit_id == Facilities.PASTRIES and first.outing_partner == second.resident,"takeaway pastries prompt an outdoor meal with a friend")
 	check(await wait_for(func(): return first.resident.sitting and second.resident.sitting),"pastry guests sit outdoors")
-	check(await wait_for(func(): return done(first,second)) and home.leisure.count(first.resident,"pastries") == 0,"the shared meal consumes both pastries")
+	var crust_bites := {}
+	var last_bites := {}
+	var served := false
+	for frame in 440:
+		await physics_frame
+		for diner in [first,second]:
+			if not is_instance_valid(diner.food) or diner.food.name != &"BakeryPastry": continue
+			var end := diner.food.get_node("TornEnd") as Node3D
+			var roll := diner.food.get_node("Roll") as Node3D
+			var mouth: Vector3 = diner.mouth_position()
+			if end.visible and end.global_position.distance_to(mouth) < .05: crust_bites[diner] = true
+			if roll.visible and roll.global_position.distance_to(mouth) < .05: last_bites[diner] = true
+			if diner.resident.resident_id > diner.outing_partner.resident_id and diner.timer > 3.7:
+				served = served or roll.global_position.distance_to(diner.outing_partner.position+Vector3.UP*.7) < roll.global_position.distance_to(diner.resident.position+Vector3.UP*.7)
+		if done(first,second): break
+	check(served and crust_bites.size() == 2 and last_bites.size() == 2,"the second serving starts with the giver and each friend eats the torn crust and last bite")
+	check(done(first,second) and home.leisure.count(first.resident,"pastries") == 0,"the shared meal consumes both pastries")
 
 	var library: String = ids[Facilities.LIBRARY]
 	home.assign_facility(library,worker,true)
 	worker.position = editor.center(home.duty_slot(library).at)
 	check(go_together(library,first,second),"friends reserve adjacent library reading chairs")
 	check(await wait_for(func(): return first.message.begins_with("Reading") and second.message.begins_with("Reading")),"friends read together")
+	var page_contacts := {}
+	for frame in 145:
+		await physics_frame
+		for reader in [first,second]:
+			if not is_instance_valid(reader.food): continue
+			var page: Node3D = reader.food.get_node("Page")
+			var board: Node3D = reader.food.get_node("Cover")
+			if board.rotation.z > .15 or page.rotation.z < .35 or page.rotation.z > 2.7: continue
+			var paw: Vector3 = reader.resident.arms[1].to_global(Vector3(.105,-.39,.065))
+			if paw.distance_to(page.to_global(Vector3(.132,.008,.060))) < .045:
+				page_contacts[reader] = true
+	check(page_contacts.size() == 2,"both readers turn a separate leaf with a paw while their books stay open")
 	check(await wait_for(func(): return done(first,second)),"the reading visit completes")
 	var book: Dictionary = home.visit_options(library,first.resident,false,"Bookshelf")[0]
 	first.relocate(editor.center(book.at))
@@ -161,6 +192,16 @@ func run() -> void:
 	child.relocate(editor.center(story.at))
 	child.start_outing(library,story)
 	check(await wait_for(func(): return child.message == "Listening to story time"),"a child listens to story time")
+	var shown_to_child := false
+	for frame in 200:
+		await physics_frame
+		if not is_instance_valid(worker_routine.food) or not worker_routine.food.visible: continue
+		var page: Node3D = worker_routine.food.get_node("Page")
+		if page.rotation.z < .4 or page.rotation.z > 1.9: continue
+		var toward_child := worker.global_position.direction_to(child.resident.global_position)
+		var paw: Vector3 = worker_routine.resident.arms[1].to_global(Vector3(.105,-.39,.065))
+		shown_to_child = shown_to_child or (worker_routine.food.global_basis.y.dot(toward_child) > .45 and paw.distance_to(page.to_global(Vector3(.135,.01,.065))) < .05 and child.resident.head_joint.rotation.x < -.08)
+	check(shown_to_child,"the librarian turns a page toward the child while the child looks up")
 	await wait_for(func(): return done(child))
 
 	var garden: String = ids[Facilities.GARDEN]
@@ -186,9 +227,26 @@ func run() -> void:
 	var counter_seat: Dictionary = home.visit_options(arcade,first.resident,false,"Prize counter")[0]
 	first.relocate(editor.center(counter_seat.at))
 	first.use_leisure_fixture(arcade,counter_seat)
-	check(await wait_for(func(): return done(first)),"the prize counter runs without staff")
+	var prize_counter: Node3D = editor.nodes[counter_seat.key]
+	var display := prize_counter.get_node("DisplayPrize") as Node3D
+	var token_tray := prize_counter.get_node("TokenTray") as Node3D
+	check(await wait_for(func():
+		if not is_instance_valid(first.food): return false
+		var token: Node3D = first.food.get_node("Token")
+		return token.visible and token.global_position.distance_to(token_tray.global_position) < .035),"the token reaches the tray")
+	check(await wait_for(func():
+		if not is_instance_valid(first.food): return false
+		var toy: Node3D = first.food.get_node("Prize")
+		return toy.visible and not display.visible and toy.global_position.distance_to(display.global_position) > .12),"the prize lifts off its display")
+	check(await wait_for(func(): return done(first)) and display.visible,"the prize counter runs without staff")
 	check(home.leisure.count(first.resident,"tokens") == 0 and home.leisure.count(first.resident,"prizes") == 1,"a legacy arcade token can still be redeemed")
 
+	town.pick_resident(first.resident)
+	town.set_view(Town.View.PLAY)
+	check(town.interaction_label() == "Check prize counter","the empty-handed resident can check the price")
+	town.interact()
+	check(first.message == "A prize costs one token" and home.leisure.count(first.resident,"prizes") == 1 and home.leisure.count(first.resident,"tokens") == 0,"checking without a token leaves the prize on display")
+	town.set_view(Town.View.TOWN)
 	var picnic: String = ids[Facilities.PICNIC]
 	var picnic_anchor: Vector2i = anchors[Facilities.PICNIC]
 	first.relocate(editor.center(Vector2i(-24,7)))
@@ -204,8 +262,15 @@ func run() -> void:
 	var grill: Node3D = editor.nodes[grill_key]
 	check(grill.find_children("BarbecueFood*","Node3D",false,false).size() == 1,
 		"one capybara cooks the shared meal")
+	var tong_contacts := {}
 	for frame in 180:
 		await physics_frame
+		for i in [2,5]:
+			var piece: Node3D = second.picnic_cooking.get_child(i)
+			if piece.visible and piece.position.y > (.13 if i == 2 else .16) and second.food.to_global(Vector3(0,0,.275)).distance_to(piece.global_position) < .055:
+				tong_contacts[i] = true
+	check(tong_contacts.size() == 2,"the tongs lift each food item from the grate")
+	check(second.picnic_serving.get_child(1).visible and second.picnic_serving.get_child(2).visible,"both cooked portions reach the plate")
 	check(not first.outing_arrived and is_instance_valid(second.picnic_cooking),
 		"the cook is still grilling after three seconds while the guest walks over")
 	check(await wait_for(func(): return first.resident.sitting and first.message == "Waiting for barbecue food"),
@@ -224,7 +289,17 @@ func run() -> void:
 		and second.resident.visual.basis.z.normalized().dot(-across) > .99,
 		"diners have room to face each other across the table")
 	check(grill.find_children("BarbecueFood*","Node3D",false,false).is_empty(),"food clears from the grill when the cook leaves")
-	check(await wait_for(func(): return done(first,second)) and home.leisure.count(first.resident,"produce") == 0,"picnic uses carried garden produce")
+	var tasted := {}
+	for frame in 1200:
+		await physics_frame
+		if done(first,second): break
+		if not is_instance_valid(second.food) or not second.resident.sitting: continue
+		for i in [1,2]:
+			var bite: Node3D = second.food.get_child(i)
+			if bite.visible and bite.global_position.distance_to(second.mouth_position()) < .04 and second.food.global_position.distance_to(second.mouth_position()) > .15:
+				tasted[i] = true
+	check(tasted.size() == 2,"each bite reaches the muzzle while the diner holds the plate below")
+	check(done(first,second) and home.leisure.count(first.resident,"produce") == 0,"picnic uses carried garden produce")
 
 	var pottery: String = ids[Facilities.POTTERY]
 	var cafe := editor.structure_template(Vector2i(25,0),Facilities.CAFE)
@@ -267,6 +342,16 @@ func run() -> void:
 			var parent: Node3D = cup_visit.prop.get_parent()
 			if parent.name == &"Turntable" and absf(parent.rotation.y) > .2:
 				seen["clay on spinning wheel"] = true
+				var grips := 0
+				for arm: Node3D in first.resident.arms:
+					var side := signf(arm.position.x)
+					var palm := arm.to_global(Vector3(side*.105,-.39,.065))
+					if palm.distance_to(cup_visit.prop.global_position) < .155: grips += 1
+				if grips == 2: seen["both paws shaping"] = true
+			if cup_visit.step == cup_visit.Step.FIRE and cup_visit.elapsed > 4.57 and cup_visit.elapsed < 4.96:
+				var kiln_shelf := kiln.get_node("KilnShelf") as Node3D
+				var carry_at: Vector3 = first.resident.visual.to_global(cup_visit.HOLD)
+				if cup_visit.prop.global_position.distance_to(kiln_shelf.global_position) > .045 and cup_visit.prop.global_position.distance_to(carry_at) > .04: seen["retrieving the glazed cup"] = true
 		for routine in [first,second]:
 			var message: String = routine.message
 			if message.begins_with("The clay collapsed!"):
@@ -277,6 +362,8 @@ func run() -> void:
 	var cafe_counter: Dictionary = home.graph.structure_rooms[cafe].cafe_counter
 	check(cup_failures.size() == 2 and pot_failures.size() == 5 and seen.has("Taking clay from the box")
 		and seen.has("Carrying clay to the wheel") and seen.has("clay on spinning wheel"),"clay is carried to the spinning wheels and each classmate fails their own attempts")
+	check(seen.has("both paws shaping"),"both paws shape the clay on the wheel")
+	check(seen.has("retrieving the glazed cup"),"the glazed cup travels back out of the kiln")
 	check(seen.has("Firing the cup") and seen.has("Firing the pot") and kiln.get_node("KilnDoor").rotation.y == 0.0,
 		"both shapes go through the kiln and the door closes after firing")
 	check(cup_visit.outcome == "Delivered a cup to the Café","the fired cup is carried to the café")
@@ -434,8 +521,16 @@ func run() -> void:
 		"the swimmer travels to another part of the pool")
 	check(await wait_for(func(): return first.message == "Toweling off" and first.springs.cloth != null),
 		"visitors towel off on dry land")
+	await wait_for(func(): return first.springs.elapsed > .93,90)
+	var roll: Node3D = first.springs.towel_roll
+	var towel: Node3D = first.springs.cloth
+	check(is_instance_valid(roll) and not roll.visible and towel.global_position.distance_to(first.mouth_position()) < .17,"the towel lifts off the rack to the swimmer's cheek")
+	for paw: Node3D in first.resident.arms:
+		var side := signf(paw.position.x)
+		check(paw.to_global(Vector3(side*.105,-.39,.065)).distance_to(towel.to_global(Vector3(side*.40,.20,.20))) < .065,"the swimmer holds the unfolded towel with both paws")
 	check(await wait_for(func(): return done(first,second)) and first.needs.Tiredness > 95 and second.needs.Tiredness > 95,
 		"swimming restores both visitors' energy")
+	check(is_instance_valid(roll) and roll.visible,"the swimmer returns the towel to its rack")
 	check(not first.resident.wearing_swimsuit and not second.resident.wearing_swimsuit,"visitors change back into their clothes")
 	var steam_count := 0
 	for key: Vector4i in editor.nodes:
@@ -474,7 +569,7 @@ func run() -> void:
 	town.hud.choices[play_requirement].pressed.emit()
 	check(town.hud.palette_options == Facilities.PLAY_EQUIPMENT and editor.tool.is_empty(),
 		"the play equipment requirement offers every ride")
-	check(town.build_options("Floor") == editor.OUTDOOR_PATHS and town.hud.category_buttons["Walls"].text.contains("Fences")
+	check(town.build_options("Floor") == editor.OUTDOOR_SURFACES.keys() and town.hud.category_buttons["Walls"].text.contains("Fences")
 		and not town.hud.category_buttons["Appliances"].visible and not town.hud.category_buttons["Furniture"].visible
 		and not town.hud.category_buttons["Street"].visible and "Fast food cart" not in town.build_options("Outdoors"),
 		"the playground uses outdoor ground, fences and facilities without indoor or street tools")
@@ -504,7 +599,7 @@ func run() -> void:
 			check(done(first) and not first.resident.sitting and is_zero_approx(board.rotation.z)
 				and first.needs.Boredom == 10 and first.needs.Friendship == 10,"a seesaw without a friend stays still and gives no recovery")
 			continue
-		if not await wait_for(func(): return first.resident.sitting,90):
+		if not await wait_for(func(): return first.resident.sitting,360 if item == "Flying fox" else 90):
 			check(false,item+" starts the ride")
 			continue
 		var start: Vector3 = first.resident.position
@@ -520,13 +615,28 @@ func run() -> void:
 				"canceling the sandpit ride parks the truck and resets the wheels")
 			town.interact()
 		if item == "Flying fox":
+			var launch: Vector3 = first.resident.sit_anchor
 			town.interact()
-			check(done(first) and not first.resident.sitting and first.resident.position.distance_to(editor.center(spot.at)) < .12,
+			check(done(first) and not first.resident.sitting and first.resident.position.distance_to(launch) < .12,
 				"canceling a flying fox ride returns the resident to the path")
 			var trolley: Node3D = editor.nodes[spot.key].get_node("Trolley")
 			check(trolley.position == editor.FacilityArt.Playground.CABLE_START,"the flying fox trolley resets after cancellation")
 			town.interact()
+		if item == "Swings":
+			await wait_for(func(): return first.timer < 2.8)
+			var swing_model: Node3D = editor.nodes[spot.key]
+			var swing := swing_model.get_node("Swing" if swing_model.to_local(first.resident.sit_anchor).x < .4 else "SecondSwing") as Node3D
+			for hand in 2:
+				var side := -1.0 if hand == 0 else 1.0
+				var paw: Vector3 = swing.to_local(first.resident.arms[hand].to_global(Vector3(side*.105,-.39,.065)))
+				check(absf(paw.x-side*editor.FacilityArt.Playground.SWING_ROPE_X) < .03 and absf(paw.z) < .03 and paw.y > -1.1 and paw.y < -.02,
+					"the rider grips each moving swing rope")
+		if item in ["Swings","Merry-go-round","Capybara spring rider"]:
+			check(await wait_for(func(): return first.timer > 0 and first.timer < .05 and first.resident.sitting)
+				and first.resident.position.distance_to(first.resident.sit_anchor) < .025,item+" steps back to the path before releasing the ride")
 		check(await wait_for(func(): return done(first)) and first.needs.Boredom > 95 and first.needs.Fitness > 95,item+" restores Boredom and Fitness")
+		if item == "Flying fox":
+			check(not first.resident.sitting and first.resident.position.distance_to(first.fox_landing) < .03,"rider releases the trolley and stays on the landing path")
 		check(first.needs.Friendship <= 10,item+" gives a solo rider no Friendship")
 	town.set_view(Town.View.TOWN)
 	first.needs.Boredom = 95.0
@@ -560,6 +670,8 @@ func run() -> void:
 		"the seesaw moves when both friends are seated")
 	check(first.slot.key == second.slot.key and first.slot.face != second.slot.face
 		and first.resident.position.distance_to(second.resident.position) > 1.0,"friends ride opposite ends of the same seesaw")
+	check(await wait_for(func(): return first.resident.body.rotation.x*second.resident.body.rotation.x < -.01,90),
+		"the seesaw riders brace in opposite directions")
 	second.cancel(second.queue[0])
 	check(done(first,second) and not first.resident.sitting and not second.resident.sitting and is_zero_approx(board.rotation.z),
 		"leaving the seesaw stops it and releases both riders")
@@ -778,8 +890,19 @@ func run() -> void:
 			return (is_instance_valid(first.food) and first.food.name == &"FountainStream" and first.food.get_child(0).visible
 				and first.resident.head_joint.rotation.x > .15 and first.resident.visual.position.length() < .30),180),
 			"drinking animates the water and the capybara's head")
+		await wait_for(func(): return first.resident.head_joint.rotation.x >= .16,60)
+		var fixture: Node3D = editor.nodes[fountain_key]
+		var button: Node3D = fixture.get_node("WaterButton")
+		var paw: Vector3 = first.resident.arms[0].to_global(Vector3(-.105,-.39,.065))
+		check(paw.distance_to(button.global_position) < .04 and button.position.z < editor.FacilityArt.FOUNTAIN_BUTTON.z,
+			"the resident holds the depressed button while sipping")
+		var closest := INF
+		for drop: Node3D in first.food.get_children():
+			closest = minf(closest,first.mouth_position().distance_to(drop.global_position))
+		check(closest < .085,"the stream reaches the muzzle")
+
 		town.interact()
-		check(done(first) and first.food == null and is_zero_approx(first.resident.head_joint.rotation.x),
+		check(done(first) and first.food == null and is_zero_approx(first.resident.head_joint.rotation.x) and button.position.is_equal_approx(editor.FacilityArt.FOUNTAIN_BUTTON),
 			"canceling a drink clears the water and resets the pose")
 		town.set_view(Town.View.TOWN)
 	var fountain_id := home.amenity_id(fountain_key)

@@ -69,7 +69,7 @@ func run() -> void:
 	var bean := town.residents[2]
 	check(bean.resident_id == "Bean" and not town.home.has_reachable_bed(bean)
 		and town.home.has_reachable_bed(town.residents[0]),"Bean needs a bed and Pip starts housed")
-	check(hud.intro_panel.visible and hud.intro_instruction.text.contains("Bean needs a bed"),
+	check(hud.intro_panel.visible and hud.intro_instruction.text.contains("%s needs a bed" % bean.resident_name),
 		"the tutorial introduces Bean’s goal")
 	var build := hud.build_entry.get_child(0).get_child(2) as Button
 	click(build.get_global_rect().get_center())
@@ -148,7 +148,7 @@ func run() -> void:
 	if bean_button != null:
 		tap(bean_button.get_global_rect().get_center())
 		await settle()
-	check(town.home.has_reachable_bed(bean) and not town.building and hud.intro_title.text == "Bean has a home!"
+	check(town.home.has_reachable_bed(bean) and not town.building and hud.intro_title.text == "%s has a home!" % bean.resident_name
 		and hud.intro_instruction.text.contains("Build more places"),"assigning Bean the bed ends with an invitation to explore")
 	town.free()
 
@@ -200,7 +200,7 @@ func run() -> void:
 	check(wardrobe.save(wardrobe_path) == OK,"write a city with the previous tutorial pending")
 	town = open_town(skip_profile,false)
 	await settle()
-	check(town.hud.intro_panel.visible and town.hud.intro_instruction.text.contains("Bean needs a bed"),
+	check(town.hud.intro_panel.visible and town.hud.intro_instruction.text.contains("%s needs a bed" % town.residents[2].resident_name),
 		"cities with an unfinished grocery tutorial now get Bean’s tutorial")
 	town.free()
 

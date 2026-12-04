@@ -38,13 +38,18 @@ func _node_added(node: Node) -> void:
 	if ancestor != null and states.has(ancestor.get_instance_id()):
 		states[ancestor.get_instance_id()].pending.append(weakref(node))
 
-func update_resident(model: Resident, editor: Node3D, delta: float, contacts: Array = []) -> void:
+func update_resident(model: Resident, editor: Node3D, delta: float, contacts: Array = [], waterline := -INF) -> void:
 	var id := model.get_instance_id()
 	if not states.has(id):
 		states[id] = State.new(model)
 	var state: State = states[id]
 	model.cosmetic_clearance.position = Vector3.ZERO
 	state.boxes = nearby_boxes(model,editor,contacts)
+	if is_finite(waterline):
+		var at := model.visual.global_position
+		var bounds := AABB(Vector3(at.x-1.0,waterline-1.8,at.z-1.0),Vector3(2,1.8,2))
+		state.boxes.push_front({"inverse":Transform3D.IDENTITY,"bounds":bounds,"wall":true,"kind":6.0,"top":0.0,"distance":0.0})
+		if state.boxes.size() > LIMIT: state.boxes.resize(LIMIT)
 	var desired := furniture_clearance(model,state.boxes)
 	# Seeks use an exact, history-independent correction, including movie export.
 	state.offset = desired if delta <= 0.0 else state.offset.lerp(desired,1.0-exp(-delta*14.0))
@@ -73,7 +78,7 @@ func nearby_boxes(model: Resident, editor: Node3D, contacts: Array = []) -> Arra
 			continue
 		for surface: Dictionary in editor.cosmetic_surfaces(key):
 			var mesh: MeshInstance3D = surface.mesh.get_ref()
-			if mesh == null or not mesh.is_visible_in_tree():
+			if mesh == null or not piece.is_ancestor_of(mesh) or not mesh.is_visible_in_tree():
 				continue
 			var transform := mesh.global_transform
 			var bounds: AABB = surface.bounds

@@ -51,6 +51,18 @@ func run() -> void:
 	check(home.bed_owner(lower) == first and home.bed_owner(upper) == second and home.free_beds().is_empty(),
 		"the picker assigns the upper bunk without displacing the lower-bunk resident")
 	town._close_bed_picker()
+	check(editor.set_bedding(key,"Flowers"),"a bunk bed accepts custom bedding")
+	var rotation: int = editor.pieces[key][1]
+	for style in [Facilities.MUSHROOM_BUNK,Facilities.ROCKET_BUNK,Facilities.SANDCASTLE_BUNK,Facilities.RAINBOW_BUNK]:
+		check(style in editor.BEDROOM,"the bedroom catalogue includes "+style)
+		editor.replace_style(key,style)
+		check(editor.pieces[key] == [style,rotation,lower,"Flowers"],style+" preserves the rotation, bed ID and bedding")
+		check(home.bed_owner(lower) == first and home.bed_owner(upper) == second,style+" preserves both assignments")
+		check(town._open_bed_picker(key) and town.hud.bunk_switch.visible,style+" opens the bunk picker")
+		var previous := town.bed_picker_id
+		town.hud.bunk_switch.pressed.emit()
+		check(town.bed_picker_id != previous and town.bed_picker_id in [lower,upper],style+" can switch bunks")
+		town._close_bed_picker()
 	town.set_view(Town.View.TOWN)
 	for member in [first,second]:
 		var routine = home.routines[member]
@@ -60,7 +72,7 @@ func run() -> void:
 		routine.request("Sleep")
 	for frame in 120:
 		await physics_frame
-		if home.routines[first].message == "Sleeping in bed" and home.routines[second].message == "Sleeping in bed":
+		if home.routines[first].message == "Sleeping in bed" and home.routines[second].message == "Sleeping in bed" and first.seat_motion.position.is_zero_approx() and second.seat_motion.position.is_zero_approx():
 			break
 	check(home.routines[first].message == "Sleeping in bed" and home.routines[second].message == "Sleeping in bed"
 		and is_equal_approx(second.visual.global_position.y-first.visual.global_position.y,Facilities.UPPER_BUNK_RISE),
@@ -78,6 +90,8 @@ func run() -> void:
 	town.free()
 	town = open_town()
 	home = town.home
+	check(town.editor.pieces[key][0] == Facilities.RAINBOW_BUNK and town.editor.pieces[key][3] == "Flowers",
+		"the themed style and bedding survive reopening the town")
 	check(home.bed_owner(lower) == town.residents[0] and home.bed_owner(upper) == town.residents[1],
 		"both assignments survive reopening the town")
 	town.editor.replace_style(key,"Bed")

@@ -354,7 +354,7 @@ func start(guest: Resident) -> void:
 	# Align the authored face coordinates with the orthographic paint canvas.
 	sample.head_space.global_transform = Transform3D.IDENTITY
 	sample.set_expression(guest.expression)
-	sample.set_makeup(paint)
+	_update_paint()
 	tool = Tool.POWDER
 	stencil = 0
 	stencil_angle = 0
@@ -363,7 +363,6 @@ func start(guest: Resident) -> void:
 	workspace.show()
 	cancel_button.hide()
 	save_button.show()
-	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func stop() -> void:
 	colour_popup.hide()
@@ -475,7 +474,7 @@ func _delete_all() -> void:
 
 func _update_paint() -> void:
 	sample.set_makeup(paint)
-	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if sample.has_animated_fur() else SubViewport.UPDATE_ONCE
 
 func _draw_cursor() -> void:
 	if not cursor.is_finite():

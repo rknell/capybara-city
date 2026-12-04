@@ -23,6 +23,8 @@ const TRAIL_FADE_SECONDS := 180.0
 const HOUR := 60.0
 const DAY := 24.0 * HOUR
 const MORNING := 8.0 * HOUR
+const SHOP_OPEN := 9.0 * HOUR
+const SHOP_CLOSE := 17.0 * HOUR
 const SCHOOL_BELL := 8.5 * HOUR
 const CLASS_SECONDS := 9.0
 const CLOSING := 18.0 * HOUR
@@ -31,10 +33,13 @@ const CAFE_CLOSE := 15.0 * HOUR
 const RESTAURANT_OPEN := 11.0 * HOUR
 const RESTAURANT_CLOSE := 20.5 * HOUR
 const SERVICE_HOURS := {
+	Facilities.SCHOOL: [MORNING,CLOSING],
+	Facilities.CINEMA: [MORNING,DAY],
+	Facilities.ARCADE: [MORNING,DAY],
 	Facilities.CAFE: [CAFE_OPEN,CAFE_CLOSE],
 	Facilities.RESTAURANT: [RESTAURANT_OPEN,RESTAURANT_CLOSE],
 }
-const SERVICE_CHANGES := [CAFE_OPEN,MORNING,RESTAURANT_OPEN,CAFE_CLOSE,RESTAURANT_CLOSE]
+const SERVICE_CHANGES := [CAFE_OPEN,MORNING,SHOP_OPEN,RESTAURANT_OPEN,CAFE_CLOSE,SHOP_CLOSE,RESTAURANT_CLOSE]
 const EVENING_RATE := 4.0
 const NIGHT_SECONDS := 8.0
 const EVENING_VENUES := [Facilities.RESTAURANT,Facilities.CINEMA,Facilities.ARCADE]
@@ -51,6 +56,7 @@ const CHILLED := ["Milk","Yogurt","Cheese"]
 const GROCERY_STOCK := 6
 const CROP_GROW_SECONDS := 35.0
 const HARVEST_SIZE := 3
+const ORANGE_HARVEST_SIZE := 5
 const FARM_DELIVERY_LIMIT := 2
 const STOCK_FIXTURES := ["Grocery shelf",Facilities.PRODUCE_DISPLAY,Facilities.BAKERY_COUNTER,"Fridge",Facilities.BUTCHER_COUNTER]
 const PARCEL_CASE := "Missing parcel"
@@ -93,7 +99,7 @@ var gym_classes := {}
 var crime := {}
 var crime_day := -1
 var crime_status := "No active cases"
-var game_time := MORNING
+var game_time := SHOP_OPEN
 var last_present_shake_day := -1
 var planter_due := {}
 var garden_watch_days := Vector2i(-1,-1)
@@ -246,6 +252,7 @@ var controlled: CharacterBody3D
 var recycling := Recycling.new()
 var bus := TownBus.new()
 var graph: Routes
+var forest_bounds: Dictionary[Vector2i,AABB] = {}
 var editor: Node3D
 var trail_counts := {}
 var trail_idle: Dictionary[Vector4i, float] = {}
@@ -266,6 +273,7 @@ var save_in := SAVE_INTERVAL
 var save_error := false
 var invalid_save_data := false
 var checkpoint_save: Callable
+var save_shopped_outfits: Callable
 var scooter_route_step: Callable
 
 func is_player_controlled(member: CharacterBody3D) -> bool:
@@ -358,9 +366,15 @@ func setup(world_editor: Node3D, residents: Array) -> void:
 	if saved_crime is Dictionary and saved_crime.get("id") is String and facility_type(saved_crime.id) == Facilities.POLICE and saved_crime.get("cell") is Vector2i and Editor.on_board(saved_crime.cell):
 		var kind = saved_crime.get("kind",PARCEL_CASE)
 		crime = {"id":saved_crime.id,"cell":saved_crime.cell,"kind":kind if CASE_RESULTS.has(kind) else PARCEL_CASE}
+		var finder = saved_crime.get("finder","")
+		if finder is String and residents_by_id.has(finder):
+			crime.finder = finder
 		var owner = saved_crime.get("owner","")
 		if owner is String and residents_by_id.has(owner):
 			crime.owner = owner
+			var officer = saved_crime.get("officer","")
+			if officer is String and facility_jobs.get(officer) == crime.id:
+				crime.officer = officer
 			var witnesses = saved_crime.get("witnesses",[])
 			if witnesses is Array:
 				crime.witnesses = witnesses.filter(func(id): return id is String and id != owner and residents_by_id.has(id))
@@ -552,7 +566,7 @@ func pose_sleeping_pairs() -> void:
 	var sleepers := {}
 	for routine: Routine in routines.values():
 		var member: Resident = routine.resident
-		if routine.being_carried or not is_equal_approx(member.visual.rotation.x,-PI/2):
+		if routine.being_carried or not is_equal_approx(member.visual.rotation.x,-PI/2) or (member.perch_transition != null and member.perch_transition.is_running()):
 			continue
 		var key: Vector4i = routine.slot.get("key",Editor.NONE)
 		if editor.pieces.get(key,[""])[0] in Facilities.BEDS and Facilities.bunk_rise(routine.slot.get("id","")) == 0.0:
@@ -843,20 +857,26 @@ func are_friends(first: CharacterBody3D, second: CharacterBody3D) -> bool:
 	return friendship_hearts(first,second) >= FRIENDSHIP_THRESHOLD
 
 func can_enter_home(member: CharacterBody3D, room: Routes.Room) -> bool:
+	return home_entry_issue(member,room).is_empty()
+
+func home_entry_issue(member: CharacterBody3D, room: Routes.Room) -> String:
 	if room == null or room.bed_locations.has(routines[member].bed_id):
-		return true
+		return ""
 	var occupied := false
 	for resident: CharacterBody3D in households:
 		if room.bed_locations.has(households[resident].bed_id):
 			if not are_friends(member,resident):
-				return false
+				return "Befriend %s to visit this home." % resident.resident_name
 			occupied = true
-	return occupied or (member in workers and is_workplace(room))
+	return "" if occupied or (member in workers and is_workplace(room)) else "Nobody lives in this home yet."
+
+func home_crossing_issue(member: CharacterBody3D, from: Vector2i, to: Vector2i) -> String:
+	var room := graph.home_at(to)
+	return "" if room == graph.home_at(from) or recycling.permits_entry(member,room) else home_entry_issue(member,room)
 
 func can_cross_room(member: CharacterBody3D, from: Vector2i, to: Vector2i) -> bool:
-	var room := graph.home_at(to)
 	return (not graph.nav.blocks_shop_entry(graph.id_at(from),graph.id_at(to))
-		and (room == graph.home_at(from) or recycling.permits_entry(member,room) or can_enter_home(member,room)))
+		and home_crossing_issue(member,from,to).is_empty())
 
 func record_conversation(first: Routine, second: Routine) -> void:
 	if first.chat_tone == MAYOR_SURVEY:
@@ -979,6 +999,11 @@ func chat_spots(first: CharacterBody3D, second: CharacterBody3D) -> Array[Vector
 		var b := Editor.center(cell+step)
 		if graph.connected(cell+step,cell+step*2) and graph.edge(cell+step,cell+step*2).is_empty():
 			b += offset
+		var occupied := routines.values().any(func(other):
+			if other.resident == first or other.resident == second: return false
+			var destination: Vector3 = other.resident.position if other.waypoints.is_empty() else other.waypoints.back()
+			return destination.distance_to(a) < .71 or destination.distance_to(b) < .71)
+		if occupied: continue
 		for pair: Array in [[a,b],[b,a]]:
 			var cost := first.position.distance_squared_to(pair[0])+second.position.distance_squared_to(pair[1])
 			if cost < distance:
@@ -1075,7 +1100,7 @@ func shared_seats(type: String, first: Dictionary, second: Dictionary) -> bool:
 			var playground = editor.FacilityArt.Playground
 			return playground.roundabout_side(equipment,Editor.center(first.face)) != playground.roundabout_side(equipment,Editor.center(second.face))
 		return first.key != second.key
-	if type == Facilities.BAKERY:
+	if type in [Facilities.BAKERY,Facilities.SLIME]:
 		return false
 	if type in [Facilities.CAFE,Facilities.GARDEN,Facilities.PICNIC,Facilities.ARCADE]:
 		return first.key == second.key and (type != Facilities.ARCADE or first.get("activity") == "Two-player cabinet")
@@ -1176,6 +1201,8 @@ func building_checklist(id: String, type: String, build_story := 0) -> Array[Str
 	else:
 		for fixture: String in data.fixtures:
 			lines.append(fixture_checklist_line(room,fixture))
+	if type in Facilities.SPORTS or type in [Facilities.GYM,Facilities.RESTAURANT]:
+		lines.append(fixture_checklist_line(room,Facilities.FITTING_BOOTH))
 	if type == Facilities.CAFE:
 		var seats: Array = [] if room == null else room.service_slots.get("Café table",[]).filter(func(seat):
 			return seat.has("chair"))
@@ -1245,6 +1272,18 @@ func deliver_sushi(id: String, seat: Dictionary, plate: Node3D, seconds: float) 
 			aisle[i].y = robot.global_position.y
 		Editor.FacilityArt.deliver_sushi(robot,aisle,Editor.center(seat.seat),plate)
 		return
+	var nearest: Node3D
+	var belt_at := Editor.center(seat.face)
+	for source: Node3D in editor.sushi_plates.get_children():
+		if source.has_meta("claimed_by") or source.get_meta("belt_loop",Vector2i.MAX) != editor.sushi_loops.get(seat.face): continue
+		if nearest == null or source.global_position.distance_squared_to(belt_at) < nearest.global_position.distance_squared_to(belt_at):
+			nearest = source
+	if nearest != null and nearest.global_position.distance_to(belt_at) < 1.7:
+		plate.set_meta("delivery_start",nearest.global_position)
+		plate.global_position = nearest.global_position
+		plate.set_meta("belt_plate",weakref(nearest))
+		nearest.set_meta("claimed_by",weakref(plate))
+		nearest.hide()
 
 func facility_type(id: String) -> String:
 	if id.begins_with(HOME_MEAL_PREFIX):
@@ -1317,16 +1356,20 @@ func tick_gym_classes(delta: float) -> void:
 		var trainer: Routine = routines[worker]
 		if trainer.being_carried:
 			continue
+		var station := duty_slot(id)
+		var instructor_mat: Node3D = editor.nodes[station.key]
+		worker.position = Editor.center(station.at)
 		var center := Vector3.ZERO
 		for guest: Routine in guests:
 			var mat: Node3D = editor.nodes[guest.slot.key]
 			var at: Vector3 = guest.resident.position
-			guest.begin_gym_workout(activity,worker.position-at,mat.position.y-at.y+Editor.FacilityArt.EXERCISE_MAT_HEIGHT)
+			guest.begin_gym_workout(activity,worker.position-at,mat.global_position.y-guest.resident.visual_base.global_position.y+Editor.FacilityArt.EXERCISE_MAT_HEIGHT)
 			guest.timer = Routine.GYM_SECONDS
 			guest.pose_gym_workout(0.0)
 			center += at
 			record_visitor(id,guest.resident)
-		trainer.begin_gym_workout(activity,center/guests.size()-worker.position,0.0)
+		trainer.begin_gym_workout(activity,center/guests.size()-worker.position,
+			instructor_mat.global_position.y-worker.visual_base.global_position.y+Editor.FacilityArt.EXERCISE_MAT_HEIGHT)
 		trainer.pose_gym_workout(0.0)
 		trainer.message = "Leading " + activity.to_lower() + " class"
 		gym_classes[id] = {"activity":activity,"remaining":Routine.GYM_SECONDS,"guests":guests,"trainer":trainer}
@@ -1469,6 +1512,8 @@ func update_uniforms() -> void:
 		var designs: Dictionary = Resident.Wardrobe.WORKWEAR.get(role,{})
 		var saved_style: Variant = member.workwear_preferences.get(role,"")
 		var style: String = saved_style if designs.has(saved_style) else ""
+		if not designs.is_empty() and member.workwear_preferences.get("*") == Resident.NO_WORKWEAR:
+			style = Resident.NO_WORKWEAR
 		member.wear_uniform(uniform,data.get("extra",-1),role if not designs.is_empty() else "",style)
 		member.preview_casual(uniform >= 0 and not within_service_hours(job))
 
@@ -1640,6 +1685,17 @@ func cinema_waste_stop(id: String, guest: CharacterBody3D) -> Dictionary:
 		return {}
 	var closest := cinema_bin_stop(room,guest.position,guest)
 	if not closest.is_empty():
+		var best := INF
+		var bin_cell: Vector2i = closest.face
+		for step: Vector2i in Editor.STEPS:
+			var aisle := bin_cell+step
+			if not room.cells.has(aisle) or editor.occupied_cells.has(aisle) or not graph.connected(bin_cell,aisle):
+				continue
+			var route := town_route(guest.position,Editor.center(aisle),guest)
+			if not route.is_empty() and route.size() < best:
+				best = route.size()
+				closest = closest.duplicate()
+				closest.at = aisle
 		return closest
 	for door: Vector2i in room.entrances:
 		if town_route(guest.position,Editor.center(door),guest).is_empty():
@@ -1828,6 +1884,12 @@ func boba_customer(operator: CharacterBody3D) -> Routine:
 		return line[0]
 	return null
 
+func story_listener(library: String) -> Routine:
+	for reader: Routine in routines.values():
+		if reader.visit_id == library and reader.slot.get("activity") == "Story rug":
+			return reader
+	return null
+
 func service_target(id: String) -> Vector3:
 	if stands.has(id):
 		return stands[id].back
@@ -1839,7 +1901,22 @@ func service_target(id: String) -> Vector3:
 		var customer := fitting_customer(id)
 		if customer != null and customer.fitting.stage < Routine.ClothesVisit.Stage.TO_REGISTER:
 			return Editor.center(customer.fitting.layout.assistant)
-	return Editor.center(duty_slot(id).at)
+	var desk := Editor.center(duty_slot(id).at)
+	if facility_type(id) == Facilities.LIBRARY:
+		var reader := story_listener(id)
+		if reader != null:
+			var rug: Vector2i = reader.slot.at
+			var nearest := INF
+			var target := desk
+			for step: Vector2i in Editor.STEPS:
+				if not graph.connected(rug,rug+step): continue
+				var spot := Editor.center(rug+step)
+				var distance := spot.distance_squared_to(desk)
+				if distance < nearest:
+					target = spot+Vector3(step.x,0,step.y)*.24
+					nearest = distance
+			return target
+	return desk
 
 func skincare_customer(id: String) -> Routine:
 	if facility_type(id) == Facilities.SKINCARE:
@@ -2000,7 +2077,7 @@ func called_worker(id: String, station_key = null) -> CharacterBody3D:
 	var school := facility_type(id) == Facilities.SCHOOL
 	var cinema := facility_type(id) == Facilities.CINEMA
 	var requested := (cinema and cinema_ticket_pending(id)) or grocery_drone.calls_attendant(id) or routines.values().any(func(routine):
-		return routine.service_call == id or (school and routine.visit_id == id and not routine.slot.is_empty())
+		return routine.service_call == id or (school and routine.visit_id == id and not routine.slot.is_empty()) or (routine.visit_id == id and routine.slot.get("activity") == "Story rug")
 	)
 	var spill := cinema_cleanup(id) if not requested and facility_type(id) == Facilities.CINEMA else null
 	var rubbish := cinema_rubbish_collection(id) if not requested and spill == null and facility_type(id) == Facilities.CINEMA else {}
@@ -2011,7 +2088,12 @@ func called_worker(id: String, station_key = null) -> CharacterBody3D:
 	if not workplace_ready(id):
 		return null
 	var on_case: bool = crime.get("id") == id
+	if on_case and not crime.has("finder") and not crime.has("owner"):
+		return null
 	var owner := case_owner() if on_case else null
+	var carrier: CharacterBody3D = residents_by_id.get(crime.get("officer","")) if on_case else null
+	if carrier != null and facility_jobs.get(carrier.resident_id) == id:
+		return carrier if available_for_service(carrier) else null
 	var target := case_target(case_contact()) if on_case else service_target(id)
 	if facility_type(id) == Facilities.GROCERY:
 		var customer := bakery_customer(id)
@@ -2039,7 +2121,7 @@ func called_worker(id: String, station_key = null) -> CharacterBody3D:
 		var origin: Vector3 = worker.sit_anchor if worker.sitting else worker.position
 		var route := town_route(origin,target,worker)
 		if route.is_empty() and owner != null:
-			route = town_route(origin,Editor.center(crime.cell),worker)
+			route = town_route(origin,service_target(id),worker)
 		if route.is_empty():
 			continue
 		if routine.work_id == id:
@@ -2162,7 +2244,7 @@ func visit_options(id: String, guest: CharacterBody3D, waiting := false, fixture
 		var room: Routes.Room = graph.structure_rooms[id]
 		var fixtures: Array = Facilities.TYPES[type].fixtures
 		duty = duty_slot(id)
-		options = room.service_slots.get(fixtures[0 if waiting else 1],[])
+		options = room.service_slots.get(fixtures[0 if waiting or type == Facilities.SLIME else 1],[])
 		if not fixture.is_empty():
 			options = room.service_slots.get(fixture,[])
 		elif type == Facilities.SKINCARE:
@@ -2183,6 +2265,8 @@ func visit_options(id: String, guest: CharacterBody3D, waiting := false, fixture
 		if type == Facilities.BAKERY:
 			options = room.guest_seats if fixture in ["","Takeaway counter"] else []
 		elif type == Facilities.CLOTHES_SHOP:
+			if editor.nodes[room.fitting.booth.key].has_meta("move_in_arrival"):
+				return available
 			options = [room.fitting.mirror]
 		elif type == Facilities.MAKEUP:
 			options = staffed_stations(id).map(func(station): return station.guest) if not waiting else room.service_slots.get("Waiting chair",[]).filter(
@@ -2384,7 +2468,7 @@ func schedule_school() -> void:
 	for id in school_lessons.keys():
 		if not facility_ready(id) or not routines.values().any(func(pupil): return pupil.visit_id == id and not pupil.slot.is_empty()):
 			school_lessons.erase(id)
-	if not services_open() or fposmod(game_time,DAY) < SCHOOL_BELL:
+	if fposmod(game_time,DAY) < SCHOOL_BELL:
 		return
 	for id: String in graph.structure_types:
 		if facility_type(id) != Facilities.SCHOOL or not facility_ready(id):
@@ -2457,22 +2541,22 @@ func occupies_makeup_exit(routine: Routine, guest: CharacterBody3D, target: Vect
 func report_crime(id: String) -> bool:
 	if not crime.is_empty() or facility_type(id) != Facilities.POLICE or not facility_ready(id) or save_error:
 		return false
-	var room: Routes.Room = graph.structure_rooms[id]
-	var origin: Vector2i = room.entrances[0]
+	var sites: Dictionary = editor.sidewalks.duplicate()
+	sites.merge(graph.paving)
+	sites.merge(graph.outdoor_at)
+	for key: Vector4i in editor.pieces:
+		if key.w == 0 and editor.pieces[key][0] in Editor.OUTDOOR_PATHS:
+			sites[Vector2i(key.y,key.z)] = true
+	var shuffled := sites.keys()
+	shuffled.shuffle()
+	var site
+	var desk := service_target(id)
 	var officer := facility_worker(id)
-	var site := origin
-	var distance := INF
-	for cell: Vector2i in graph.paving:
-		var gap := Vector2(cell-origin).length_squared()
-		if gap >= 9.0 and gap < distance and not town_route(Editor.center(origin),Editor.center(cell),officer).is_empty():
+	for cell: Vector2i in shuffled:
+		if not graph.room_at.has(cell) and not town_route(desk,Editor.center(cell),officer).is_empty():
 			site = cell
-			distance = gap
-	if site == origin:
-		for step: Vector2i in Editor.STEPS:
-			if graph.connected(origin,origin+step) and graph.paving.has(origin+step):
-				site = origin+step
-				break
-	if site == origin:
+			break
+	if site == null:
 		return false
 	var kind: String = CASE_RESULTS.keys().pick_random()
 	crime = {"id":id,"cell":site,"kind":kind}
@@ -2490,7 +2574,7 @@ func case_contact() -> CharacterBody3D:
 
 func case_target(contact: CharacterBody3D) -> Vector3:
 	if contact == null:
-		return Editor.center(crime.cell)
+		return service_target(crime.id)
 	return contact.sit_anchor if contact.sitting else contact.position
 
 func investigate_case(officer: CharacterBody3D) -> void:
@@ -2500,10 +2584,15 @@ func investigate_case(officer: CharacterBody3D) -> void:
 		close_case(CASE_RESULTS[crime.kind])
 		return
 	var reachable := candidates.filter(func(member): return not town_route(officer.position,case_target(member),officer).is_empty())
-	var owner: CharacterBody3D = (reachable if not reachable.is_empty() else candidates).pick_random()
+	var owners := (reachable if not reachable.is_empty() else candidates).duplicate()
+	if owners.size() > 1:
+		owners.erase(residents_by_id.get(crime.get("finder","")))
+	var owner: CharacterBody3D = owners.pick_random()
 	reachable.erase(owner)
 	reachable.sort_custom(func(a,b):
 		return officer.position.distance_squared_to(case_target(a)) < officer.position.distance_squared_to(case_target(b)))
+	crime.erase("finder")
+	crime.officer = officer.resident_id
 	crime.owner = owner.resident_id
 	crime.witnesses = reachable.slice(0,2).map(func(member): return member.resident_id)
 	crime_status = "Looking for the owner · " + crime.kind
@@ -2956,7 +3045,7 @@ func record_orange_harvest(key: Vector4i) -> void:
 	var item: Array = editor.pieces.get(key,[])
 	if item.size() == 3 and item[0] == Editor.Landscape.ORANGE_TREE:
 		var id: String = item[2]
-		orange_harvests[id] = orange_harvests.get(id,0)+HARVEST_SIZE
+		orange_harvests[id] = orange_harvests.get(id,0)+ORANGE_HARVEST_SIZE
 		save_in = 0.0
 
 func orange_dropoff(member: CharacterBody3D, target: Dictionary) -> Dictionary:
@@ -3006,7 +3095,7 @@ func restock_grocery_section(member: CharacterBody3D, register: int, fixture: St
 	var previous: Dictionary = grocery_stock.get(register,{}).duplicate()
 	var inventory: Dictionary = grocery_stock.get_or_add(register,{})
 	if picked_oranges:
-		inventory[Facilities.ORANGES] = oranges+HARVEST_SIZE
+		inventory[Facilities.ORANGES] = oranges+ORANGE_HARVEST_SIZE
 	else:
 		for product: String in grocery_stock_section(room,fixture):
 			if product_stock(register,product) <= GROCERY_STOCK:
@@ -3169,7 +3258,7 @@ func time_of_day() -> TimeOfDay:
 
 func services_open() -> bool:
 	var time := fposmod(game_time,DAY)
-	return time >= MORNING and time < CLOSING
+	return time >= SHOP_OPEN and time < SHOP_CLOSE
 
 func within_service_hours(id: String) -> bool:
 	var type := facility_type(id)
@@ -3177,7 +3266,7 @@ func within_service_hours(id: String) -> bool:
 	var hours: Array = SERVICE_HOURS.get(type,[])
 	if not hours.is_empty():
 		return time >= hours[0] and time < hours[1]
-	return type in [Facilities.HOME,Facilities.SHARED_LOBBY,Facilities.BUS_DEPOT] or services_open() or (time >= CLOSING and type in EVENING_VENUES)
+	return type in [Facilities.HOME,Facilities.SHARED_LOBBY,Facilities.BUS_DEPOT] or services_open()
 
 func clock_time_label(time: float) -> String:
 	return "%02d:%02d" % [floori(time/HOUR),floori(fposmod(time,HOUR))]
@@ -3571,7 +3660,12 @@ func begin_garden_watch(target: Dictionary) -> void:
 		garden_watch_days.y = day
 	save_in = 0.0
 
+func is_raining() -> bool:
+	return Garden.weather_at(game_time,HOUR) == Garden.Weather.RAIN
+
 func schedule_planter_watering() -> void:
+	if is_raining():
+		return
 	var idle: Array[Routine] = []
 	var reserved := {}
 	for routine: Routine in routines.values():
@@ -3588,7 +3682,7 @@ func schedule_planter_watering() -> void:
 			continue
 		var target: Dictionary = editor.planter_cells[key]
 		for routine: Routine in idle:
-			if routine.route_to_slot(target,"Going to water the flowers"):
+			if routine.route_to_planter(target):
 				routine.queue.push_front(Routine.WATER_PLANTER)
 				idle.erase(routine)
 				break
@@ -3604,7 +3698,30 @@ func update_bed_assignment_hints() -> void:
 			var available := Facilities.bed_ids(item).any(
 				func(bed): return can_assign_bed(bed) and bed_owner(bed) == null)
 			editor.show_bed_assignment_hint(key,available)
+			if item[0] in Facilities.BUNK_BEDS:
+				place_bunk_ladder(key,item[2])
 	editor.update_roof_alerts()
+
+func place_bunk_ladder(key: Vector4i, bed_id: String) -> void:
+	var room := bed_plot(bed_id)
+	if room == null: return
+	var frame: Node3D = editor.nodes[key]
+	var ladder: Node3D = frame.get_node("BunkLadder")
+	var foot := frame.to_global(Vector3(.155,0,1.45))
+	var nearest := INF
+	for slot: Dictionary in room.service_slots.get("Bed",[]):
+		if slot.key != key or slot.id != bed_id: continue
+		var access := Editor.center(slot.at)
+		var distance := access.distance_squared_to(foot)
+		if distance >= nearest: continue
+		nearest = distance
+		var tile := frame.to_local(Editor.center(slot.face))
+		var direction := frame.to_local(access)-tile
+		if absf(direction.x) > absf(direction.z):
+			ladder.position = Vector3(.355*signf(direction.x),0,tile.z)
+		else:
+			ladder.position = Vector3(.155,0,1.15 if direction.z > 0 else -.35)
+		ladder.rotation.y = atan2(direction.x,direction.z)
 
 func assign_bed(candidate: CharacterBody3D, bed: String) -> bool:
 	if not can_assign_bed(bed):

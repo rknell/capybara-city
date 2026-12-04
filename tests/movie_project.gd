@@ -23,6 +23,7 @@ func run() -> void:
 	town.wardrobe_save_path = folder.path_join("wardrobe.cfg")
 	root.add_child(town)
 	town.process_mode = Node.PROCESS_MODE_DISABLED
+	town.editor.structure_template(Vector2i(1,1),Town.Facilities.HOME)
 	var film := Movie.new()
 	film.create(town,"At the café","9:16",true)
 	check(film.data.shots.size() == 3 and film.duration_frames() == 240 and film.locate(90) == Vector2i(1,0),"three-shot conversation and exact hard cut")
@@ -54,6 +55,45 @@ func run() -> void:
 	check(stage.actors[actor].arms[0].rotation == pose and stage.camera.transform == lens and stage.props[actor].label == "Mandarin","scrub restores actor pose, carried prop and camera")
 	check(stage.labels.size() > 0 and stage.labels[0].visible,"dialogue renders inside the output viewport")
 	check(town.residents[0].position == original and town.editor != stage.editor,"filming does not move the original cast or edit the live set")
+	var clip_index: int = film.data.shots.size()
+	var clip := film.new_shot("Watering the window box",180)
+	var watering := Movie.default_actor(film.cast_member(actor))
+	watering.frame = 10
+	watering.pose = "Water window flowers"
+	var window: Dictionary = stage.editor.planter_cells.values().front()
+	var box: Node3D = window.target
+	var outward := box.global_basis.z.normalized()*float(window.face)
+	watering.position = box.global_position+outward*.80
+	watering.position.y = stage.editor.center(window.at).y
+	watering.yaw = atan2(-outward.x,-outward.z)-.38
+	clip.actors[actor] = [Movie.default_actor(film.cast_member(actor)),watering]
+	var expression_key := watering.duplicate()
+	expression_key.frame = 56
+	expression_key.expression = 1
+	Movie.put_key(clip.actors[actor],expression_key)
+	film.data.set.rain = false
+	stage.seek(clip_index,10)
+	var prop: Node3D = stage.props[actor].node
+	check(not prop.get_node("Can").visible,"watering starts with the can tucked away at its cue")
+	stage.seek(clip_index,40)
+	check(prop.get_node("Can").visible and not prop.get_node("Drop0").visible,"the actor pulls out the can before pouring")
+	stage.seek(clip_index,73)
+	var can_transform: Transform3D = prop.get_node("Can").transform
+	check(prop.get_node("Drop0").visible,"a later expression key leaves the watering clip playing")
+	var outlet: Vector3 = prop.get_node("Can").to_global(Movie.Format.Watering.NOZZLE+Vector3.BACK*.024)
+	var flower := box.to_local(outlet)
+	check(absf(flower.x) < .25 and is_equal_approx(flower.z,.076*float(window.face)),
+		"the can aims into the nearby window box on the copied set")
+	stage.seek(clip_index,160)
+	check(not stage.props.has(actor) and stage.actors[actor].arms[1].scale.is_equal_approx(Vector3.ONE),
+		"the clip ends after five seconds and restores the idle rig")
+	stage.seek(clip_index,73)
+	check(stage.props[actor].node.get_node("Can").transform.is_equal_approx(can_transform),
+		"scrubbing back reproduces the same watering pose")
+	film.data.set.rain = true
+	stage.seek(clip_index,73)
+	check(not stage.props.has(actor),"rain suppresses the watering clip")
+	film.data.set.rain = false
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = 8000
@@ -75,6 +115,7 @@ func run() -> void:
 		if not loaded.data.is_empty():
 			check(loaded.audio_cues().size() == 1 and loaded.audio_cues()[0].bytes == film.data.media[media].bytes,"audio playable after original recording removed")
 			check(loaded.sample(0,60) == film.sample(0,60),"take evaluation survives mobile/desktop transfer")
+			check(loaded.sample(clip_index,73) == film.sample(clip_index,73),"watering timing survives portable save and reload")
 			var handle := FileAccess.open(file,FileAccess.READ_WRITE)
 			handle.seek(26)
 			handle.store_8(handle.get_8() ^ 255)

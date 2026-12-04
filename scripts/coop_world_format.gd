@@ -17,11 +17,11 @@ const ROUTINE := {"needs":[TYPE_STRING,TYPE_FLOAT],"activity_history":[HISTORY],
 	"bedtime_day":TYPE_INT,"morning_day":TYPE_INT,"morning_action":TYPE_STRING,"evening_outing_day":TYPE_INT,
 	"laundry_step":TYPE_INT,"laundry_collected":TYPE_BOOL,"boba_remaining":TYPE_FLOAT,"takeaway_bench":TYPE_STRING,
 	"blush":TYPE_BOOL,"skincare_glow_day":TYPE_INT,"skincare_products":TYPE_VECTOR2I,"clinic_sticker":TYPE_INT,
-	"queue":NAMES,"position":TYPE_VECTOR3,"groceries":TYPE_BOOL,"clothes_bag":TYPE_BOOL,"refill_trip":"trip",
+	"queue":NAMES,"position":TYPE_VECTOR3,"groceries":TYPE_BOOL,"clothes_bag":TYPE_BOOL,"outfit_shopping":TYPE_STRING,"refill_trip":"trip",
 	"refill_stops":[TYPE_VECTOR4I],"chat_partner":TYPE_STRING,"chat_tone":TYPE_STRING,"chat_line_index":TYPE_INT,
 	"nearby_chat":TYPE_BOOL,"chat_remaining":TYPE_FLOAT,"chat_destination":"point"}
 const INVENTORY := {"pots":TYPE_INT,"tokens":TYPE_INT,"prizes":TYPE_INT,"produce":TYPE_INT,"oranges":TYPE_INT,
-	"pastries":TYPE_INT,"present":TYPE_BOOL,"plush":"plush","packed_plushes":["plush"],"plush_day":TYPE_INT,"book":TYPE_BOOL}
+	"pastries":TYPE_INT,"present":TYPE_BOOL,"plush":"plush","slimes":[TYPE_STRING,"slime_record"],"packed_plushes":["plush"],"plush_day":TYPE_INT,"book":TYPE_BOOL}
 const LEISURE := {"people":[TYPE_STRING,INVENTORY],"crops":COUNTS,"scores":[TYPE_STRING,COUNTS],
 	"roll_scores":[TYPE_STRING,COUNTS],"home_plushes":["toy"],"pottery_orders":[TYPE_STRING,[{"shape":TYPE_STRING,"studio":TYPE_STRING,"key":TYPE_VECTOR4I}]]}
 const HOME := {
@@ -37,12 +37,12 @@ const HOME := {
 	"recycling":{"rubbish":COUNTS,"fertiliser":COUNTS,"batches":COUNTS,"processing":[TYPE_STRING,TYPE_FLOAT],
 		"collection_at":[TYPE_STRING,TYPE_FLOAT],"full_since":[TYPE_STRING,TYPE_FLOAT],"last_round":[TYPE_STRING,"round"]},
 	"facilities":{"jobs":STRINGS,"job_order":NAMES,"waiters":STRINGS,"gym_programs":[TYPE_STRING,NAMES],"gym_last_workouts":STRINGS,
-		"crime":{"id":TYPE_STRING,"cell":TYPE_VECTOR2I,"kind":TYPE_STRING,"owner":TYPE_STRING,"witnesses":NAMES},
+		"crime":{"id":TYPE_STRING,"cell":TYPE_VECTOR2I,"kind":TYPE_STRING,"finder":TYPE_STRING,"officer":TYPE_STRING,"owner":TYPE_STRING,"witnesses":NAMES},
 		"crime_day":TYPE_INT,"crime_status":TYPE_STRING},
 	"social":{"friendships":COUNTS},"walking":{"trails":[TYPE_VECTOR4I,TYPE_INT],"trail_idle":[TYPE_VECTOR4I,TYPE_FLOAT]}}
-const WARDROBE := {"name":TYPE_STRING,"coat":TYPE_STRING,"child":TYPE_BOOL,"clothes":TYPE_INT,"extra":TYPE_INT,"shoes":TYPE_INT,
+const WARDROBE := {"name":TYPE_STRING,"coat":TYPE_STRING,"child":TYPE_BOOL,"clothes":TYPE_INT,"cape":TYPE_INT,"extra":TYPE_INT,"shoes":TYPE_INT,
 	"croc_charms":TYPE_VECTOR3I,"body_shape":TYPE_VECTOR2,"fur_pattern":TYPE_INT,"fur_accents":TYPE_PACKED_COLOR_ARRAY,
-	"expression":TYPE_INT,"workwear":STRINGS,"makeup":TYPE_PACKED_BYTE_ARRAY}
+	"expression":TYPE_INT,"workwear":STRINGS,"scenario_outfits":COUNTS,"makeup":TYPE_PACKED_BYTE_ARRAY}
 
 static func matches(value: Variant, spec: Variant) -> bool:
 	if spec is int:
@@ -58,6 +58,7 @@ static func matches(value: Variant, spec: Variant) -> bool:
 			"register": return value is int and value >= 0
 			"trip": return value is Array and (value.is_empty() or (value.size() == 3 and value[0] is int and value[1] in [0,1,2,3] and value[2] in Life.PRODUCTS))
 			"point": return value == null or Format._position(value)
+			"slime_record": return Life.Leisure.Slimes.valid_record(value)
 			"plush": return value is int and value >= 0 and value < Life.Leisure.Plush.NAMES.size()
 			"toy": return value is Array and value.size() == 2 and value[0] is String and matches(value[1],"plush")
 			"round": return value is Array and value.size() == 2 and value[0] is int and value[1] is String
@@ -160,8 +161,12 @@ static func valid(data: Dictionary) -> bool:
 		if not tone.is_empty() and (not Life.CHAT_LINES.has(tone) or state.chat_line_index < 0 or state.chat_line_index >= Life.CHAT_LINES[tone].size()): return false
 		for entry in state.activity_history:
 			if not entry.has_all(HISTORY.keys()): return false
+	var slime_ids := {}
 	for id in home.venues.leisure.people:
 		var inventory: Dictionary = home.venues.leisure.people[id]
+		for batch_id in inventory.get("slimes",{}):
+			if inventory.slimes[batch_id].recipe.id != batch_id or slime_ids.has(batch_id): return false
+			slime_ids[batch_id] = true
 		if inventory.has("plush") and not inventory.has("plush_day"): return false
 	for id in home.venues.leisure.pottery_orders:
 		for order in home.venues.leisure.pottery_orders[id]:

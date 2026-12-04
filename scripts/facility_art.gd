@@ -4,7 +4,8 @@ const EXERCISE_MAT_HEIGHT := .09
 const ESPRESSO_TRAY := Vector3(-.07,.844,.15)
 const BOBA_WORK := Vector3(-.16,.92,-.19)
 const PICNIC_BENCH_OFFSET := .80
-const PILE_ORANGES := [Vector3(-.078,0,0),Vector3(.078,0,0),Vector3(0,.129,0)]
+const PILE_ORANGES := [Vector3(-.080,0,-.080),Vector3(.080,0,-.080),
+	Vector3(-.080,0,.080),Vector3(.080,0,.080),Vector3(0,.107,0)]
 
 const Bins = preload("res://scripts/bin_art.gd")
 const ArcadePlush = preload("res://scripts/arcade_plush.gd")
@@ -60,14 +61,20 @@ static func school_book(parent: Node3D) -> Node3D:
 	for side in [-1,1]:
 		for row in 4:
 			Art.box(book,Vector3(side*.054,.021,-.044+row*.027),Vector3(.076,.002,.004),"ae9c86")
+	var notes := hinge(book,Vector3.ZERO,"Notes")
+	for row in 3:
+		for col in 5:
+			var mark := Art.box(notes,Vector3(.023+col*.012,.024,-.048+row*.028),Vector3(.011,.002,.005),"555768")
+			mark.rotation.y = .24 if col%2 else -.19
+			mark.hide()
 	var pencil := Node3D.new()
 	pencil.name = "Pencil"
 	pencil.position = Vector3(.102,0,.065)
 	pencil.rotation.z = PI/2
 	book.add_child(pencil)
-	Art.box(pencil,Vector3.UP*.056,Vector3(.016,.105,.016),"e5a450")
+	Art.box(pencil,Vector3.UP*.083,Vector3(.020,.153,.020),"e5a450")
 	Art.box(pencil,Vector3.UP*.006,Vector3(.009,.018,.009),"655d56")
-	Art.box(pencil,Vector3.UP*.107,Vector3(.017,.020,.017),"d48e92")
+	Art.box(pencil,Vector3.UP*.165,Vector3(.021,.022,.021),"d48e92")
 	return book
 
 static func newspaper(parent: Node3D) -> Node3D:
@@ -207,8 +214,9 @@ static func sushi_plate(parent: Node3D, at: Vector3, topping: String) -> Node3D:
 	plate.position = at
 	parent.add_child(plate)
 	Art.disc(plate,Vector3.ZERO,Vector3(.23,.035,.23),"f7e8c9")
-	Art.box(plate,Vector3.UP*.030,Vector3(.12,.035,.082),"fff7e6")
-	Art.box(plate,Vector3.UP*.055,Vector3(.13,.022,.087),topping)
+	var serving := hinge(plate,Vector3.UP*.03,"Serving")
+	Art.box(serving,Vector3.ZERO,Vector3(.12,.035,.082),"fff7e6")
+	Art.box(serving,Vector3.UP*.025,Vector3(.13,.022,.087),topping)
 	return plate
 
 static func draw_sushi_robot(dock: Node3D) -> void:
@@ -235,6 +243,7 @@ static func deliver_sushi(robot: Node3D, aisle: Array[Vector3], seat: Vector3, p
 	robot.set_meta("delivery",delivery)
 	robot.set_meta("guest_plate",weakref(plate))
 	plate.hide()
+	plate.set_meta("delivery_robot",weakref(robot))
 	var order := robot.get_node("Order") as Node3D
 	order.show()
 	var route := aisle.duplicate()
@@ -253,6 +262,8 @@ static func deliver_sushi(robot: Node3D, aisle: Array[Vector3], seat: Vector3, p
 			delivery.tween_property(robot,"global_rotation:y",atan2(facing.x,facing.z),.15)
 			delivery.tween_callback(func():
 				if is_instance_valid(plate):
+					plate.set_meta("delivery_start",order.global_position)
+					plate.global_position = order.global_position
 					plate.show()
 				order.hide())
 			delivery.tween_interval(.65)
@@ -288,12 +299,15 @@ static func draw_scarecrow(parent: Node3D) -> void:
 	Art.oval(parent,Vector3(0,1.103,0),Vector3(.215,.131,.21),"e4bd70")
 	Art.box(parent,Vector3(.021,.811,.082),Vector3(.14,.046,.036),"709286")
 
-static func draw_crop_bed(parent: Node3D) -> void:
-	Art.box(parent,Vector3(.4,.14,.4),Vector3(1.5,.28,1.5),"a16f4d")
-	Art.box(parent,Vector3(.4,.28,.4),Vector3(1.36,.04,1.36),"604536")
-	for side in [-1,1]:
-		Art.box(parent,Vector3(.4+side*.72,.28,.4),Vector3(.08,.09,1.51),"d5a377")
-		Art.box(parent,Vector3(.4,.28,.4+side*.72),Vector3(1.37,.09,.08),"d5a377")
+static func draw_crop_bed(parent: Node3D, connections := []) -> void:
+	if connections.has(true):
+		Landscape.joined_planter(parent,connections,.28,"a16f4d","d5a377",.8,Vector3(.4,0,.4))
+	else:
+		Art.box(parent,Vector3(.4,.14,.4),Vector3(1.5,.28,1.5),"a16f4d")
+		Art.box(parent,Vector3(.4,.28,.4),Vector3(1.36,.04,1.36),"604536")
+		for side in [-1,1]:
+			Art.box(parent,Vector3(.4+side*.72,.28,.4),Vector3(.08,.09,1.51),"d5a377")
+			Art.box(parent,Vector3(.4,.28,.4+side*.72),Vector3(1.37,.09,.08),"d5a377")
 	var plants := Node3D.new()
 	plants.name = "Vegetables"
 	plants.position.y = .30
@@ -479,12 +493,14 @@ static func garden_bunny(parent: Node3D) -> Node3D:
 	return bunny
 
 const Art = preload("res://scripts/toy_art.gd")
+const Landscape = preload("res://scripts/landscape_art.gd")
 const SkincareVisit = preload("res://scripts/skincare_visit.gd")
 const Clinic = preload("res://scripts/clinic_art.gd")
 const Facilities = preload("res://scripts/facilities.gd")
 const Playground = preload("res://scripts/playground_art.gd")
 const RANGE_BURNERS := [-.16,.16]
 const SUSHI_ROBOT_SPEED := 1.65
+const FOUNTAIN_BUTTON := Vector3(.20,.65,.278)
 const FOUNTAIN_SPOUT := Vector3(.24,.81,-.12)
 const FOUNTAIN_LANDING := Vector3(.08,.725,.235)
 
@@ -569,7 +585,7 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 			Art.disc(parent,FOUNTAIN_LANDING+Vector3.UP*.004,Vector3(.070,.003,.070),"49696d")
 			Art.box(parent,FOUNTAIN_SPOUT-Vector3(0,.035,.035),Vector3(.090,.14,.11),"d5d9ce")
 			Art.oval(parent,FOUNTAIN_SPOUT,Vector3(.097,.067,.083),"d5d9ce")
-			Art.oval(parent,Vector3(.20,.65,.278),Vector3(.09,.076,.042),"e6b870")
+			Art.oval(parent,FOUNTAIN_BUTTON,Vector3(.09,.076,.042),"e6b870").name = "WaterButton"
 		"Clothes rack":
 			for x in [-.29,.29]:
 				Art.box(parent,Vector3(x,.43,0),Vector3(.055,.86,.055),"b27e66")
@@ -578,7 +594,7 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 				var x := -.18 + i*.18
 				var color: String = ["dd889a","83b8aa","e9bb69"][i]
 				Art.box(parent,Vector3(x,.58,0),Vector3(.09,.34,.25),color)
-		Facilities.FITTING_BOOTH:
+		Facilities.FITTING_BOOTH, Facilities.CHANGING_BOOTH:
 			Art.box(parent,Vector3(0,.70,-.34),Vector3(.78,1.40,.07),"a777a2")
 			for side: float in [-1.0,1.0]:
 				Art.box(parent,Vector3(side*.35,.70,0),Vector3(.07,1.40,.72),"c899bc")
@@ -686,7 +702,7 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 				Art.disc(parent,Vector3(x,.68,0),Vector3(.23,.04,.23),"526169")
 		"Dining table":
 			Art.disc(parent,Vector3(0,.29,0),Vector3(.14,.57,.14),"af8267")
-			Art.disc(parent,Vector3(0,Facilities.TABLETOP_HEIGHTS[item]-.045,0),Vector3(.68,.09,.65),"ce8f83")
+			Art.disc(parent,Vector3(0,Facilities.TABLETOP_HEIGHTS[item]-.045,0),Vector3(.68,.09,.65),"ce8f83").name = "DiningSurface"
 			if not clear_table:
 				Art.disc(parent,Vector3(.07,.60,.02),Vector3(.22,.03,.22),"fff2d8")
 				Art.disc(parent,Vector3(-.16,.63,-.13),Vector3(.09,.09,.09),"e9be78")
@@ -770,8 +786,9 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 				Art.box(parent,Vector3(0,.40,z),Vector3(.40,.045,.045),"dac6af")
 				for x in [-.20,.20]:
 					Art.box(parent,Vector3(x,.40,z),Vector3(.10,.14,.15),"a986b4")
-		Facilities.EXERCISE_MAT:
-			Art.box(parent,Vector3(0,EXERCISE_MAT_HEIGHT/2.0,0),Vector3(.69,EXERCISE_MAT_HEIGHT,.73),"a591ca")
+		Facilities.EXERCISE_MAT, Facilities.INSTRUCTOR_MAT:
+			var color := "579c99" if item == Facilities.INSTRUCTOR_MAT else "a591ca"
+			Art.box(parent,Vector3(0,EXERCISE_MAT_HEIGHT/2.0,0),Vector3(.69,EXERCISE_MAT_HEIGHT,.73),color)
 			for z in [-.25,.25]:
 				Art.box(parent,Vector3(0,EXERCISE_MAT_HEIGHT+.002,z),Vector3(.66,.012,.035),"d5c5eb")
 		"Cinema seat":
@@ -847,8 +864,13 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 					tool.rotation = Vector3(PI/2,0,.34)
 					Art.oval(parent,Vector3(.15,top+.035,.077),Vector3(.074,.036,.063),"e1aa66")
 				"Prize counter":
-					Art.oval(parent,Vector3(.11,.83,.04),Vector3(.21,.16,.17),"e3b7ce")
-					Art.oval(parent,Vector3(.11,.95,.04),Vector3(.16,.14,.15),"e3b7ce")
+					Art.disc(parent,Vector3(-.12,top+.012,.12),Vector3(.16,.02,.15),"87755f").name = "TokenTray"
+					var prize := hinge(parent,Vector3(.13,top+.085,.09),"DisplayPrize")
+					Art.oval(prize,Vector3.ZERO,Vector3(.21,.16,.17),"e3b7ce")
+					Art.oval(prize,Vector3(0,.105,0),Vector3(.16,.14,.15),"e3b7ce")
+					for side in [-1,1]:
+						Art.oval(prize,Vector3(side*.058,.164,0),Vector3(.056,.065,.05),"bb89a2")
+						Art.oval(prize,Vector3(side*.037,.124,.064),Vector3(.017,.019,.014),"563e45")
 		Facilities.CAKE_DISPLAY:
 			Art.box(parent,Vector3(.4,.31,0),Vector3(1.52,.62,.59),"ba876b")
 			Art.box(parent,Vector3(.4,.64,0),Vector3(1.54,.08,.64),"f3ddbf")
@@ -907,19 +929,21 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 				if item == "Bookshelf":
 					for i in 5:
 						var shade: String = ["c68b87","7f9d86","d7ae68","a1b9d1","b592ac"][i]
-						Art.box(parent,Vector3(-.25+i*.12,y+.15,.04),Vector3(.092,.19+(i%2)*.065,.20),shade)
+						var book := Art.box(parent,Vector3(-.25+i*.12,y+.15,.04),Vector3(.092,.19+(i%2)*.065,.20),shade)
+						if is_equal_approx(y,.48) and i == 4: book.name = "LendingBook"
 				if item == "Towel rack":
 					for x in [-.17,.17]:
-						Art.disc(parent,Vector3(x,y+.11,.06),Vector3(.16,.21,.16),"f1dbc7" if x < 0 else "b6d1bb").rotation.x = PI/2
+						var towel := Art.disc(parent,Vector3(x,y+.11,.06),Vector3(.16,.21,.16),"f1dbc7" if x < 0 else "b6d1bb")
+						towel.rotation.x = PI/2
+						towel.add_to_group("spring_towels")
 		"Story rug":
 			Art.disc(parent,Vector3(0,.018,0),Vector3(.74,.04,.74),"be8d9e")
 			Art.disc(parent,Vector3(0,.040,0),Vector3(.59,.009,.59),"ead2a3")
 			Art.disc(parent,Vector3(0,.047,0),Vector3(.29,.008,.29),"a4b69a")
-		"Seed shed","Changing booth":
-			var booth := item == "Changing booth"
-			Art.box(parent,Vector3(0,.49,0),Vector3(.71,.98,.64),"9faf97" if booth else "ae8f70")
-			Art.box(parent,Vector3(0,1.0,0),Vector3(.79,.095,.73),"789786" if booth else "b97d73")
-			Art.box(parent,Vector3(0,.49,.33),Vector3(.51,.84,.05),"93b9a3" if booth else "d3ae80")
+		"Seed shed":
+			Art.box(parent,Vector3(0,.49,0),Vector3(.71,.98,.64),"ae8f70")
+			Art.box(parent,Vector3(0,1.0,0),Vector3(.79,.095,.73),"b97d73")
+			Art.box(parent,Vector3(0,.49,.33),Vector3(.51,.84,.05),"d3ae80")
 			Art.box(parent,Vector3(.19,.48,.36),Vector3(.043,.13,.04),"f0d8ad")
 		"Watering station":
 			Art.box(parent,Vector3(0,.26,0),Vector3(.36,.50,.35),"b3957c")
@@ -954,7 +978,8 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 					paddle.name = "GamePaddle%d_%d" % [player,side]
 				Art.box(parent,Vector3(x,.55,.33),Vector3(.53,.07,.20),"e5c3a0")
 				for offset in [-.11,.11]:
-					Art.disc(parent,Vector3(x+offset,.61,.37),Vector3(.064,.058,.064),"f4ad7e")
+					var button := Art.disc(parent,Vector3(x+offset,.61,.37),Vector3(.064,.058,.064),"f4ad7e")
+					if offset < 0: button.name = "Control%d"%player
 		"Claw machine":
 			Art.box(parent,Vector3(0,.27,0),Vector3(.70,.54,.57),"bb809f")
 			Art.box(parent,Vector3(0,.28,.29),Vector3(.22,.11,.024),"513a62")
@@ -977,7 +1002,9 @@ static func draw(parent: Node3D, item: String, long_fixture := true, clear_table
 				Art.box(claw,Vector3(side*.057,-.165,0),Vector3(.018,.085,.026),"a8cbd1").rotation.z = side*.45
 			Art.box(parent,Vector3(0,.55,.33),Vector3(.53,.07,.20),"e5c3a0")
 			Art.disc(parent,Vector3(-.11,.61,.37),Vector3(.064,.058,.064),"96baa0")
-			Art.disc(parent,Vector3(.11,.61,.37),Vector3(.064,.054,.064),"f4ad7e")
+			Art.disc(parent,Vector3(.11,.61,.37),Vector3(.064,.054,.064),"f4ad7e").name = "Control0"
+		Facilities.SLIME_BENCH:
+			preload("res://scripts/slime_art.gd").bench(parent)
 		Facilities.MANDARIN_ROLL:
 			Art.box(parent,Vector3(0,.29,.01),Vector3(.68,.58,.64),"417b6d")
 			Art.box(parent,Vector3(0,.52,.01),Vector3(.56,.055,.62),"e9ac6a").rotation.x = .22
@@ -1200,7 +1227,7 @@ static func cinema_popcorn(parent: Node3D, at: Vector3) -> void:
 	for x: float in [-.066,0,.066]:
 		Art.box(parent,at+Vector3(x,.078,.075),Vector3(.031,.15,.011),"d94561")
 	for offset: Vector3 in [Vector3(-.054,.159,.02),Vector3(.015,.177,.025),Vector3(.063,.158,-.014),Vector3(-.032,.178,-.036)]:
-		Art.oval(parent,at+offset,Vector3(.079,.076,.080),"ffe091")
+		Art.oval(parent,at+offset,Vector3(.079,.076,.080),"ffe091").set_meta("popcorn_kernel",true)
 
 static func cinema_drink(parent: Node3D, at: Vector3) -> void:
 	var cup := Node3D.new()
@@ -1287,7 +1314,7 @@ static func cinema_rubbish(parent: Node3D, at: Vector3, drink: bool, index: int,
 	return litter
 
 static func cinema_bin_discard(bin: Node3D, order: String) -> void:
-	Bins.open(bin)
+	if not bin.get_node("BinDoor").has_meta("motion"): Bins.open(bin)
 	var opening := bin.get_node("BinOpening") as MeshInstance3D
 	for drink: bool in [false,true]:
 		if (drink and order == "popcorn") or (not drink and order == "drink"):

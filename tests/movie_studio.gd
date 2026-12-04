@@ -98,6 +98,18 @@ func run() -> void:
 	set_key.pressed.emit()
 	check(studio.shot().camera.size()==2 and studio.shot().camera.back().frame==45,"camera key saved at indicated frame")
 	studio.select_tab("Cast")
+	var watering := Film.POSES.find("Water window flowers")
+	var pose_picker: OptionButton
+	for option: OptionButton in studio.inspector_body.find_children("*","OptionButton",true,false):
+		if option.accessibility_name == "Pose":
+			pose_picker = option
+			break
+	check(pose_picker != null and watering >= 0 and pose_picker.get_item_text(watering) == "Water window flowers",
+		"Cast pose catalogue includes window planter watering")
+	if pose_picker != null and watering >= 0:
+		pose_picker.item_selected.emit(watering)
+		check(studio.film.actor_at(studio.shot_index,45,studio.actor_id).pose == "Water window flowers",
+			"selecting watering adds it to the actor track at the playhead")
 	studio.inspector.actor_change("pose","Wave")
 	check(studio.film.actor_at(studio.shot_index,45,studio.actor_id).pose=="Wave","set actor pose")
 	studio.jump_to(4)

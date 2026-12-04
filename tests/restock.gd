@@ -82,10 +82,10 @@ func run() -> void:
 		if routine.message == "Delivering oranges to the grocery store":
 			break
 	check(picking and is_instance_valid(pile) and pile == routine.orange_pile and worker.head_space.is_ancestor_of(pile)
-		and pile.get_child_count() == town.home.HARVEST_SIZE and pile.get_children().all(func(fruit): return fruit.visible)
+		and pile.get_child_count() == town.home.ORANGE_HARVEST_SIZE and pile.get_children().all(func(fruit): return fruit.visible)
 		and town.home.product_stock(register,oranges) == 0,
-		"the grocer picks from the reachable tree and carries all three oranges on their head to the store")
-	check(town.home.orange_tree_total(tree_key) == town.home.HARVEST_SIZE,
+		"the grocer picks from the reachable tree and carries all five oranges on their head to the store")
+	check(town.home.orange_tree_total(tree_key) == town.home.ORANGE_HARVEST_SIZE,
 		"the tree counts the harvest before delivery")
 	town.editor.demolish(tree_key)
 	check(routine.orange_pile == null and town.home.product_stock(register,oranges) == 0,"a layout edit clears an undelivered pile")
@@ -94,15 +94,15 @@ func run() -> void:
 		await physics_frame
 		if town.home.product_stock(register,oranges) > 0:
 			break
-	check(town.home.product_stock(register,oranges) == town.home.HARVEST_SIZE and town.home.product_stock(other_register,oranges) == 0,
+	check(town.home.product_stock(register,oranges) == town.home.ORANGE_HARVEST_SIZE and town.home.product_stock(other_register,oranges) == 0,
 		"the harvest stocks only the grocer's store")
 	check(routine.orange_pile == null,"the grocer clears the pile after delivery")
-	check(town.home.orange_tree_total(tree_key) == 2*town.home.HARVEST_SIZE,
+	check(town.home.orange_tree_total(tree_key) == 2*town.home.ORANGE_HARVEST_SIZE,
 		"undoing removal restores the tree's history and delivery does not count an extra harvest")
 	check(town.home.orange_tree_total(Vector4i(0,blocked.x,blocked.y,1)) == 0,
 		"the harvest leaves other trees' totals alone")
 	town.home.restock_grocery(register)
-	check(cfg.load(town.home.path) == OK and cfg.get_value("grocery","stock",{}).get(register,{}).get(oranges) == town.home.HARVEST_SIZE,
+	check(cfg.load(town.home.path) == OK and cfg.get_value("grocery","stock",{}).get(register,{}).get(oranges) == town.home.ORANGE_HARVEST_SIZE,
 		"the harvest saves and survives ordinary restocking")
 	for extension in [".home",".plots",".wardrobe"]:
 		DirAccess.remove_absolute(path+extension)

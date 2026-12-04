@@ -129,6 +129,7 @@ func run() -> void:
 	birdhouse_life()
 	forest_placement()
 	natural_landscaping()
+	joined_landscaping()
 	planted_landscaping()
 	decorative_landscaping()
 	street_crossings()
@@ -184,8 +185,9 @@ func natural_landscaping() -> void:
 	editor.path = "user://landscaping-test-%s.cfg" % OS.get_process_id()
 	root.add_child(editor)
 	var choices := Editor.Landscape.NATURAL
+	choices = choices.filter(func(item): return item not in Editor.Landscape.PATH_EDGING + [Editor.Landscape.LILY_PADS])
 	check(choices.size() == 30 and choices.all(func(item): return item in Editor.CATALOG["Outdoors"]),
-		"all thirty natural items are in the Outdoors catalogue")
+		"all thirty natural plants and rocks are in the Outdoors catalogue")
 	for i in choices.size():
 		var tile := Vector2i(i%6,floori(i/6.0))
 		var key := Vector4i(0,tile.x,tile.y,1)
@@ -205,10 +207,10 @@ func natural_landscaping() -> void:
 	editor.paint_area(editor.center(Vector2i.ZERO),editor.center(Vector2i(3,0)))
 	editor.commit()
 	check(range(4).all(func(x):
-		return editor.pieces.get(Vector4i(0,x,0,0),[""])[0] == "Path" and not editor.pieces.has(Vector4i(0,x,0,1)))
-		and editor.pieces.has(Vector4i(0,4,0,1)),"paths clear only the natural items they cover")
+		return editor.pieces.get(Vector4i(0,x,0,0),[""])[0] == "Path" and editor.pieces.has(Vector4i(0,x,0,1)))
+		and editor.pieces.has(Vector4i(0,4,0,1)),"path painting preserves foreground scenery")
 	editor.undo()
-	check(editor.pieces == planted,"undo restores the hand-placed landscaping under a path")
+	check(editor.pieces == planted,"undo removes the painted path and keeps the landscaping")
 	var bounds := Rect2i(1,1,4,3)
 	var tiles := Editor.rectangle_tiles(bounds)
 	check(editor.shape_changes("",tiles,0,Editor.Facilities.HOME).removal_count == 0,
@@ -230,6 +232,135 @@ func natural_landscaping() -> void:
 	check(editor.road_axes.size() == 6 and editor.sidewalks.has(Vector2i(1,3))
 		and not editor.pieces.has(Vector4i(0,1,0,1)) and not editor.pieces.has(Vector4i(0,1,3,1))
 		and editor.pieces.has(Vector4i(0,1,4,1)),"road and sidewalk clear hand-placed landscaping")
+	DirAccess.remove_absolute(editor.path)
+	editor.free()
+
+func joined_landscaping() -> void:
+	var editor := Editor.new()
+	editor.path = "user://meadow-test-%s.cfg" % OS.get_process_id()
+	root.add_child(editor)
+	var bed := Vector4i(0,5,0,1)
+	var meadow := Vector4i(0,0,0,1)
+	var middle := Vector4i(0,1,1,1)
+	var water := Vector4i(0,7,0,0)
+	var lilies := Vector4i(0,7,0,1)
+	editor.tool = "Meadow daisies"
+	for size in [Vector2i(2,1),Vector2i(2,2),Vector2i(4,4)]:
+		editor.paint_area(editor.center(Vector2i.ZERO),editor.center(size-Vector2i.ONE))
+		editor.commit()
+		var exposed: Array = editor.rendered_piece(meadow).back()
+		check(Vector2i.RIGHT not in exposed and (Vector2i.DOWN in exposed) == (size.y == 1)
+			and (Vector2i.ONE in exposed) == (size.y == 1),"meadow joins across shared sides and rounds exposed corners")
+	var core: MultiMeshInstance3D = editor.nodes[middle].get_node("MeadowPlants")
+	var corner: MultiMeshInstance3D = editor.nodes[meadow].get_node("MeadowPlants")
+	check(editor.rendered_piece(middle).back().is_empty() and core.multimesh.instance_count == 25
+		and corner.multimesh.instance_count < core.multimesh.instance_count,"the 4x4 meadow tapers from a filled interior")
+	var profiles := {}
+	for x in 4:
+		for z in 4:
+			var plants: MultiMeshInstance3D = editor.nodes[Vector4i(0,x,z,1)].get_node("MeadowPlants")
+			profiles[plants.multimesh.mesh] = true
+	check(core.multimesh.use_colors and profiles.size() > 1,"the same flower variety uses multiple bloom profiles")
+	if DisplayServer.get_name() != "headless":
+		check(core.multimesh.get_instance_color(0) != core.multimesh.get_instance_color(1)
+			and not core.multimesh.get_instance_transform(0).basis.y.is_equal_approx(core.multimesh.get_instance_transform(1).basis.y),
+			"individual blooms vary in tint, height and tilt")
+	for surface in Editor.TERRAIN:
+		editor.tool = surface
+		editor.aim(editor.center(Vector2i.ZERO))
+		editor.commit()
+		check(editor.pieces.get(Vector4i.ZERO,[""])[0] == surface and editor.pieces.get(meadow,[""])[0] == "Meadow daisies",
+			"ground and meadow persist together · "+surface)
+	editor.tool = "Daisy border"
+	for tile in [Vector2i(5,0),Vector2i(6,0)]:
+		editor.aim(editor.center(tile))
+		editor.commit()
+	check(editor.rendered_piece(bed).back() == [false,true,false,false],"matching planters open their shared edge")
+	editor.undo()
+	check(not editor.rendered_piece(bed).back().has(true),"undo closes the exposed edge of the remaining planter")
+	editor.tool = Editor.Facilities.CROP_BED
+	editor.aim(editor.center(Vector2i(9,0)))
+	editor.commit()
+	editor.turns = 1
+	editor.aim(editor.center(Vector2i(11,1)))
+	editor.commit()
+	check(editor.rendered_piece(Vector4i(0,9,0,1)).back() == [false,true,false,false]
+		and editor.rendered_piece(Vector4i(0,11,1,1)).back() == [true,false,false,false],
+		"rotated crop beds join along a complete two-tile edge")
+	editor.turns = 0
+	for z in 3:
+		editor.tool = "Path"
+		editor.aim(editor.center(Vector2i(5,z+2)))
+		editor.commit()
+		editor.tool = Editor.Landscape.PATH_EDGING[z]
+		editor.aim(editor.center(Vector2i(6,z+2)))
+		editor.commit()
+		check(editor.rendered_piece(Vector4i(0,6,z+2,1)).back() == [Vector2i.LEFT],"path edging faces the neighboring path")
+	var path := Vector4i(0,5,7,0)
+	var tile := Vector2i(path.y,path.z)
+	editor.tool = "Path"
+	editor.paint_area(editor.center(tile),editor.center(tile+Vector2i.RIGHT))
+	var preview: Node3D = editor.preview.get_child(0)
+	check(preview.has_node("TurfEdge"),"the brush previews automatic grass along exposed path sides")
+	editor.commit()
+	var rim: Dictionary = editor.rendered_piece(path).back()
+	check(rim.has(Vector2i.LEFT) and not rim.has(Vector2i.RIGHT) and editor.nodes[path].has_node("TurfEdge"),
+		"joining paths clears their internal grass edge")
+	var grass: MeshInstance3D = editor.nodes[path].get_node("TurfEdge/Grass")
+	check(grass.get_aabb().end.y <= -.021 and grass.material_override.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA,
+		"the automatic verge stays near the grass and feathers into the lawn")
+	var base: MeshInstance3D = editor.nodes[path].get_node("RoundedPathBase")
+	var outline: PackedVector3Array = base.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	check(not Array(outline).any(func(point): return point.x < -.345 and absf(point.z) > .345)
+		and Array(outline).any(func(point): return point.x > .395 and absf(point.z) > .375),
+		"the exposed corners round off and the neighboring path retains its full-width join")
+	editor.tool = "Sand"
+	editor.aim(editor.center(tile+Vector2i.UP))
+	editor.commit()
+	check(not editor.rendered_piece(path).back().has(Vector2i.UP),"grass does not spill into sand")
+	editor.undo()
+	check(editor.rendered_piece(path).back() == rim,"undo restores the original path edge")
+	editor.tool = "Rock edging"
+	editor.aim(editor.center(tile))
+	editor.commit()
+	check(not editor.nodes[path].has_node("TurfEdge"),"hand-placed edging takes precedence")
+	editor.undo()
+	check(editor.nodes[path].has_node("TurfEdge"),"removing hand-placed edging restores automatic planting")
+	editor.tool = "Moss flagstones"
+	editor.paint_area(editor.center(Vector2i(-4,11)),editor.center(Vector2i(9,11)))
+	editor.commit()
+	var flower_pockets := 0
+	var highest_bloom := -INF
+	for x in range(-4,10):
+		var flowers := editor.nodes[Vector4i(0,x,11,0)].get_node_or_null("TurfEdge/Blossoms") as MeshInstance3D
+		if flowers != null:
+			flower_pockets += 1
+			highest_bloom = maxf(highest_bloom,flowers.get_aabb().end.y)
+	check(flower_pockets >= 3 and flower_pockets <= 11 and highest_bloom < -.020,
+		"long paths mix low flower pockets with quiet stretches")
+	editor.tool = Editor.Landscape.LILY_PADS
+	editor.aim(editor.center(Vector2i(7,0)))
+	check(editor.target == Editor.NONE,"lily pads need a water tile")
+	editor.tool = "Water"
+	editor.aim(editor.center(Vector2i(7,0)))
+	editor.commit()
+	check(editor.nodes[water].has_node("LilyPad"),"a single water tile has floating lily pads")
+	editor.tool = Editor.Landscape.LILY_PADS
+	editor.aim(editor.center(Vector2i(7,0)))
+	editor.commit()
+	check(editor.nodes[lilies].has_node("LilyPad") and not editor.nodes[water].has_node("LilyPad"),
+		"lily pads can be planted and replace the automatic cluster")
+	var reload := Editor.new()
+	reload.path = editor.path
+	root.add_child(reload)
+	check(reload.save_ok and reload.pieces == editor.pieces,"terrain, meadows, edging and lilies survive reload")
+	reload.free()
+	editor.tool = "Sand"
+	editor.aim(editor.center(Vector2i(7,0)))
+	editor.commit()
+	check(not editor.pieces.has(lilies),"replacing water with dry ground removes lilies")
+	editor.undo()
+	check(editor.pieces.get(lilies,[""])[0] == Editor.Landscape.LILY_PADS,"undo restores the pond and planted lilies")
 	DirAccess.remove_absolute(editor.path)
 	editor.free()
 
@@ -264,20 +395,19 @@ func planted_landscaping() -> void:
 	editor.tool = "Path"
 	editor.paint_area(editor.center(Vector2i(0,1)),editor.center(Vector2i(3,2)))
 	editor.commit()
-	check(planted.keys().all(func(key): return not editor.pieces.has(key)),
-		"a path brush clears both planted trees and flower beds")
+	check(planted.keys().all(func(key): return editor.pieces.get(key) == planted[key]),
+		"a path brush preserves trees and flower beds including their IDs")
 	editor.tool = "Daisy border"
-	editor.aim(editor.center(Vector2i(0,1)))
+	editor.aim(editor.center(Vector2i(0,3)))
 	editor.commit()
-	var daisy := Vector4i(0,0,1,1)
-	check(editor.pieces.has(daisy),"legacy landscaping can still sit on existing paving")
+	var daisy := Vector4i(0,0,3,1)
 	editor.tool = "Path"
-	editor.aim(editor.center(Vector2i(0,1)))
+	editor.aim(editor.center(Vector2i(0,3)))
 	editor.commit()
-	check(not editor.pieces.has(daisy),"re-laying the same path clears a planted flower bed")
+	check(editor.pieces.has(daisy),"laying a path under a flower bed keeps the bed")
 	editor.undo()
-	check(editor.pieces.has(daisy) and editor.pieces.get(Vector4i(0,0,1,0),[""])[0] == "Path",
-		"undo restores a flower bed over existing paving")
+	check(editor.pieces.has(daisy) and not editor.pieces.has(Vector4i(0,0,3,0)),
+		"undo removes the floor beneath the flower bed")
 	editor.undo()
 	editor.undo()
 	editor.tool = "Road"
@@ -309,11 +439,11 @@ func decorative_landscaping() -> void:
 	editor.tool = "Path"
 	editor.aim(editor.center(Vector2i.ZERO))
 	editor.commit()
-	check(not editor.pieces.has(hedge) and editor.pieces.has(neighbor)
-		and not editor.rendered_piece(neighbor)[2].has(true),"a path clears its hedge tile and updates the remaining hedge")
+	check(editor.pieces.has(hedge) and editor.pieces.has(neighbor)
+		and editor.rendered_piece(neighbor) == connected,"a path can be painted under a joined hedge")
 	editor.undo()
 	check(editor.pieces == original and editor.rendered_piece(neighbor) == connected,
-		"undo reconnects the clipped hedge")
+		"undo removes the path and keeps the joined hedge")
 	var tiles := Editor.rectangle_tiles(Rect2i(0,0,4,3))
 	var home := editor.commit_building_shape(Editor.Facilities.HOME,"",tiles,0)
 	check(not home.is_empty() and editor.pieces.has(neighbor)
@@ -2022,6 +2152,53 @@ func touch_workshop() -> void:
 	DirAccess.remove_absolute(town.editor.path)
 	town.free()
 
+func road_border_fill(town: Node, roadside: Vector2i, junction: Vector2i) -> void:
+	var editor: Editor = town.editor
+	var original := editor.pieces.duplicate()
+	var layout := original.duplicate()
+	var border := roadside+Vector2i(2,-2)
+	var border_key := Vector4i(0,border.x,border.y,0)
+	var joining_path := border+Vector2i.UP
+	var path_key := Vector4i(0,joining_path.x,joining_path.y,0)
+	var crosswalk := Vector4i(0,border.x,roadside.y,0)
+	var detached_road := Vector4i(0,14,14,0)
+	layout.merge({border_key:["Moss flagstones",0],path_key:["Moss flagstones",0],
+		crosswalk:["Crosswalk",0],detached_road:["Road",0]},true)
+	editor.apply(layout)
+	var border_count := editor.road_border.size()
+	check(editor.crossings.has(Vector2i(crosswalk.y,crosswalk.z)),"the border fixture has a usable crosswalk")
+	town._build_action("Floor")
+	var brush: Button = town.hud.edit_buttons["Fill"]
+	tap(brush.get_global_rect().get_center())
+	check(editor.filling and brush.button_pressed,"the Ground paintbrush enables flood fill")
+	town._build_action("Grass")
+	await process_frame
+	var pointer: Vector2 = town.camera.unproject_position(editor.center(border)+Vector3.UP*.06)
+	motion(pointer)
+	var bend_border := junction+Vector2i(2,-2)
+	check(editor.stroke.has(Vector4i(0,bend_border.x,bend_border.y,0)) and editor.stroke.size() < border_count
+		and not editor.stroke.has(path_key) and not editor.stroke.has(crosswalk),"the fill preview follows the bend and skips asphalt, detached roads and joining paths")
+	mouse(pointer,true)
+	mouse(pointer,false)
+	check(editor.pieces.get(border_key,[""])[0] == "Grass" and editor.pieces[path_key][0] == "Moss flagstones"
+		and editor.crossings.has(Vector2i(crosswalk.y,crosswalk.z)) and town.home.graph.paving.has(border),
+		"ground-cover flood fill saves through the brush and keeps the crosswalk and its pedestrian connection")
+	town._build_action("Pavers")
+	editor.aim(editor.center(border))
+	editor.commit()
+	check(editor.pieces.get(border_key,[""])[0] == "Pavers","the brush can repaint an already-covered border")
+	var reopened := Editor.new()
+	reopened.path = editor.path
+	root.add_child(reopened)
+	check(reopened.pieces.get(border_key,[""])[0] == "Pavers" and reopened.road_border.has(border),
+		"reopening the town preserves the painted border")
+	reopened.free()
+	editor.undo()
+	editor.undo()
+	check(editor.pieces == layout,"Undo restores the entire border fill in one step")
+	editor.undo()
+	check(editor.pieces == original,"remove the road border test fixture")
+
 func expanded_island() -> void:
 	var town = load("res://scenes/town.tscn").instantiate()
 	town.editor.path = "user://island-test-%s.cfg" % OS.get_process_id()
@@ -2064,6 +2241,7 @@ func expanded_island() -> void:
 	check(editor.road_bends.get(junction) == Vector2i(-1,1),"joining two straight roads creates a bend")
 	var outer_corner := junction+Vector2i(1,-1)
 	check(editor.asphalt.get(outer_corner) == junction and editor.shoulder_nodes.get(outer_corner) != null and editor.shoulder_nodes[outer_corner].mesh is ArrayMesh,"the bend has a curved asphalt edge")
+	await road_border_fill(town,roadside,junction)
 	town._build_action("Type:Home")
 	town._build_action("Template")
 	check(not town.hud.template_button.visible and town.template.is_empty() and town.category == "Shape",

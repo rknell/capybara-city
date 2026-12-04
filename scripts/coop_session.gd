@@ -487,6 +487,7 @@ func _receive_motion(packet: Dictionary) -> void:
 		var pose = packet.actors[id]
 		if not pose is Array or pose.size() not in [7,8] or not pose[0] is Vector3 or not pose[0].is_finite() or not pose[1] is Vector3 or not pose[1].is_finite() or not pose[3] is Vector3 or not pose[3].is_finite():
 			continue
+		var previous: Vector3 = actor.position
 		actor.position = town._keep_on_island(pose[0],.36)
 		actor.visual.rotation = pose[1]
 		actor.sitting = pose[2] == true
@@ -494,6 +495,8 @@ func _receive_motion(packet: Dictionary) -> void:
 		actor.animate_walk(pose[4] == true,.12)
 		if pose.size() == 8 and pose[7] is Dictionary:
 			runtime.apply_pose(actor,pose[7])
+		if pose[4] == true and not actor.sitting and actor != town.remote_pickup and actor.visual.rotation.x > -1.0:
+			town.garden.track_mud(actor,previous)
 		if pose[5] is String:
 			town.home.routines[actor].message = pose[5].left(240)
 		if pose[6] is Dictionary:

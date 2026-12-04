@@ -188,7 +188,7 @@ func run() -> void:
 		"all evening venues are closed by midnight")
 	var slept := false
 	var frames := 1
-	while not home.services_open() and frames < 500:
+	while home.time_of_day() == home.TimeOfDay.OVERNIGHT and frames < 500:
 		await physics_frame
 		frames += 1
 		if second.message == "Sleeping in bed" and home.location_at(guest.position) == home.bed_plot(second.bed_id):
@@ -216,6 +216,7 @@ func run() -> void:
 	check(morning_activities.get(first) == "Eating breakfast" and home.food_stock(home_fridge) == breakfast_stock-1
 		and morning_activities.get(second) == "Soaking in the bathtub" and morning_activities.get(third) == "Getting dressed",
 		"residents eat breakfast, wash or dress according to their needs")
+	home.game_time = home.DAY + home.SHOP_OPEN
 	for frame in 1800:
 		await physics_frame
 		if home.grocery_ready(store):

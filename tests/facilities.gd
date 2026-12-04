@@ -17,6 +17,8 @@ func check_workout(guest, activity: String) -> void:
 	var animated := false
 	var stayed_on_mat := true
 	var matched_trainer := true
+	var gripped_weights := false
+	var lowered_weights := false
 	var poses := []
 	for frame in 900:
 		await physics_frame
@@ -24,12 +26,16 @@ func check_workout(guest, activity: String) -> void:
 			var editor = guest.home.editor
 			var worker = guest.home.serving_worker(guest.visit_id)
 			var trainer = guest.home.routines.get(worker)
+			var station: Dictionary = guest.home.duty_slot(guest.visit_id)
 			matched_trainer = matched_trainer and trainer != null and trainer.gym_activity == activity \
+				and editor.pieces[station.key][0] == Facilities.INSTRUCTOR_MAT \
+				and worker.position.is_equal_approx(editor.center(station.at)) \
+				and worker.visual.global_position.y >= editor.nodes[station.key].global_position.y+editor.FacilityArt.EXERCISE_MAT_HEIGHT-.001 \
 				and capy.arms[0].rotation.is_equal_approx(worker.arms[0].rotation) \
 				and (activity != "Weights" or is_instance_valid(trainer.food))
 			stayed_on_mat = stayed_on_mat and editor.pieces[guest.slot.key][0] == Facilities.EXERCISE_MAT \
 				and capy.position.is_equal_approx(editor.center(guest.slot.at)) \
-				and capy.position.y+capy.visual.position.y >= editor.nodes[guest.slot.key].position.y+editor.FacilityArt.EXERCISE_MAT_HEIGHT-.001
+				and capy.visual.global_position.y >= editor.nodes[guest.slot.key].global_position.y+editor.FacilityArt.EXERCISE_MAT_HEIGHT-.001
 			var progress: float = (guest.GYM_SECONDS-guest.timer)*5.0/guest.GYM_SECONDS
 			if poses.size() < 4 and progress >= poses.size()+.89:
 				poses.append([capy.arms[0].rotation,capy.arms[1].rotation,capy.legs[0].rotation,capy.legs[1].rotation])
@@ -40,10 +46,18 @@ func check_workout(guest, activity: String) -> void:
 					animated = animated or (capy.visual.position.y > .25 and capy.legs[1].rotation.z > .10)
 				"Weights":
 					animated = animated or (is_instance_valid(guest.food) and guest.food.get_child_count() == 2 and capy.arms[0].rotation.x < -1.0)
+					var contacts := 0
+					for i in 2:
+						var arm: Node3D = capy.arms[i]
+						var palm := arm.to_global(Vector3(signf(arm.position.x)*.105,-.39,.065))
+						if palm.distance_to(guest.food.get_child(i).global_position) < .035: contacts += 1
+					if guest.timer > .8 and guest.timer < guest.GYM_SECONDS-.8: gripped_weights = gripped_weights or contacts == 2
+					if guest.timer < .21: lowered_weights = lowered_weights or capy.visual.to_local(guest.food.get_child(0).global_position).y < .10
 				"Dance":
 					animated = animated or absf(angle_difference(guest.gym_facing,capy.visual.rotation.y)) > 2.0
 		if guest.queue.is_empty():
 			break
+	if activity == "Weights": check(gripped_weights and lowered_weights,"both dumbbells stay in the palms and lower to the mat")
 	check(animated,"gym plays the expected workout animation · "+activity)
 	check(poses.size() == 4 and poses.all(func(pose): return poses.count(pose) == 1),
 		"workout moves through four distinct poses · "+activity)
@@ -67,6 +81,7 @@ func run() -> void:
 	var worker := town.residents[0]
 	var adult := town.residents[1]
 	var child := town.residents[2]
+	var awarded_sticker := 0
 	var parcel_owner_id := ""
 	var parcel_owner_hearts := 0
 	var workwear_roles: Array = Facilities.TYPES.keys().filter(func(type): return Facilities.TYPES[type].has("role"))
@@ -227,7 +242,7 @@ func run() -> void:
 	town.use_structure("Doctor",clinic_id)
 	town._build_action("Furniture")
 	var clinic_fixtures := Facilities.TYPES["Doctor"].fixtures + Facilities.CLINIC_FURNITURE
-	check(town.hud.palette_options == clinic_fixtures + [Facilities.FERN]
+	check((clinic_fixtures + [Facilities.FERN]).all(func(item): return item in town.hud.palette_options)
 		and editor.tool.is_empty(),"clinic furniture shows its fixtures and optional furnishings for selection")
 	for item: String in Facilities.CLINIC_WALL_DECOR:
 		check(item in town.build_options("Walls"),"clinic wall decor is placeable · "+item)
@@ -384,7 +399,7 @@ func run() -> void:
 			check(home.assign_facility(id,child,true) and child.uniform == Facilities.PUPIL_UNIFORM,"enroll child and wear school uniform")
 		worker.position = editor.center(anchor+Vector2i(2,5))
 		visitor.position = editor.center(anchor+Vector2i(1,5))
-		home.game_time = home.RESTAURANT_OPEN if type == Facilities.RESTAURANT else home.MORNING
+		home.game_time = home.RESTAURANT_OPEN if type == Facilities.RESTAURANT else home.SHOP_OPEN
 		home.update_shop_locks()
 		check(home.facility_ready(id) and home.called_worker(id) == null,"staff wait for a service call · "+type)
 		if type == Facilities.GROCERY:
@@ -408,6 +423,7 @@ func run() -> void:
 				home.routines[adult].relocate(editor.center(public_spots[0]))
 				home.routines[child].relocate(editor.center(public_spots[1]))
 			var solved := {}
+			var sites := {}
 			seed(20)
 			check(town._open_facility(id) and town.hud.facility_report.text == "Report a case","police panel reports a random case")
 			for attempt in 32:
@@ -416,9 +432,16 @@ func run() -> void:
 				check(home.CASE_RESULTS.has(kind),"the station reports a known case")
 				if not home.CASE_RESULTS.has(kind):
 					break
+				sites[home.crime.cell] = true
 				if solved.has(kind):
 					home.crime.clear()
 					continue
+				if solved.is_empty():
+					home.routines[adult].choose_activity()
+					check(not home.routines[adult].waypoints.is_empty() and home.routines[adult].waypoints.back() == editor.center(home.crime.cell),"a free resident walks to investigate a lost item")
+				else:
+					home.routines[adult].relocate(editor.center(home.crime.cell))
+				var saw_delivery := false
 				var owner: CharacterBody3D
 				var hearts_before := {}
 				for member in town.residents:
@@ -430,10 +453,13 @@ func run() -> void:
 				var heard_thanks := false
 				var moved_owner := false
 				var saved_witness_progress := false
-				for frame in 1500:
+				for frame in 3600:
 					await physics_frame
+					if home.crime.get("finder") == adult.resident_id and home.case_owner() == null:
+						saw_delivery = saw_delivery or town.case_marker.text == "Taking the item to the police station"
 					if owner == null and home.case_owner() != null:
 						owner = home.case_owner()
+						check(saw_delivery and home.location_at(adult.position) == room and worker.position.distance_to(adult.position) < .9,"the discovering resident carries the item to the officer at the station")
 						check(town.case_marker.text == "Looking for the owner","the recovered item appears with the officer")
 						check(home.friendship_hearts(worker,owner) == hearts_before[owner],"finding the item alone awards no heart")
 						var case_save := ConfigFile.new()
@@ -476,6 +502,7 @@ func run() -> void:
 				solved[kind] = true
 				if solved.size() == home.CASE_RESULTS.size():
 					break
+			check(sites.size() > 1,"reports use different reachable sites around town")
 			check(solved.size() == home.CASE_RESULTS.size(),"random reports cover all four cases")
 			if not parcel_owner_id.is_empty():
 				parcel_owner_hearts = home.friendship_hearts(worker,home.residents_by_id[parcel_owner_id])
@@ -528,6 +555,7 @@ func run() -> void:
 			var original_clothes := visitor.clothes
 			var trial_count: int = guest.fitting.outfits.size() if guest.fitting != null else 0
 			var saw_packing := false
+			var bag_grasped := false
 			var saw_clapping := false
 			var saw_waiting := false
 			var saw_sitting_down := false
@@ -536,6 +564,7 @@ func run() -> void:
 			var sticker_beats := {}
 			var dispenser_key := Vector4i(0,anchor.x+1,anchor.y+2,1)
 			var exam_beats := {}
+			var instrument_contacts := {}
 			if type == Facilities.GYM:
 				await check_workout(guest,"Yoga")
 			var visit_frames := {Facilities.CLOTHES_SHOP:3900,"Doctor":1200}
@@ -549,6 +578,9 @@ func run() -> void:
 					if not routine.fitting_compliment.is_empty():
 						trial["compliment"] = true
 						trial["outfit"] = visitor.fitting_outfit
+					if is_instance_valid(fitting.packing_bag) and fitting.stage == fitting.Stage.PACKING and fitting.elapsed > 1.98:
+						var palm: Vector3 = visitor.arms[1].to_global(Vector3(.105,-.39,.065))
+						bag_grasped = bag_grasped or palm.distance_to(fitting.packing_bag.to_global(Vector3(0,.194,.05))) < .045
 					if guest.message == "Shaking their head" and absf(visitor.head_joint.rotation.y) > .25:
 						trial["shake"] = true
 					saw_clapping = saw_clapping or (guest.message == "This is the one!"
@@ -573,21 +605,30 @@ func run() -> void:
 					saw_weighing = saw_weighing or (not visitor.sitting and editor.cell_at(visitor.position) == scale_cell
 						and guest.exam == null and guest.needs.Health < 20.0 and is_equal_approx(scale_needle.rotation.y,.23))
 				if type == "Doctor":
-					saw_sticker_award = saw_sticker_award or town.hud.social_captions.get_children().any(
-						func(caption): return caption.get_child(0).text == "Got a sticker · Orange")
 					if guest.sticker_doctor == worker and visitor.clinic_sticker == 0:
 						var dispenser: Node3D = editor.nodes[dispenser_key]
 						if routine.message == "Going to the sticker dispenser" and worker.position.distance_to(home.service_target(id)) > .15:
 							sticker_beats["walked"] = true
 						if dispenser.has_node("DispensedSticker") and dispenser.position.distance_to(worker.position) < 1.0:
 							sticker_beats["dispensed"] = true
+							awarded_sticker = guest.sticker_index
 						if routine.message == "Bringing the sticker back" and worker.arms[1].has_node("DispensedSticker"):
 							sticker_beats["carried"] = true
 						if routine.message == "Putting on the sticker" and worker.position.distance_to(visitor.position) < .6 \
 							and guest.sticker_prop.global_position.distance_to(visitor.clinic_sticker_wrist.global_position) < .12:
 							sticker_beats["applied"] = true
+					if visitor.clinic_sticker > 0 and not saw_sticker_award:
+						var sticker_name: String = Town.Resident.Clinic.STICKERS[visitor.clinic_sticker-1]
+						saw_sticker_award = town.hud.social_captions.get_children().any(
+							func(caption): return caption.get_child(0).text == "Got a sticker · " + sticker_name)
 				if guest.exam != null:
 					var exam = guest.exam
+					var site := 0 if exam.syringe.visible else 1
+					var tool: Node3D = exam.syringe if site == 0 else exam.hammer
+					var tip := tool.to_global(Vector3.DOWN*(.250 if site == 0 else .266))
+					var grip: Vector3 = exam.paw.to_global(Vector3(signf(exam.paw.position.x)*.105,-.39,.065))
+					if tool.visible and tip.distance_to(exam.exam_sites[site].to_global(exam.skin_points[site])) < .035 and grip.distance_to(tool.to_global(Vector3.DOWN*.052)) < .05:
+						instrument_contacts[site] = true
 					if visitor.sitting and is_equal_approx(visitor.visual.rotation.x,-PI/2):
 						if exam.syringe.visible:
 							exam_beats["poke"] = true
@@ -609,6 +650,7 @@ func run() -> void:
 						and trial.get("shake",false) == (index < trial_count-1),"each fitting gets a toss and compliment, with head shakes before the final outfit")
 					worn[trial.get("outfit",-1)] = true
 				check(worn.size() == trial_count and not worn.has(-1),"every outfit looks different")
+				check(bag_grasped,"the shopper takes the packed bag by the handle")
 				check(saw_clapping and saw_packing and guest.snapshot().clothes_bag,"the last fitting ends with jumping, clapping and a bag from the register")
 				check(visitor.clothes == original_clothes and visitor.fitting_outfit == -1 and visitor.visual.visible,"checkout restores the shopper's original outfit")
 				for frame in 180:
@@ -630,6 +672,7 @@ func run() -> void:
 				check(routine.needs.Fitness > 95.0,"hosting a completed gym workout restores the trainer's fitness")
 			if type == "Doctor":
 				routine.being_carried = false
+				check(instrument_contacts.size() == 2,"both examination instruments reach the patient while held by the doctor")
 				check(saw_sitting_down and saw_waiting,"the patient animates into the waiting chair before the exam")
 				check(saw_weighing,"the patient stands on the scale and the needle settles before the exam")
 				var table: Array = editor.pieces[room.work_slot.key]
@@ -637,16 +680,18 @@ func run() -> void:
 				check(exam_beats.size() == 3,"the patient lies on the table through the poke, tongue and reflex kick")
 				check(guest.exam == null and not visitor.sitting and is_zero_approx(visitor.visual.rotation.x),
 					"the patient gets up after the exam")
-				check(visitor.clinic_sticker == 1,"completing a check-up awards a wearable sticker")
+				var sticker_name: String = Town.Resident.Clinic.STICKERS[awarded_sticker-1] if awarded_sticker > 0 else ""
+				check(awarded_sticker > 0 and visitor.clinic_sticker == awarded_sticker,
+					"completing a check-up awards the same sticker the doctor dispensed")
 				check(home.recycling.rubbish.get(id) == 1,"a completed check-up leaves waste at the clinic")
 				check(sticker_beats.size() == 4,"the doctor walks to the dispenser, takes a sticker and returns to apply it")
 				check(visitor.arms[0].get_node_or_null("Rest/StickerWrist/ClinicSticker") == visitor.clinic_sticker_mesh
 					and visitor.clinic_sticker_mesh != null,"the sticker follows the patient's forepaw")
-				check(saw_sticker_award and "Orange sticker" in visitor.outfit_name,
+				check(saw_sticker_award and (sticker_name + " sticker") in visitor.outfit_name,
 					"the sticker award appears above the patient and is listed with their outfit")
-				check(guest.activity_history.any(func(entry): return entry.activity == "Got a sticker · Orange"),
+				check(guest.activity_history.any(func(entry): return entry.activity == "Got a sticker · " + sticker_name),
 					"the sticker award is recorded in activity history")
-				check(guest.snapshot().clinic_sticker == 1,"the resident snapshot includes the sticker")
+				check(guest.snapshot().clinic_sticker == awarded_sticker,"the resident snapshot includes the sticker")
 				editor.demolish(Vector4i(0,anchor.x+1,anchor.y+2,1))
 				editor.tool = "Waiting chair"
 				editor.aim(editor.center(anchor+Vector2i(1,2)))
@@ -718,7 +763,7 @@ func run() -> void:
 					and child.arms.all(func(arm): return arm.scale.is_equal_approx(Vector3.ONE) and is_zero_approx(arm.rotation.z)),
 					"the child puts the toys away and releases the pose before the exam")
 				second.cancel(second.FACILITY+id)
-				check(visitor.clinic_sticker == 1 and child.clinic_sticker == 0,"canceling a check-up grants no sticker")
+				check(visitor.clinic_sticker == awarded_sticker and child.clinic_sticker == 0,"canceling a check-up grants no sticker")
 				check(home.recycling.rubbish.get(id) == 1,"cancelled check-ups add no waste")
 				editor.undo()
 				editor.undo()
@@ -825,7 +870,7 @@ func run() -> void:
 	worker_picker.buttons_by_target[evening].pressed.emit()
 	check(evening.resident_name in town.hud.facility_change_visitor.text and home.workplace_staff(gym) == [adult,later,replacement],"changing the visitor leaves staffing unchanged")
 	town._close_furniture()
-	home.game_time = home.MORNING
+	home.game_time = home.SHOP_OPEN
 	var gym_guest = home.routines[evening]
 	for action: String in gym_guest.queue.duplicate():
 		gym_guest.cancel(action)
@@ -896,15 +941,15 @@ func run() -> void:
 	var mesh: MeshInstance3D = map_entry.meshes.keys()[0]
 	check(home.called_worker(gym) == null and not home.facility_ready(gym) and not map_entry.needs_attention and mesh.material_override == map_entry.meshes[mesh],
 		"the gym closes quietly in the evening when it has staff and equipment")
-	home.game_time = home.MORNING
+	home.game_time = home.SHOP_OPEN
 
 	town.select_index(0)
 	town.set_view(Town.View.DRESS)
 	var workwear_tab: Button = town.hud.creator_categories["Workwear"]
 	workwear_tab.pressed.emit()
 	var workwear_cards: Array = town.hud.creator_cards["Workwear"]
-	check(workwear_tab.visible and workwear_cards.size() == 3 and workwear_cards[0].button_pressed,
-		"workwear opens three previews for the assigned doctor")
+	check(workwear_tab.visible and workwear_cards.size() == 4 and workwear_cards[0].button_pressed,
+		"workwear offers three uniforms and None for the assigned doctor")
 	workwear_cards[1].pressed.emit()
 	var clinic_style: String = workwear_cards[1].text
 	check(town.hud.creator_model.uniform_style == clinic_style and clinic_style in town.hud.creator_model.outfit_name and workwear_cards[1].button_pressed,
@@ -920,6 +965,14 @@ func run() -> void:
 	town.set_view(Town.View.TOWN)
 	check(clinic_style in worker.outfit_name,"leaving Dress equips the selected uniform")
 
+	# Reload the gym as a pre-instructor-mat save.
+	var legacy := ConfigFile.new()
+	check(legacy.load(editor.path) == OK,"load the saved gym layout")
+	var pieces: Dictionary = legacy.get_value("world","pieces")
+	pieces.erase(home.duty_slot(gym).key)
+	legacy.set_value("world","pieces",pieces)
+	legacy.erase_section_key("world","gym_instructor_mats")
+	check(legacy.save(editor.path) == OK,"prepare the legacy gym layout")
 	check(home.save_state(),"save facilities")
 	town.free()
 	var restored := Town.new()
@@ -930,10 +983,14 @@ func run() -> void:
 	check(restored.editor.structures.size() == ids.size()+2+staff_homes.size() and restored.editor.structures.has(pupil_home),"all designations reload")
 	check(restored.home.gym_activities(gym) == ["Weights","Dance"] and restored.home.next_gym_activity(gym) == "Weights",
 		"gym selection and rotation position survive reload after advancing once for the group class")
+	var instructor_slot := restored.home.duty_slot(gym)
+	check(not instructor_slot.is_empty() and restored.editor.pieces[instructor_slot.key][0] == Facilities.INSTRUCTOR_MAT
+		and not pieces.has(instructor_slot.key) and restored.home.gym_capacity(gym) == 1,
+		"an older gym gains a reachable instructor mat on a free tile and keeps its guest mat")
 	var doctor: String = ids["Doctor"]
 	var doctor_resident := restored.residents[0]
 	var restored_patient := restored.residents[1]
-	check(restored_patient.clinic_sticker == 1 and restored_patient.clinic_sticker_mesh != null,
+	check(restored_patient.clinic_sticker == awarded_sticker and restored_patient.clinic_sticker_mesh != null,
 		"the forepaw sticker survives a reload on the same day")
 	check(restored.editor.pieces.get(chart_key,[]) == [Facilities.EYE_CHART,0],"clinic wall decor survives reload")
 	var parcel_owner: CharacterBody3D = restored.home.residents_by_id.get(parcel_owner_id)
@@ -1026,7 +1083,7 @@ func run() -> void:
 	restored.home.game_time = restored.home.DAY-.01
 	await physics_frame
 	await physics_frame
-	check(restored_patient.clinic_sticker == 1 and restored_patient.clinic_sticker_mesh != null,
+	check(restored_patient.clinic_sticker == awarded_sticker and restored_patient.clinic_sticker_mesh != null,
 		"the forepaw sticker survives midnight")
 
 	var cafe := restored.editor.commit_building_shape(Facilities.CAFE,"",{Vector2i(-24,20):true,Vector2i(-23,20):true},0)

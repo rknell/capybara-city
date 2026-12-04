@@ -9,6 +9,7 @@ const LOW_CHUTE := Vector3(0,.16,.99)
 const CABLE_START := Vector3(0,2.05,-.26)
 const CABLE_END := Vector3(0,1.28,1.87)
 const SWING_PIVOT := Vector3(0,1.70,0)
+const SWING_ROPE_X := .30
 const SWING_SEAT := Vector3(0,-1.14,0)
 const SEESAW_PIVOT := Vector3(.4,.35,0)
 
@@ -100,6 +101,8 @@ static func draw(parent: Node3D, item: String) -> void:
 			Art.oval(platform,Vector3(0,.355,0),Vector3(.18,.14,.18),"f0cb7c")
 			for side in [-1,1]:
 				Art.oval(platform,Vector3(side*.42,.135,0),Vector3(.43,.14,.43),"e48875")
+				Art.box(platform,Vector3(side*.42,.36,side*.21),Vector3(.044,.51,.044),"649f9d")
+				Art.box(platform,Vector3(side*.42,.62,side*.21),Vector3(.36,.045,.045),"d9b683")
 				Art.box(platform,Vector3(side*.42,.255,-side*.22),Vector3(.34,.20,.063),"ce735e")
 		"Sandpit":
 			draw_sandpit(parent)
@@ -114,9 +117,9 @@ static func draw(parent: Node3D, item: String) -> void:
 				swing.name = "Swing" if x == 0 else "SecondSwing"
 				swing.position = SWING_PIVOT+Vector3.RIGHT*x
 				parent.add_child(swing)
-				for side in [-.18,.18]:
+				for side in [-SWING_ROPE_X,SWING_ROPE_X]:
 					Art.box(swing,Vector3(side,-.55,0),Vector3(.024,1.10,.024),"f4d286")
-				Art.box(swing,SWING_SEAT,Vector3(.44,.09,.27),"85b47d")
+				Art.box(swing,SWING_SEAT,Vector3(.66,.09,.29),"85b47d")
 		"Flying fox":
 			for end in [CABLE_START,CABLE_END]:
 				for x in [-.29,.29]:
@@ -130,8 +133,9 @@ static func draw(parent: Node3D, item: String) -> void:
 			trolley.position = CABLE_START
 			parent.add_child(trolley)
 			Art.oval(trolley,Vector3.ZERO,Vector3(.13,.12,.13),"efba62")
-			Art.box(trolley,Vector3(0,-.32,0),Vector3(.038,.64,.038),"bd745e")
-			Art.disc(trolley,Vector3(0,-.67,0),Vector3(.36,.075,.33),"efba62")
+			Art.box(trolley,Vector3(0,-.08,.04),Vector3(.36,.055,.07),"bd745e")
+			Art.box(trolley,Vector3(0,-.52,0),Vector3(.038,1.04,.038),"bd745e")
+			Art.disc(trolley,Vector3(0,-1.07,0),Vector3(.36,.075,.33),"efba62")
 		"Seesaw":
 			Art.box(parent,Vector3(.4,.10,0),Vector3(.34,.19,.48),"dbab78")
 			Art.disc(parent,SEESAW_PIVOT,Vector3(.34,.43,.28),"8eb784").rotation.x = PI/2
@@ -215,7 +219,7 @@ static func ride(parent: Node3D, item: String, elapsed: float, duration: float, 
 			return parent.to_global(Vector3(0,height,z))
 		"Capybara spring rider":
 			var spring: Node3D = parent.get_node("SpringRider")
-			spring.rotation.x = .20*sin(elapsed*TAU*1.45)
+			spring.rotation.x = .20*sin(elapsed*TAU*1.45)*(1.0-smoothstep(duration-.75,duration,elapsed))
 			return spring.to_global(Vector3(0,.50,-.11))
 		"Merry-go-round":
 			var platform: Node3D = parent.get_node("Roundabout")
@@ -227,15 +231,15 @@ static func ride(parent: Node3D, item: String, elapsed: float, duration: float, 
 			return truck.to_global(TRUCK_SEAT)
 		"Swings":
 			var swing: Node3D = parent.get_node("Swing" if side < 0 else "SecondSwing")
-			swing.rotation.x = .48*sin(elapsed*4.8)
+			swing.rotation.x = .48*sin(elapsed*4.8)*(1.0-smoothstep(duration-.65,duration,elapsed))
 			return swing.to_global(SWING_SEAT+Vector3.UP*.08)
 		"Flying fox":
 			var trolley: Node3D = parent.get_node("Trolley")
-			trolley.position = CABLE_START.lerp(CABLE_END,smoothstep(.4,duration-.16,elapsed))
-			return trolley.to_global(Vector3.DOWN*.61)
+			trolley.position = CABLE_START.lerp(CABLE_END,smoothstep(.68,duration-.58,elapsed))
+			return trolley.to_global(Vector3.DOWN*1.01)
 		"Seesaw":
 			var board: Node3D = parent.get_node("Board")
-			board.rotation.z = .36*sin(elapsed*4.8)
+			board.rotation.z = .36*sin(elapsed*4.8)*smoothstep(.15,.56,elapsed)*(1.0-smoothstep(duration-.72,duration-.32,elapsed))
 			return board.to_global(Vector3(side*.56,.10,0))
 	return parent.global_position
 

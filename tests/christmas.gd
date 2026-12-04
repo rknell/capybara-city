@@ -87,6 +87,14 @@ func run() -> void:
 	town._select_at(parcel_screen)
 	check(town.build_options("Christmas") == Christmas.DECOR and not town.christmas_parcel.visible,"opening the parcel unlocks all four decorations once")
 
+	var box := town.opening_parcel
+	var lid := box.get_node("Lid") as Node3D
+	var closed_height := lid.position.y
+	var confetti := box.get_child(-1).get_child(0) as Node3D
+	await create_timer(.30).timeout
+	check(lid.position.y > closed_height+.03 and not confetti.visible and town.christmas_notice <= 0.0,"the lid rises before the ribbon burst and unlock notice")
+	await create_timer(.30).timeout
+	check(confetti.visible and town.christmas_notice > 0.0,"the ribbon burst and notice follow the opened lid")
 	town._build_action("Build")
 	town.use_structure(Facilities.OUTDOORS)
 	await process_frame
@@ -214,7 +222,13 @@ func run() -> void:
 	await physics_frame
 	await physics_frame
 	check(first.visit_id == Facilities.TREE_POSE and first.timer > 0,"the manual pose starts")
+	var raised_paw: Node3D = first.resident.arms[1]
+	var start_paw: Vector3 = raised_paw.to_global(Vector3(.105,-.39,.065))
+	for frame in 56: await physics_frame
+	var held_paw := raised_paw.to_global(Vector3(.105,-.39,.065))
+	check(held_paw.y > start_paw.y+.40 and absf(angle_difference(first.resident.visual.rotation.y,first.tree_pose_yaw)) < .03,"the solo resident turns and raises a paw for the picture")
 	first.cancel(first.queue[0])
+	check(raised_paw.scale.is_equal_approx(Vector3.ONE) and absf(raised_paw.rotation.z) < .01,"canceling the photo releases the waving paw")
 	town.set_view(Town.View.TOWN)
 	first.relocate(editor.center(tree+Vector2i.DOWN))
 	second.relocate(editor.center(tree+Vector2i.RIGHT))

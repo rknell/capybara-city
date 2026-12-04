@@ -84,6 +84,18 @@
       "status": "review_candidate"
     },
     {
+      "file": "assets/clips/pretzel-town-jump.mp4",
+      "bytes": 5498499,
+      "sha256": "546bc75828a578fd346a59381bc936fc20cc542f905f09ea5c12e5b2c5a1d9f9",
+      "status": "review_candidate"
+    },
+    {
+      "file": "assets/clips/pretzel-town-jump.webp",
+      "bytes": 70172,
+      "sha256": "7cadb4d33032d1f55ebd125352e59c03c2c62d349facbf985d0b2b100f8af9e9",
+      "status": "review_candidate"
+    },
+    {
       "file": "assets/key-art/splash-key-art-v2.png",
       "bytes": 1905750,
       "sha256": "b50e80dedde92baf2f9c24d3aabe55cfac967e34b9d7db9fca507bd49f188fcb",

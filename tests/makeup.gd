@@ -120,8 +120,26 @@ func run() -> void:
 	for action: String in home.routines[artist].queue.duplicate():
 		home.routines[artist].cancel(action)
 	town._update_town_prompt(1.0)
+	await tap(town.hud.mayor_prompt_toggle)
+	check(town.hud.mayor_prompt_toggle.is_visible_in_tree() and not town.hud.mayor_appoint.is_visible_in_tree(),
+		"minimising the mayor prompt keeps a restore button and hides the appointment action")
+	check(town.hud.mayor_prompt_toggle.icon != null,"the mayor picker has a fallback icon before appointment")
+	await tap(town.hud.mayor_prompt_toggle)
+	check(town.hud.mayor_appoint.is_visible_in_tree(),"restoring the mayor prompt brings back the appointment action")
 	await tap(town.hud.mayor_appoint)
 	await tap(town.hud.names[0])
+	await tap(town.hud.mayor_prompt_toggle)
+	town._update_town_prompt(5.0)
+	await process_frame
+	var shortcut := town.hud.mayor_prompt_toggle.get_global_rect()
+	var roster := town.hud.roster.get_global_rect()
+	check(town.hud.mayor_prompt_toggle.is_visible_in_tree() and not town.hud.makeup_prompt_text.is_visible_in_tree()
+		and shortcut.size.x <= 56 and is_equal_approx(shortcut.end.x,roster.end.x) and shortcut.position.y > roster.end.y
+		and town.hud.mayor_prompt_toggle.icon == town.hud.mayor_portrait.icon and town.hud.mayor_prompt_badge.is_visible_in_tree(),
+		"the mayor portrait and message badge stay tucked below Residents through a project refresh")
+	await tap(town.hud.mayor_prompt_toggle)
+	check(town.hud.makeup_prompt_text.is_visible_in_tree() and not town.hud.mayor_prompt_badge.is_visible_in_tree(),
+		"restoring the mayor report shows the project again and hides the message badge")
 	check(home.makeup_demand() == 4,"makeup demand counts interested residents after move-in")
 
 	town._build_action("Build")
@@ -240,6 +258,7 @@ func run() -> void:
 	var saw_waiting := false
 	var saw_walk := false
 	var saw_sparkles := false
+	var brushed := false
 	for frame in 3000:
 		await physics_frame
 		for customer in customers:
@@ -250,6 +269,12 @@ func run() -> void:
 				check(routine.skin_care == null,"the facial does not play while waiting for the chair")
 				check(routine.need_rates()["Beauty"] < 0 and routine.need_rates()["Skin care"] < 0,
 					"waiting for the chair does not restore salon needs")
+			if routine.skin_care != null and routine.skin_care.brush.visible:
+				var brush: Node3D = routine.skin_care.brush
+				var grip := brush.to_global(Vector3.UP*.255)
+				for arm: Node3D in artist.arms:
+					var palm := arm.to_global(Vector3(signf(arm.position.x)*.105,-.39,.065))
+					if palm.distance_to(grip) < .055 and brush.position.distance_to(customer.head_point(brush.position.x,1.19)) < .05: brushed = true
 			if not saw_sparkles and routine.skin_care != null:
 				saw_sparkles = (routine.skin_care.slices.all(func(slice): return not slice.visible)
 					and routine.skin_care.sparkles.any(func(sparkle): return sparkle.visible))
@@ -257,6 +282,7 @@ func run() -> void:
 		if customers.all(func(customer): return customer.has_blush and home.routines[customer].queue.is_empty()):
 			break
 	check(saw_waiting,"an autonomous visitor sits while the salon chair is occupied")
+	check(brushed,"the artist holds the blush brush against the customer’s cheek")
 	check(saw_sparkles,"the finishing sparkle plays after the cucumbers lift away")
 	check(saw_walk,"customers walk away wearing visible blush")
 	check(customers.all(func(customer): return customer.has_blush and home.location_at(customer.position) == null),"three customers including Peaches get blush and leave on their own after repair")

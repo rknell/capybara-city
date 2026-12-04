@@ -176,7 +176,13 @@ func run() -> void:
 	check(town.interaction_label() == "Lift up","manual play offers lift controls on the landing")
 	town.interact()
 	check(resident.position == editor.center(office_lift) and editor.nodes[office_floor].visible,"manual play rides upstairs and shows that story")
+	var up: Node3D = town.lift_platform
+	var departure_y := up.global_position.y
+	await create_timer(.40).timeout
+	check(up.global_position.y > departure_y+.1 and up.global_position.y < resident.position.y-.1,
+		"the platform and rider travel between floors together")
 	town._use_lift(-1)
+	check(town.lift_platform != up and not up.visible,"reversing the ride replaces the moving platform")
 	check(resident.position == editor.center(upper_lift) and not editor.nodes[office_floor].visible,"manual play rides downstairs and hides the story above")
 	check(town.constrain_street_step(editor.center(upper),editor.center(upper+Vector2i.LEFT)) == editor.center(upper),"manual play cannot walk off an upper floor")
 
@@ -274,6 +280,10 @@ func check_roof_building(town: Town, anchor: Vector2i) -> void:
 	check(town.category == "Shape" and editor.building_shape(house,1).is_empty(),"an overhanging upper shape stays unbuilt")
 	draw_shape(town,upper,upper+Vector2i.ONE)
 	check(editor.building_shape(house,1).size() == 4 and town.build_story == 1,"the upper floor keeps the household id and story")
+	check(editor.ceiling_y(anchor) < editor.center(upper).y and editor.ceiling_y(anchor+Vector2i(2,2)) < editor.center(upper).y,
+		"a room below a partial upper floor keeps its ceiling below the floor above")
+	check(editor.ceiling_y(upper) > editor.center(upper).y+editor.STORY_HEIGHT+.65,
+		"the top story has a tall ceiling")
 	town._build_action("Redraw shape")
 	draw_shape(town,upper+Vector2i(2,0),upper+Vector2i(2,1))
 	check(editor.building_shape(house,1).size() == 6,"an upper room can expand onto unused roof flooring")

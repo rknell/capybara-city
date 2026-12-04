@@ -62,15 +62,45 @@ func run() -> void:
 		var stages := {}
 		var visited := {}
 		var pickup := ""
+		var bay_start := Vector3.INF
+		var pulled := false
+		var pushing := false
+		var scanned := false
+		var packed := false
+		var bay_return := Vector3.INF
+		var parked := false
 		for frame in 1450:
 			await physics_frame
 			stages[routine.shopping_step] = true
+			if routine.has_trolley():
+				var cart: Node3D = routine.trolley
+				if routine.shopping_step == 0 and routine.timer > .85:
+					bay_start = cart.global_position
+				elif routine.shopping_step == 0 and routine.timer > 0 and routine.timer < .14 and bay_start.is_finite():
+					pulled = pulled or cart.global_position.distance_to(bay_start) > .08
+				elif routine.shopping_step == 1 and not routine.waypoints.is_empty():
+					var left := cart.to_global(Vector3(-.15,.39,-.21))
+					var right := cart.to_global(Vector3(.15,.39,-.21))
+					pushing = pushing or (buyer.arms[0].to_global(Vector3(-.105,-.39,.065)).distance_to(left) < .03
+						and buyer.arms[1].to_global(Vector3(.105,-.39,.065)).distance_to(right) < .03)
+				elif routine.shopping_step == 2 and routine.timer > .61 and routine.timer < .66:
+					var scanner: Vector3 = town.editor.nodes[routine.slot.key].to_global(Vector3(-.18,.73,.06))
+					scanned = scanned or routine.trolley_basket.get_child(0).global_position.distance_to(scanner) < .045
+				elif routine.shopping_step == 2 and routine.timer > 0 and routine.timer < .09:
+					var bag := cart.get_node_or_null("CheckoutBag") as Node3D
+					packed = packed or (bag != null and bag.position.distance_to(Vector3(0,.29,.07)) < .05)
+				elif routine.shopping_step == 3 and routine.timer > .86:
+					bay_return = cart.global_position
+				elif routine.shopping_step == 3 and routine.timer > 0 and routine.timer < .12 and bay_return.is_finite():
+					parked = parked or cart.global_position.distance_to(bay_return) > .08
 			if routine.shopping_step == 1 and routine.timer > 0 and routine.slot.has("key"):
 				visited[routine.slot.key] = true
 				if routine.message.begins_with("Picking up"):
 					pickup = town.editor.pieces[routine.slot.key][0]
 			if routine.checkout_plot < 0:
 				break
+		check(pulled and pushing and parked,"the trolley rolls out, stays in both paws, and rolls back for "+product)
+		check(scanned and packed,"the first item crosses the scanner and the bag settles in the basket for "+product)
 		check(stages.has(1) and stages.has(2) and stages.has(3),"grocery route includes pickup, checkout and trolley return for "+product)
 		check(visited.size() in range(2,9) and pickup == departments[product],"browse displays before buying "+product+" from its department")
 		check(town.home.product_stock(market,product) == stock-1,"checkout reduces stock for "+product+" · "+str(buyer.position)+" · "+routine.message)

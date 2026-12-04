@@ -40,7 +40,8 @@ static func bite(parent: Node3D, item: String) -> Node3D:
 			Art.oval(spoon,Vector3(0,.3,.43),Vector3(1.8,1.7,.57),"f7dea5")
 			return spoon
 		"Toaster":
-			var toast := Art.box(parent,Vector3.ZERO,Vector3(.12,.12,.043),"b97c4e")
+			var toast := Art.box(parent,Vector3.ZERO,Vector3(.16,.16,.05),"b97c4e")
+			toast.rotation.x = -.78
 			Art.box(toast,Vector3(0,0,.5),Vector3(.84,.80,.15),"e7b86d")
 			return toast
 		"Home oven":
@@ -150,6 +151,7 @@ func pose(elapsed: float) -> String:
 	var opening := smoothstep(.12,.75,elapsed)*(1.0-smoothstep(1.12,1.61,elapsed)) + smoothstep(3.62,4.16,elapsed)*(1.0-smoothstep(4.93,5.38,elapsed))
 	match kind:
 		"Stand mixer":
+			prop.show()
 			var running := smoothstep(.55,1.1,elapsed)*(1.0-smoothstep(4.08,4.76,elapsed))
 			animated.rotation.y = elapsed*18.0
 			animated.position = rest + Vector3(sin(elapsed*18.0)*.033,-.045,cos(elapsed*18.0)*.033)*running
@@ -180,6 +182,14 @@ func pose(elapsed: float) -> String:
 			prop.visible = opening > .32
 			return "Putting the bun in" if elapsed < 1.5 else ("Warming a bun" if elapsed < 3.9 else "Taking out the warm bun")
 	return ""
+
+func handhold() -> Vector3:
+	match kind:
+		"Home oven": return animated.to_global(Vector3(0,.355,.68))
+		"Air fryer": return animated.to_global(Vector3(0,.027,.174))
+		"Microwave": return animated.to_global(Vector3(.439,0,.064))
+		"Stand mixer": return appliance.to_global(Vector3(.05,.72-MODEL_BASE,.13))
+	return animated.global_position
 
 func stop() -> void:
 	if is_instance_valid(animated):

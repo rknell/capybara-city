@@ -119,9 +119,26 @@ func run() -> void:
 		"the resident reaches the rotated basket and collects the clothes there")
 	home.collect_daily_laundry()
 	var carried := false
+	var open_doors := {}
+	var folded := {}
+	var wet_carry := false
+	var washer: Node3D = editor.nodes[Vector4i(0,WASHER.x,WASHER.y,1)].get_node("LaundryDoor")
+	var dryer: Node3D = editor.nodes[Vector4i(0,DRYER.x,DRYER.y,1)].get_node("LaundryDoor")
 	var drum: Node3D = editor.nodes[Vector4i(0,WASHER.x,WASHER.y,1)].get_node("LaundryDrum")
 	for frame in 1200:
 		await physics_frame
+		for door: Node3D in [washer,dryer]:
+			if door.rotation.y < -1.5 and is_instance_valid(routine.food) and routine.food.visible:
+				open_doors[door] = true
+		if routine.message == "Taking laundry to the dryer" and not routine.waypoints.is_empty() and is_instance_valid(routine.food):
+			wet_carry = wet_carry or routine.food.is_visible_in_tree()
+		if routine.message == "Folding clothes" and is_instance_valid(routine.food):
+			if routine.food.rotation.z > .18: folded["width"] = true
+			if routine.food.rotation.x > .18: folded["depth"] = true
+			if routine.timer < .18:
+				var paw: Node3D = host.arms[1]
+				if paw.to_global(Vector3(signf(paw.position.x)*.105,-.39,.065)).distance_to(routine.food.to_global(Vector3(.12,.07,.04))) < .045:
+					folded["seam"] = true
 		if host.position.distance_to(basket_front) > .25 and host.position.distance_to(washer_front) > .25:
 			var bundle := host.visual.get_node_or_null("BasketClothes") as Node3D
 			carried = carried or (bundle != null and bundle.is_visible_in_tree())
@@ -135,6 +152,8 @@ func run() -> void:
 					"the resident lets go of the clothes before washing")
 		if routine.queue.is_empty():
 			break
+	check(open_doors.size() == 2 and is_zero_approx(washer.rotation.y) and is_zero_approx(dryer.rotation.y),"both machine doors open for the bundle and close after use")
+	check(wet_carry and folded.size() == 3,"the wet bundle travels to the dryer and the resident folds both axes and smooths the seam")
 	check(seen == ["Picking up clothes","Loading the washer","Washing clothes","Drying clothes","Folding clothes","Putting clothes away"],
 		"the resident collects and loads the clothes before washing, drying, folding and putting them away")
 	check(routine.message == "Clothes put away" and home.laundry_piles.is_empty(),"a reachable wardrobe takes the folded clothes")

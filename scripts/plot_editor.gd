@@ -11,7 +11,10 @@ const Cottage = preload("res://scripts/cottage_art.gd")
 const WINDOW_STYLES := ["Rose planter window","Sage planter window","Buttercup planter window","Lavender planter window","Circle window","Square window","Arch window","Picture window","Diamond window",
 	"Linen drape window","Rose drape window","Frosted privacy window"]
 const WINDOWS := ["Window"] + WINDOW_STYLES
-const DOORS := Cottage.DOORS + [Facilities.ROLLER_DOOR]
+const PASSAGEWAYS := Cottage.PASSAGEWAYS
+const EXTERIOR_DOORS := Cottage.DOORS + [Facilities.ROLLER_DOOR]
+const WALKTHROUGH_DOORS := Cottage.DOORS + PASSAGEWAYS
+const DOORS := EXTERIOR_DOORS + PASSAGEWAYS
 const OPENINGS := DOORS + WINDOWS
 
 const FacilityArt = preload("res://scripts/facility_art.gd")
@@ -25,6 +28,7 @@ const Christmas = preload("res://scripts/christmas_art.gd")
 const Signs = preload("res://scripts/sign_art.gd")
 const EntranceSigns = preload("res://scripts/entrance_sign_art.gd")
 const Art = preload("res://scripts/toy_art.gd")
+const Toys = preload("res://scripts/tabletop_toys.gd")
 const FLOOR_COLORS := {
 	"Oak floor": "cc9a73", "Tile floor": "b8d5c6", "Honey floor": "eac07b",
 	"Peach floor": "e6a887", "Rose floor": "d895a3", "Lilac floor": "b9a3cf",
@@ -35,11 +39,14 @@ const FLAGSTONE_PATHS := ["Path","Rose flagstones","Moss flagstones"]
 const MEADOW_STONES := "Meadow stepping stones"
 const FLOWER_VERGE := "Flower verge"
 const GARDEN_EDGES := [MEADOW_STONES,FLOWER_VERGE]
+const SOFT_PATHS := FLAGSTONE_PATHS + [MEADOW_STONES]
 const OUTDOOR_PATHS := FLAGSTONE_PATHS + GARDEN_EDGES + ["Pavers","Dirt","Concrete","Gravel","Brick paving","Boardwalk","Bark"]
+const TERRAIN := ["Dirt","Gravel","Grass","Long grass","Sand","Mud"]
 const OUTDOOR_SURFACES := {
 	"Path":"debf9c", "Rose flagstones":"bd9384", "Moss flagstones":"9d9d80",
 	MEADOW_STONES:"cfb89c", FLOWER_VERGE:"778c58", "Pavers":"b8b2a0", "Dirt":"997357", "Concrete":"b8b5ab",
-	"Gravel":"c4ba9f", "Brick paving":"be816a", "Boardwalk":"b68d65", "Bark":"8b5f40",
+	"Gravel":"c4ba9f", "Grass":"87a266", "Long grass":"789559", "Sand":"d7bd8c", "Mud":"8a624c",
+	"Brick paving":"be816a", "Boardwalk":"b68d65", "Bark":"8b5f40",
 }
 const FENCES := ["Split-rail fence","Ranch fence","Picket fence","Crossbuck fence"]
 const GATES := ["Split-rail gate","Picket gate","Crossbuck gate"]
@@ -55,10 +62,12 @@ const WALL_COLORS := {
 	"Olive wall": "a9ac71", "Cocoa wall": "ad876f", "Slate wall": "8096ae",
 	"Ivory wall": "f7eedc", BLACK_WALL: "000000"
 }
+const SLIME_LAYOUT := [[Facilities.GLUE_PUMP,Vector2i(1,0)],[Facilities.SUPPLY_SHELF,Vector2i(2,0)],
+	[Facilities.SLIME_TV,Vector2i(5,0)],[Facilities.FINISHED_SHELF,Vector2i(4,0)],[Facilities.SLIME_SINK,Vector2i(5,2),3]]
 const PATTERNS := [
 	"Orange Bath", "Daisy Meadow", "Lily Pond", "Berry Picnic", "Stargazers",
 	"Rain Pals", "Clover Nap", "Beach Day", "Honey Bees", "Party Caps",
-	"Olive Damask", "Champagne Deco", "Porcelain Vines", "Rose Ticking", "Plum Trellis"
+	"Olive Damask", "Champagne Deco", "Porcelain Vines", "Rose Ticking", "Plum Trellis", "Slime droplets"
 ]
 const PAINTED_WALLS := [
 	"Wall", BLACK_WALL, "Sage wall", "Cream wall", "Honey wall", "Peach wall", "Rose wall",
@@ -136,6 +145,11 @@ const SPORT_SCOOTER := "Gold sport e-scooter"
 const SCOOTERS := [E_SCOOTER,BASKET_SCOOTER,CRUISER_SCOOTER,SPORT_SCOOTER]
 const SCOOTER_COLOURS := {E_SCOOTER:"53aa92",BASKET_SCOOTER:"db7468",CRUISER_SCOOTER:"9a84cb",SPORT_SCOOTER:"edb54e"}
 const SCOOTER_DECK_HEIGHT := .19
+const SCOOTER_RAMP := "Scooter ramp"
+const LONG_SCOOTER_RAMP := "Long scooter ramp (2 × 1)"
+const RAMP_RISE := {SCOOTER_RAMP:.28,LONG_SCOOTER_RAMP:.44}
+const RAMP_WIDTH := .74
+const RAMP_BASE := .035
 const STANDS := ["Fast food cart","Grocery stand",Facilities.BOBA_CART]
 const STAFFED_COUNTERS := ["Register","Ticket counter"]
 const OPERATOR_COUNTERS := [Facilities.ESPRESSO_MACHINE,"Return desk"]
@@ -151,6 +165,10 @@ const COUNTERTOP_LAYER := 6
 const RUG_LAYER := 7
 const CEILING_LAYER := 8
 const CEILING_HEIGHT := 1.42
+const CEILING_SURFACE := CEILING_HEIGHT + .04
+const HIGH_CEILING := 2.36
+const CEILING_BEAM_DEPTH := .12
+const PLAY_ROOF_OFFSET := .32
 const MIN_RUG_SIDE := 2
 const MAX_RUG_SIDE := maxi(WORLD.size.x,WORLD.size.y)
 const COUNTERTOP_OFFSET := Vector4i(0,0,0,COUNTERTOP_LAYER-1)
@@ -161,8 +179,11 @@ const MAKEUP_POSTERS := ["Lipstick poster","Blush poster","Eyeshadow poster","Ma
 const MOVIE_POSTERS := FacilityArt.CinemaShorts.POSTERS
 const CAFE_POSTERS := ["Eiffel Tower poster","Sidewalk espresso poster","Morning croissant poster",
 	"Montmartre in bloom poster","Rainy Paris poster","Seine picnic poster","Paris by night poster","Flower market poster"]
-const TEXTURED_POSTERS := MAKEUP_POSTERS + MOVIE_POSTERS + CAFE_POSTERS
-const PRINTED_WALL_DECOR := MAKEUP_POSTERS + Facilities.CLINIC_WALL_DECOR + MOVIE_POSTERS + CAFE_POSTERS
+const HOME_POSTERS := ["Mona Capy painting","Capybara with a Pearl Earring painting",
+	"Vitruvian Capybara print","Capy Kramer portrait","The Pond Tones band poster",
+	"Mudbath band poster","CapyCraft poster","Princess of the Pond poster"]
+const TEXTURED_POSTERS := MAKEUP_POSTERS + MOVIE_POSTERS + CAFE_POSTERS + HOME_POSTERS
+const PRINTED_WALL_DECOR := MAKEUP_POSTERS + Facilities.CLINIC_WALL_DECOR + MOVIE_POSTERS + CAFE_POSTERS + HOME_POSTERS
 const SOLID_WALL_DECOR := PRINTED_WALL_DECOR + Signs.WALL_CUSTOM
 const WALL_DECOR := Christmas.WALL_DECOR + SOLID_WALL_DECOR + Cottage.LIGHTS
 const POSTER_TEXTURES := [
@@ -192,6 +213,14 @@ const POSTER_TEXTURES := [
 	preload("res://assets/plot/cafe-posters/seine-picnic.webp"),
 	preload("res://assets/plot/cafe-posters/paris-by-night.webp"),
 	preload("res://assets/plot/cafe-posters/flower-market.webp"),
+	preload("res://assets/plot/home-posters/mona-capy.webp"),
+	preload("res://assets/plot/home-posters/pearl-earring.webp"),
+	preload("res://assets/plot/home-posters/vitruvian-capybara.webp"),
+	preload("res://assets/plot/home-posters/capy-kramer.webp"),
+	preload("res://assets/plot/home-posters/the-pond-tones.webp"),
+	preload("res://assets/plot/home-posters/mudbath.webp"),
+	preload("res://assets/plot/home-posters/capycraft.webp"),
+	preload("res://assets/plot/home-posters/princess-of-the-pond.webp"),
 ]
 const KITCHEN := Facilities.FRIDGES + Facilities.SINKS + Facilities.KITCHEN_APPLIANCES
 const LIGHTING := Facilities.LAMPS + Facilities.LIGHTS + Facilities.CEILING_LIGHTS
@@ -217,7 +246,8 @@ const STYLE_FAMILIES := [
 const DEFAULT_SHAG_COLOUR := Color("c8a6b6")
 const BUILD_GROUPS := {
 	"Floor": {
-		"Paths": OUTDOOR_PATHS,
+		"Paths": FLAGSTONE_PATHS + GARDEN_EDGES + ["Pavers","Concrete","Brick paving","Boardwalk","Bark"],
+		"Ground": TERRAIN,
 		"Flooring": FLOOR_FINISHES,
 		"Wood": WOOD_FLOORS,
 		"Tile": TILE_FLOORS,
@@ -251,6 +281,7 @@ const BUILD_GROUPS := {
 		"Seating & tables": SEATING_AND_TABLES + Facilities.BENCHES,
 		"Kitchen counters": Facilities.COUNTERS,
 		"Decor": DECOR,
+		"Tabletop toys": Toys.ITEMS,
 		"Other furniture": ["Salon chair"] + Facilities.OTHER_VENUE_FURNITURE,
 	},
 	"Appliances": {
@@ -265,6 +296,7 @@ const BUILD_GROUPS := {
 	"Facilities": {
 		"Play equipment": Facilities.PLAY_EQUIPMENT,
 		"Park amenities": Facilities.BENCHES + [Facilities.DRINKING_FOUNTAIN] + Facilities.BINS,
+		"Tabletop toys": [Facilities.SIDE_TABLE] + Toys.ITEMS,
 		"Crops": [Facilities.CROP_BED],
 		"Farm extras": [Facilities.SCARECROW],
 		"Rink accessories": Facilities.RINK_ACCESSORIES,
@@ -272,7 +304,7 @@ const BUILD_GROUPS := {
 	"Street": {
 		"Roads": STREETS,
 		"Street carts": ["Fast food cart",Facilities.BOBA_CART,"Grocery stand"],
-		"Transport": SCOOTERS,
+		"Transport": SCOOTERS + [SCOOTER_RAMP],
 	},
 	"Outdoors": {
 		"Trees": Landscape.TREES,
@@ -280,6 +312,8 @@ const BUILD_GROUPS := {
 		"Rocks": Landscape.ROCKS,
 		"Shrubs": Landscape.SHRUBS,
 		"Wildflowers": Landscape.WILDFLOWERS,
+		"Path edging": Landscape.PATH_EDGING,
+		"Water": ["Pond","Water",Landscape.LILY_PADS],
 		"Grasses & ferns": Landscape.GRASSES,
 		"Fountains": Landscape.FOUNTAINS,
 		"Accessories": ["Clipped hedge","Birdhouse","Capybara statue",Facilities.FERN] + Facilities.BENCHES,
@@ -288,20 +322,20 @@ const BUILD_GROUPS := {
 }
 const CATALOG := {
 	"Required": [],
-	"Floor": FLAGSTONE_PATHS + GARDEN_EDGES + FLOOR_FINISHES + Facilities.RUG_STYLES,
+	"Floor": FLAGSTONE_PATHS + GARDEN_EDGES + TERRAIN + FLOOR_FINISHES + Facilities.RUG_STYLES,
 	"Walls": ["Door",Facilities.ROLLER_DOOR,"Window"] + WALL_FINISHES + WINDOW_STYLES \
-		+ [Cottage.DOORS[1],Cottage.DOORS[2]] + Cottage.LIGHTS + PRINTED_WALL_DECOR,
+		+ [Cottage.DOORS[1],Cottage.DOORS[2]] + PASSAGEWAYS + Cottage.LIGHTS + PRINTED_WALL_DECOR,
 	"Appliances": Facilities.BINS + KITCHEN + Facilities.LAUNDRY_APPLIANCES + Facilities.TVS + LIGHTING + BUILD_GROUPS["Appliances"]["Venue equipment"] + LIFTS,
-	"Furniture": ["Bed"] + BUILD_GROUPS["Furniture"]["Baths"] + Facilities.BED_VARIANTS + Facilities.WARDROBES + SEATING_AND_TABLES + Facilities.BENCHES + Facilities.COUNTERS + DECOR + BUILD_GROUPS["Furniture"]["Other furniture"],
-	"Facilities": Facilities.PLAY_EQUIPMENT + Facilities.BENCHES + [Facilities.DRINKING_FOUNTAIN,Facilities.WARM_POOL,Facilities.CROP_BED,Facilities.SCARECROW] + Facilities.BINS + Facilities.RINK_ACCESSORIES,
+	"Furniture": ["Bed"] + BUILD_GROUPS["Furniture"]["Baths"] + Facilities.BED_VARIANTS + Facilities.WARDROBES + SEATING_AND_TABLES + Facilities.BENCHES + Facilities.COUNTERS + DECOR + Toys.ITEMS + BUILD_GROUPS["Furniture"]["Other furniture"],
+	"Facilities": Facilities.PLAY_EQUIPMENT + Facilities.BENCHES + [Facilities.DRINKING_FOUNTAIN,Facilities.WARM_POOL,Facilities.CROP_BED,Facilities.SCARECROW,Facilities.SIDE_TABLE] + Facilities.BINS + Facilities.RINK_ACCESSORIES + Toys.ITEMS,
 	"Outdoors": ["Pond","Water"] + Landscape.ITEMS + Facilities.LIGHTS + Facilities.BENCHES,
-	"Street": STREETS + BUILD_GROUPS["Street"]["Street carts"] + SCOOTERS + [Facilities.DELIVERY_DRONE],
+	"Street": STREETS + BUILD_GROUPS["Street"]["Street carts"] + BUILD_GROUPS["Street"]["Transport"] + [Facilities.DELIVERY_DRONE],
 	"Signs": Signs.CUSTOM,
 	"Christmas": Christmas.DECOR
 }
 const TOOLS := FLOOR_FINISHES + Facilities.RUG_STYLES + CATALOG["Walls"] + CATALOG["Appliances"] + CATALOG["Furniture"] + CATALOG["Outdoors"] \
-	+ CATALOG["Facilities"] + CATALOG["Street"] + Signs.CUSTOM + Christmas.DECOR + OUTDOOR_PATHS + FARM_EDGES \
-	+ [Facilities.LONG_CAFE_TABLE,Facilities.BLUE_IRON_BED]
+	+ CATALOG["Facilities"] + CATALOG["Street"] + Signs.CUSTOM + Christmas.DECOR + OUTDOOR_PATHS + TERRAIN + FARM_EDGES \
+	+ [Facilities.LONG_CAFE_TABLE,Facilities.BLUE_IRON_BED,LONG_SCOOTER_RAMP]
 const WALLPAPER = preload("res://assets/plot/capybara-wallpaper.png")
 const MATERIAL_WALL_ATLAS = preload("res://assets/plot/wall-finishes.png")
 const MATERIAL_FLOOR_ATLAS = preload("res://assets/plot/floor-finishes.png")
@@ -347,6 +381,12 @@ const BUILD_FILL_LAYER := 32
 const MAX_LAMP_ENERGY := 1.55
 var room_lighting := Node3D.new()
 var roofs := Node3D.new()
+var play_ceilings := MultiMeshInstance3D.new()
+var play_wall_tops: Array[Node3D] = []
+var play_wall_finishes := {}
+var play_ceiling_heights := {}
+var play_ceiling_lights: Dictionary[Vector2i, Node3D] = {}
+var play_roofs_visible := false
 var roof_for_cell := {}
 var roofed_nodes: Array[Vector4i] = []
 var roofs_visible := false
@@ -384,6 +424,7 @@ var preview := Node3D.new()
 var selected_access := Node3D.new()
 var path := "user://plots.cfg"
 var sidewalks := {}
+var road_border := {}
 var asphalt := {}
 var crossings := {}
 var road_axes := {}
@@ -449,6 +490,21 @@ func _ready() -> void:
 	window_light.light_cull_mask = DAYLIT_ROOM_LAYER
 	window_light.hide()
 	roofs.hide()
+	add_child(play_ceilings)
+	play_ceilings.hide()
+	play_ceilings.layers = INDOOR_LIGHT_LAYER
+	play_ceilings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	play_ceilings.material_override = material_floor_finish("Warm maple floor")
+	var ceiling_tile := PlaneMesh.new()
+	ceiling_tile.size = Vector2.ONE*STEP
+	play_ceilings.multimesh = MultiMesh.new()
+	play_ceilings.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	play_ceilings.multimesh.mesh = ceiling_tile
+	for story in MAX_STORIES:
+		var layer := Node3D.new()
+		add_child(layer)
+		layer.hide()
+		play_wall_tops.append(layer)
 	for light in [build_window_light,build_fill_light]:
 		add_child(light)
 		light.hide()
@@ -497,12 +553,16 @@ func read_layout(cfg: ConfigFile, err: Error) -> void:
 					save_ok = false
 					continue
 				var tuned_light: bool = light_item(key,item[0]) and item.size() == 3 and valid_light_settings(item[2])
+				var mixed_slime: bool = key.w == COUNTERTOP_LAYER and item[0] == Toys.SLIME and item.size() == 3 and Toys.valid_recipe(item[2])
 				var gate_state: bool = key.w in [2,3] and item[0] in GATES and item.size() == 3 and item[2] is bool
 				var split_wall: bool = key.w in [2,3] and is_wall_finish(item[0]) and item.size() == 3 and is_wall_finish(item[2])
 				var finished_window: bool = key.w in [2,3] and item[0] in WINDOWS and window_has_finish(item)
 				var named_sign: bool = item.size() == 3 and not default_sign_text(item[0]).is_empty() and valid_sign_text(item[2])
 				var scooter_pose: bool = item[0] in SCOOTERS and item.size() == 3 and valid_scooter_pose(item[2])
 				if item[0] in SCOOTERS and (key.w != 1 or story_of(Vector2i(key.y,key.z)) != 0):
+					save_ok = false
+					continue
+				if item[0] in RAMP_RISE and (key.w != 1 or story_of(Vector2i(key.y,key.z)) != 0 or item[1] not in [0,1,2,3]):
 					save_ok = false
 					continue
 				var festive_tree: bool = item[0] == Christmas.TREE and item.size() == 3 and Christmas.valid_lights(item[2])
@@ -514,7 +574,7 @@ func read_layout(cfg: ConfigFile, err: Error) -> void:
 					if not correct_layer or (item.size() == 3 and not Signs.valid_custom_design(item[2])):
 						save_ok = false
 						continue
-				elif item.size() == 3 and not (scooter_pose or named_sign or sized_rug or tuned_light or festive_tree or gate_state or split_wall or finished_window or (item[0] in PERSISTENT_PIECES and item[2] is String) or (item[0] == "Register" and item[2] is int) or (item[0] in WIDENABLE_FIXTURES and item[2] == "wide") or (key.w == 1 and wide_tv(item))):
+				elif item.size() == 3 and not (scooter_pose or named_sign or sized_rug or tuned_light or mixed_slime or festive_tree or gate_state or split_wall or finished_window or (item[0] in PERSISTENT_PIECES and item[2] is String) or (item[0] == "Register" and item[2] is int) or (item[0] in WIDENABLE_FIXTURES and item[2] == "wide") or (key.w == 1 and wide_tv(item))):
 					save_ok = false
 					continue
 				var at := Vector4i(0,key.y+8*key.x,key.z,key.w)
@@ -573,8 +633,77 @@ func read_layout(cfg: ConfigFile, err: Error) -> void:
 	if err == OK and not cfg.has_section_key("world","building_shapes"):
 		adopt_legacy_bedrooms()
 	venue_boundaries = capture_venue_boundaries(pieces,structures,venue_boundaries)
+	if err == OK and not cfg.has_section_key("world","slime_furnishings"):
+		upgrade_slime_templates()
+	if err == OK and not cfg.has_section_key("world","gym_instructor_mats"):
+		upgrade_gym_mats()
 	upgrade_bakery_templates(legacy_bread_displays)
 	redraw(true)
+
+func upgrade_gym_mats() -> void:
+	var occupied := {}
+	for key: Vector4i in pieces:
+		if key.w == 1:
+			for tile in cells(key,pieces[key]):
+				occupied[tile] = true
+	for id: String in structures:
+		if structures[id].type != Facilities.GYM:
+			continue
+		var interior: Dictionary = venue_boundaries.get(id,{}).get("tiles",{})
+		var rack: Vector2i = structures[id].cell
+		var has_mat := false
+		for tile: Vector2i in interior:
+			var kind: String = pieces.get(Vector4i(0,tile.x,tile.y,1),[""])[0]
+			if kind == Facilities.INSTRUCTOR_MAT:
+				has_mat = true
+				break
+			if kind == "Weights rack":
+				rack = tile
+		if has_mat:
+			continue
+		var best_distance := INF
+		var best := rack
+		for tile: Vector2i in interior:
+			if occupied.has(tile) or not floor_at(pieces,tile):
+				continue
+			if STEPS.any(func(step): return pieces.get(edge_key(tile,tile+step),[""])[0] in WALKTHROUGH_DOORS):
+				continue
+			var distance := tile.distance_squared_to(rack)
+			if distance < best_distance:
+				best_distance = distance
+				best = tile
+		if best_distance < INF:
+			pieces[Vector4i(0,best.x,best.y,1)] = [Facilities.INSTRUCTOR_MAT,0]
+			occupied[best] = true
+
+func upgrade_slime_templates() -> void:
+	var occupied := {}
+	for key: Vector4i in pieces:
+		if key.w == 1:
+			for tile in cells(key,pieces[key]): occupied[tile] = true
+	for id in structures:
+		if structures[id].type != Facilities.SLIME: continue
+		var interior: Dictionary = venue_boundaries.get(id,{}).get("tiles",{})
+		for corner: Vector2i in interior:
+			var bench: Array = pieces.get(Vector4i(0,corner.x,corner.y,1),[])
+			if bench.is_empty() or bench[0] != Facilities.SLIME_BENCH: continue
+			var forward := front_step(bench[1])
+			var right := Vector2i(forward.y,-forward.x)
+			var other := corner+3*right+forward
+			if pieces.get(Vector4i(0,other.x,other.y,1)) != bench: continue
+			for fixture: Array in SLIME_LAYOUT:
+				var pos: Vector2i = corner+right*fixture[1].x+forward*fixture[1].y
+				var turn := posmod(bench[1]+(fixture[2] if fixture.size() == 3 else 0),4)
+				var access := pos+front_step(turn)
+				if interior.has(pos) and interior.has(access) and not occupied.has(pos) and not occupied.has(access) and not pieces.has(edge_key(pos,access)):
+					pieces[Vector4i(0,pos.x,pos.y,1)] = [fixture[0],turn]
+					occupied[pos] = true
+			for cell: Vector2i in interior:
+				for direction: Vector2i in STEPS:
+					if interior.has(cell+direction): continue
+					var key := edge_key(cell,cell+direction)
+					if pieces.get(key) == ["Mint wall",0]: pieces[key] = ["Slime droplets",0]
+			break
 
 func upgrade_bakery_templates(displays: Array[Vector4i]) -> void:
 	if displays.is_empty():
@@ -720,7 +849,7 @@ static func indoor_areas(layout: Dictionary, sites: Dictionary) -> Dictionary:
 	var doors: Array[Vector4i] = []
 	var lifts: Array[Vector4i] = []
 	for key: Vector4i in layout:
-		if layout[key][0] in Cottage.DOORS:
+		if layout[key][0] in WALKTHROUGH_DOORS:
 			doors.append(key)
 		elif layout[key][0] == PRIVATE_LIFT:
 			var cell := Vector2i(key.y,key.z)
@@ -792,6 +921,9 @@ func roof_at(story: int) -> Dictionary:
 		roof_footprints[story] = roof_footprint(pieces,story)
 	return roof_footprints[story]
 
+func ceiling_y(cell: Vector2i) -> float:
+	return play_ceiling_heights[cell]
+
 func exterior_side(key: Vector4i) -> int:
 	var cell := Vector2i(key.y,key.z)
 	var across := Vector2i.RIGHT if key.w%2 == 0 else Vector2i.DOWN
@@ -806,6 +938,10 @@ func facade_detail(key: Vector4i) -> int:
 
 func piece_rise(key: Vector4i, item: String) -> float:
 	var cell := Vector2i(key.y,key.z)
+	if item in Landscape.MEADOW + Landscape.PATH_EDGING:
+		if pieces.get(Vector4i(0,cell.x,cell.y,0),[""])[0] in OUTDOOR_SURFACES:
+			return .078
+		return .042 if sidewalks.has(cell) else 0.0
 	if story_of(cell) != 0 or item in FARM_EDGES or (key.w == 0 and item not in FLOOR_FINISHES):
 		return 0.0
 	var inside := roof_at(0)
@@ -823,7 +959,7 @@ func walking_rise(at: Vector3) -> float:
 		return Cottage.RISE
 	for direction: Vector2i in STEPS:
 		var neighbor := cell+direction
-		if not inside.has(neighbor) or pieces.get(edge_key(cell,neighbor),[""])[0] not in Cottage.DOORS:
+		if not inside.has(neighbor) or pieces.get(edge_key(cell,neighbor),[""])[0] not in WALKTHROUGH_DOORS:
 			continue
 		var offset := at-center(cell)
 		var toward := Vector3(direction.x,0,direction.y)
@@ -833,6 +969,9 @@ func walking_rise(at: Vector3) -> float:
 
 func rebuild_roofs() -> void:
 	clear(roofs)
+	for layer in play_wall_tops:
+		clear(layer)
+	play_wall_finishes.clear()
 	roof_for_cell.clear()
 	roofed_nodes.clear()
 	planter_cells.clear()
@@ -885,6 +1024,7 @@ func rebuild_roofs() -> void:
 			roof.name = "BuildingRoof"
 			roofs.add_child(roof)
 			roof.position = center(start)+Vector3((size.x-STEP)*.5,1.22+(Cottage.RISE if story == 0 else 0.0),(size.y-STEP)*.5)
+			roof.set_meta("town_height",roof.position.y)
 			var cottage: bool = width*depth > 2 and types.get(group,Facilities.HOME) in [Facilities.HOME,BLANK_ROOM]
 			var side_gable: bool = end_gables.get(group,width > depth) if cottage else width > depth
 			var palette := ["879578","c78676","78899e","a8767e","bb946e"]
@@ -895,17 +1035,28 @@ func rebuild_roofs() -> void:
 					var tile := start+Vector2i(x,z)
 					remaining.erase(tile)
 					roof_for_cell[tile] = roof
+	rebuild_play_ceilings(areas.enclosed)
+	for cell: Vector2i in roof_for_cell:
+		var roof: Node3D = roof_for_cell[cell]
+		roof.set_meta("play_height",maxf(roof.get_meta("play_height",0.0),ceiling_y(cell)+PLAY_ROOF_OFFSET))
+	position_play_roofs()
+	play_ceiling_lights.clear()
 	for key: Vector4i in nodes:
 		var node: Node3D = nodes[key]
 		var cell := Vector2i(key.y,key.z)
+		if key.w == CEILING_LAYER:
+			play_ceiling_lights[cell] = node
 		var covered := key.w != 0 and roof_for_cell.has(cell)
 		if is_wall_layer(key):
 			var across := Vector2i.RIGHT if key.w%2 == 0 else Vector2i.DOWN
 			covered = covered and roof_for_cell.has(cell-across)
+			var top: float = maxf(play_ceiling_heights.get(cell,0.0),play_ceiling_heights.get(cell-across,0.0))
+			if key.w in [2,3] and top > 0.0:
+				add_play_wall_top(key,node,top)
 		node.set_meta("under_roof",covered)
 		if covered:
 			roofed_nodes.append(key)
-		if pieces[key][0] in Cottage.DOORS:
+		if node.has_node("CottageDoorLeaf"):
 			var side := exterior_side(key)
 			cottage_doors[key] = 1 if side == 0 else side
 		var planter := node.get_node_or_null("FlowerPlanter") as Node3D
@@ -914,6 +1065,95 @@ func rebuild_roofs() -> void:
 			var face := exterior_side(key)
 			var outside := cell if face > 0 else cell-across
 			planter_cells[key] = {"key":key,"at":outside,"face":face,"target":planter}
+	position_play_ceiling_lights()
+
+func rebuild_play_ceilings(enclosed: Dictionary) -> void:
+	var rooms_below_floors := {}
+	for cell: Vector2i in roof_for_cell:
+		if floor_at(pieces,cell+STORY_OFFSET):
+			rooms_below_floors[enclosed.get(cell,[cell])[0]] = true
+	play_ceiling_heights.clear()
+	var ceiling_tiles := play_ceilings.multimesh
+	ceiling_tiles.instance_count = roof_for_cell.size()
+	var underside := Basis(Vector3.RIGHT,PI)
+	var tile_index := 0
+	for cell: Vector2i in roof_for_cell:
+		var at := center(cell)
+		var rise := Cottage.RISE if story_of(cell) == 0 else 0.0
+		var height := HIGH_CEILING+rise
+		if rooms_below_floors.has(enclosed.get(cell,[cell])[0]):
+			height = minf(CEILING_SURFACE+rise,STORY_HEIGHT-.09)
+		at.y += height
+		play_ceiling_heights[cell] = at.y
+		ceiling_tiles.set_instance_transform(tile_index,Transform3D(underside,at))
+		tile_index += 1
+	for cell: Vector2i in play_ceiling_heights:
+		var height := ceiling_y(cell)
+		var story := story_of(cell)
+		if height-story*STORY_HEIGHT < STORY_HEIGHT \
+				or is_equal_approx(play_ceiling_heights.get(cell-Vector2i.RIGHT,0.0),height):
+			continue
+		var end := cell+Vector2i.RIGHT
+		while is_equal_approx(play_ceiling_heights.get(end,0.0),height):
+			end += Vector2i.RIGHT
+		var length := (end.x-cell.x)*STEP
+		var at := center(cell)+Vector3((length-STEP)*.5,0,STEP*.25)
+		at.y = height-CEILING_BEAM_DEPTH*.43
+		var beam := MeshInstance3D.new()
+		beam.mesh = Cottage.ceiling_beam
+		beam.position = at
+		beam.scale = Vector3(length+.02,CEILING_BEAM_DEPTH,.18)
+		beam.layers = INDOOR_LIGHT_LAYER | DAYLIT_ROOM_LAYER
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		play_wall_tops[story].add_child(beam)
+
+func add_play_wall_top(key: Vector4i, wall: Node3D, top_y: float) -> void:
+	var item: Array = pieces[key]
+	if item[0] not in OPENINGS and not is_wall_finish(item[0]):
+		return
+	var base := STORY_HEIGHT if wall_has_upper(key) else (1.14 if item[0] in DOORS else .92)
+	var height := top_y+.025-wall.position.y-base
+	var finish := wall_finish(matching_window_wall(key) if item[0] in DOORS else item,1)
+	var color := wall_color(finish)
+	var layer := play_wall_tops[story_of(Vector2i(key.y,key.z))]
+	var parts: Array[MeshInstance3D] = []
+	if height > 0.0:
+		var top := Art.box(layer,wall.position+Vector3.UP*(base+height*.5),Vector3(STEP,height,.09),color)
+		top.rotation = wall.rotation
+		parts.append(top)
+	if item[0] in Cottage.DOORS or item[0] == Cottage.HONEYWOOD_ARCH:
+		var cottage: bool = item[0] in Cottage.DOORS
+		var arch := Cottage.door_spandrel(layer,.75 if cottage else .82,Vector2(.382,.382) if cottage else Vector2(.396,.31),color)
+		arch.transform = wall.transform
+		parts.append(arch)
+	for mesh in parts:
+		mesh.material_override = Art.clay_material(color)
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	play_wall_finishes[key] = parts
+
+func show_play_roofs(showing: bool) -> void:
+	if play_roofs_visible == showing:
+		return
+	play_roofs_visible = showing
+	roofs.visible = roofs_visible or showing
+	play_ceilings.visible = showing
+	for layer in play_wall_tops:
+		layer.visible = showing
+	position_play_roofs()
+	position_play_ceiling_lights()
+	update_roof_alerts()
+	if visible_story >= 0:
+		update_story_visibility()
+
+func position_play_roofs() -> void:
+	for roof: Node3D in roofs.get_children():
+		roof.position.y = roof.get_meta("play_height" if play_roofs_visible else "town_height")
+
+func position_play_ceiling_lights() -> void:
+	for cell: Vector2i in play_ceiling_lights:
+		var lamp := play_ceiling_lights[cell]
+		var normal_height: float = center(cell).y+CEILING_HEIGHT+lamp.get_meta("building_rise",0.0)
+		lamp.position.y = ceiling_y(cell)-.04 if play_roofs_visible and play_ceiling_heights.has(cell) else normal_height
 
 func animate_cottage_doors(people: Array, delta: float) -> void:
 	for key: Vector4i in cottage_doors:
@@ -932,11 +1172,11 @@ func show_roofs(showing: bool) -> void:
 	if roofs_visible == showing:
 		return
 	roofs_visible = showing
-	roofs.visible = showing
+	roofs.visible = showing or play_roofs_visible
 	for key in roofed_nodes:
 		update_piece_visibility(key)
 	for plate: Node3D in sushi_plates.get_children():
-		plate.visible = not showing and (visible_story < 0 or story_at(plate.position.y) <= visible_story)
+		update_sushi_plate_visibility(plate)
 
 func update_roof_alerts() -> void:
 	var alerts := {}
@@ -959,7 +1199,7 @@ func update_roof_alerts() -> void:
 				icon = active[alert].duplicate()
 				roof.add_child(icon)
 			if icon != null:
-				icon.visible = active.has(alert)
+				icon.visible = active.has(alert) and not play_roofs_visible
 				icon.position = Vector3(.42 if alert == &"UnreachableWarning" and active.size() > 1 else 0.0,
 					roof.get_meta("peak")+.34,0)
 
@@ -1106,8 +1346,11 @@ func aim(world: Vector3, toward_camera := Vector3.ZERO, dragged_rug_size := Vect
 		return
 	if tool in OPENINGS and not can_place_opening(target):
 		target = NONE
-		status = "Choose two adjoining walls directly beside the road" if tool == Facilities.ROLLER_DOOR else (
-			"Choose a wall or window" if tool in WINDOWS else "Place a %s on an existing wall" % tool.to_lower())
+		if tool in PASSAGEWAYS:
+			status = "Choose a partition between indoor spaces"
+		else:
+			status = "Choose two adjoining walls directly beside the road" if tool == Facilities.ROLLER_DOOR else (
+				"Choose a wall or window" if tool in WINDOWS else "Place a %s on an existing wall" % tool.to_lower())
 		return
 	if tool in OPENINGS:
 		aim_opening(target)
@@ -1137,8 +1380,18 @@ func aim(world: Vector3, toward_camera := Vector3.ZERO, dragged_rug_size := Vect
 		if not reason.is_empty():
 			block_footprint(reason)
 			return
+	if tool == SCOOTER_RAMP:
+		var join := scooter_ramp_join(target,turns)
+		if not join.is_empty():
+			draw_footprint_tile(Vector2i(join.neighbor.y,join.neighbor.z),Color("6be4ae"))
+			draw_piece(preview,join.anchor,join.item,true)
+			update_move_visibility()
+			status = "Preview · Join into a long scooter ramp"
+			return
 	if layer == COUNTERTOP_LAYER:
 		item[1] = posmod(turns+support[1],4)
+		if moving and tool == Toys.SLIME and pieces[source_key].size() == 3:
+			item.append(pieces[source_key][2])
 		item.append(surface_offset(support[0],support[1]))
 	elif moving and source_key.w == COUNTERTOP_LAYER and layer == 1:
 		item[1] = posmod(turns+pieces[source_key-COUNTERTOP_OFFSET][1],4)
@@ -1148,8 +1401,8 @@ func aim(world: Vector3, toward_camera := Vector3.ZERO, dragged_rug_size := Vect
 		var carries_item := moving and source_key.w == 1 and pieces.has(source_key+COUNTERTOP_OFFSET)
 		if tool in Facilities.COUNTERS:
 			item.append(piece_connections(target,turns,Facilities.COUNTERS,source_key))
-		elif tool == Landscape.HEDGE:
-			item.append(piece_connections(target,turns,[Landscape.HEDGE],source_key))
+		elif tool in Landscape.JOINED_BEDS + [Landscape.HEDGE,Facilities.CROP_BED]:
+			item.append(piece_connections(target,turns,[tool],source_key))
 		elif tool in ["Café table","Dining table"]:
 			item.append(carries_item)
 		elif tool in Signs.GROUND_CUSTOM:
@@ -1406,12 +1659,17 @@ func rotate_in_place() -> void:
 	if key.w == 1 and pieces.has(key+COUNTERTOP_OFFSET):
 		next[key+COUNTERTOP_OFFSET] = moved_surface_item(item[1])
 	var merged := merge_tv(next,key) if item[0] in Facilities.TVS else NONE
+	if item[0] == SCOOTER_RAMP:
+		merged = merge_scooter_ramps(next,key)
 	var rotated := key if merged == NONE else merged
 	var keep_tool := not tool_before_grab.is_empty()
 	apply(next)
 	if pieces.get(rotated) == next[rotated]:
 		grab(rotated,keep_tool)
-		status = "%s · %d°" % [tool,turns*90] if merged == NONE else "Combined into a larger TV"
+		if merged == NONE:
+			status = "%s · %d°" % [tool,turns*90]
+		else:
+			status = "Joined into a long scooter ramp" if item[0] == SCOOTER_RAMP else "Combined into a larger TV"
 
 static func style_family(style: String) -> Array:
 	if EntranceSigns.designs.has(style):
@@ -1440,6 +1698,27 @@ func replace_style(key: Vector4i, style: String) -> void:
 	var next := pieces.duplicate()
 	next[key] = item
 	apply(next)
+
+func add_slime_mix_in(key: Vector4i, kind: String) -> bool:
+	var item: Array = pieces.get(key,[""]).duplicate(true)
+	if key.w != COUNTERTOP_LAYER or item[0] != Toys.SLIME or kind not in Toys.MIX_INS:
+		return false
+	var recipe: Array = item[2] if item.size() == 3 else []
+	if recipe.count(kind) >= Toys.MAX_BATCHES: return false
+	recipe.append(kind)
+	var next := pieces.duplicate()
+	next[key] = [item[0],item[1],recipe]
+	if not save_current_layout(next,unpowered_fixtures):
+		return false
+	pieces = next
+	var pot: Node3D = nodes[key]
+	pot.set_meta("piece",rendered_piece(key))
+	var mix := pot.get_node("Toy/MixIns") as Node3D
+	Toys.add_mix_in(mix,kind)
+	var layers: int = pot.get_node("Toy").get_child(0).layers
+	for mesh: MeshInstance3D in mix.get_child(-1).find_children("*","MeshInstance3D",true,false):
+		mesh.layers = layers
+	return true
 
 func set_bedding(key: Vector4i, bedding: String) -> bool:
 	var previous: Array = pieces.get(key,[""])
@@ -1618,6 +1897,7 @@ func preview_fill(start: Vector4i, toward_face := Vector3.ZERO) -> void:
 	if is_wall_finish(tool) and start.w in [4,5]:
 		start.w -= 2
 	var finish: String = pieces.get(start,["",0])[0]
+	var border_fill := start.w == 0 and tool in OUTDOOR_SURFACES and road_border.has(Vector2i(start.y,start.z))
 	if is_wall_layer(start):
 		var valid_finish := finish in FENCES if tool in FENCES else is_paintable_wall(start)
 		if not valid_finish:
@@ -1626,7 +1906,12 @@ func preview_fill(start: Vector4i, toward_face := Vector3.ZERO) -> void:
 	if finish in STREETS:
 		status = "Choose grass or flooring to fill"
 		return
-	if start.w == 0:
+	if border_fill:
+		fill_road_border(Vector2i(start.y,start.z))
+		if stroke.is_empty():
+			status = "Choose an editable tile on the road border"
+			return
+	elif start.w == 0:
 		stroke.append(start)
 		var visited := {start:true}
 		var yard := ""
@@ -1668,13 +1953,34 @@ func preview_fill(start: Vector4i, toward_face := Vector3.ZERO) -> void:
 		status = "Choose a wall on the room perimeter"
 		return
 	target = start if start in stroke else stroke[0]
+	var painting := {}
+	if tool in SOFT_PATHS:
+		for key in stroke:
+			painting[key] = tool
 	for key in stroke:
 		if wall_paint_sides.has(key):
 			preview_wall_paint(key,wall_paint_sides[key])
 		else:
-			draw_piece(preview,key,[tool,0],true)
+			var item := [tool,0]
+			draw_piece(preview,key,path_visual(key,item,painting) if not painting.is_empty() else item,true)
 	var sections := "fence sections" if tool in FENCES else "wall faces"
-	status = "Fill preview · %d %s" % [stroke.size(),"tiles" if start.w == 0 else sections]
+	var label := "road border tiles" if border_fill else ("tiles" if start.w == 0 else sections)
+	status = "Fill preview · %d %s" % [stroke.size(),label]
+
+func fill_road_border(start: Vector2i) -> void:
+	var queue: Array[Vector2i] = [start]
+	var visited := {start:true}
+	var item := [tool,turns]
+	for cell in queue:
+		var key := Vector4i(0,cell.x,cell.y,0)
+		if not ground_accepts(cell) or (placement_scope_error.is_valid() and not placement_scope_error.call(key,item).is_empty()):
+			continue
+		stroke.append(key)
+		for direction: Vector2i in STEPS:
+			var next := cell+direction
+			if road_border.has(next) and not visited.has(next) and not pieces.has(edge_key(cell,next)):
+				visited[next] = true
+				queue.append(next)
 
 func fill_room_walls(start: Vector4i, toward_face: Vector3) -> void:
 	var cell := Vector2i(start.y,start.z)
@@ -1757,7 +2063,7 @@ func sample_finish(key: Vector4i, toward_face: Vector3) -> String:
 	if key.w in [4,5]:
 		key.w -= 2
 	var item: Array = pieces.get(key,[""])
-	if key.w == 0 and item[0] in FLOOR_FINISHES + OUTDOOR_PATHS:
+	if key.w == 0 and (item[0] in FLOOR_FINISHES or item[0] in OUTDOOR_SURFACES):
 		return item[0]
 	if key.w in [2,3]:
 		var face := wall_face_toward(key,toward_face)
@@ -2089,16 +2395,34 @@ func paint_area(first: Vector3, last: Vector3) -> void:
 		return
 	var bounds := story_bounds(story_at(first.y))
 	var end := cell_at(last).clamp(bounds.position,bounds.end-Vector2i.ONE)
-	var x2 := end.x
-	var z2 := end.y
+	var planting := tool in Landscape.WILDFLOWERS
+	var item := [tool,turns]
+	var painting := {}
 	clear(preview)
-	for x in range(mini(target.y,x2),maxi(target.y,x2)+1):
-		for z in range(mini(target.z,z2),maxi(target.z,z2)+1):
-			if not ground_accepts(Vector2i(x,z)):
+	for x in range(mini(target.y,end.x),maxi(target.y,end.x)+1):
+		for z in range(mini(target.z,end.y),maxi(target.z,end.y)+1):
+			var key := Vector4i(0,x,z,target.w)
+			if planting:
+				if pieces.get(key,[""])[0] not in [""] + Landscape.WILDFLOWERS or not placement_error(key,item).is_empty():
+					continue
+				painting[key] = tool
+			elif not ground_accepts(Vector2i(x,z)):
 				continue
-			var key := Vector4i(0,x,z,0)
+			if tool in SOFT_PATHS:
+				painting[key] = tool
 			stroke.append(key)
-			draw_piece(preview,key,[tool,0],true)
+	if planting and not painting.has(target):
+		target = NONE
+		stroke.clear()
+		status = "Start on clear ground or wildflowers"
+		return
+	for key: Vector4i in stroke:
+		var visual := item
+		if planting:
+			visual = item + [meadow_neighbors(Vector2i(key.y,key.z),painting)]
+		elif tool in SOFT_PATHS:
+			visual = path_visual(key,item,painting)
+		draw_piece(preview,key,visual,true)
 	status = "Preview · %d tiles" % stroke.size()
 
 func start_road(world: Vector3) -> void:
@@ -2218,7 +2542,7 @@ func cells(key: Vector4i, item: Array) -> Array[Vector2i]:
 			for x in size.x:
 				if x != 0 or y != 0:
 					result.append(start+side*x+forward*y)
-	elif item[0] == Facilities.LONG_CAFE_TABLE or item[0] in Facilities.BEDS or (item[0] == Facilities.EXAM_TABLE and item.size() == 3):
+	elif item[0] in [Facilities.LONG_CAFE_TABLE,LONG_SCOOTER_RAMP] or item[0] in Facilities.BEDS or (item[0] == Facilities.EXAM_TABLE and item.size() == 3):
 		result.append(start+forward)
 	elif item[0] == Facilities.SQUARE_CAFE_TABLE or (item[0] == "Kiln" and item.size() == 3):
 		result.append_array([start+side,start+forward,start+side+forward])
@@ -2235,7 +2559,7 @@ func cells(key: Vector4i, item: Array) -> Array[Vector2i]:
 	return result
 
 static func supports_surface_item(support: String, item: String) -> bool:
-	if item == Facilities.FERN or item in Facilities.LIGHTS:
+	if item == Facilities.FERN or item in Facilities.LIGHTS + Toys.ITEMS:
 		return support in Facilities.COUNTERS or Facilities.TABLETOP_HEIGHTS.has(Facilities.fixture_kind(support)) or (support in Facilities.BENCHES and item in Facilities.LIGHTS)
 	return item in Facilities.COUNTERTOP_FIXTURES and support in Facilities.COUNTERS
 
@@ -2284,9 +2608,13 @@ func fit_error(key: Vector4i, item: Array, ignored_piece: Vector4i) -> String:
 			return "Choose a floor tile in an enclosed room"
 		return "This tile already has a ceiling light" if pieces.has(key) and key != ignored_piece else ""
 	var entrance_sign := EntranceSigns.designs.has(item[0])
-	if item[0] in Landscape.NATURAL and (story_of(tile) > 0 or enclosed_rooms.has(tile) or sidewalks.has(tile)
-			or pieces.has(Vector4i(0,tile.x,tile.y,0))):
-		return "Place this on open grass"
+	var ground: String = pieces.get(Vector4i(0,tile.x,tile.y,0),[""])[0]
+	if item[0] == Landscape.LILY_PADS:
+		return "" if ground == "Water" else "Place lily pads on water"
+	if item[0] in Landscape.NATURAL and (story_of(tile) > 0 or enclosed_rooms.has(tile)
+			or (sidewalks.has(tile) and item[0] not in Landscape.PATH_EDGING)
+			or (not ground.is_empty() and ground not in OUTDOOR_SURFACES)):
+		return "Place this on outdoor ground"
 	if key.w == 1 and entrance_sign and (story_of(tile) > 0 or floor_at(pieces,tile)):
 		return "Place this sign outdoors beside the path"
 	if item[0] == Signs.A_FRAME:
@@ -2302,9 +2630,11 @@ func fit_error(key: Vector4i, item: Array, ignored_piece: Vector4i) -> String:
 		return "Place this sign on dry ground beside the path"
 	if item[0] in LIFTS and not floor_at(pieces,tile):
 		return "Place the lift on a floor tile"
-	if key.w == COUNTERTOP_LAYER or item[0] in Facilities.COUNTERTOP_FIXTURES:
+	if key.w == COUNTERTOP_LAYER or item[0] in Facilities.COUNTERTOP_FIXTURES + Toys.ITEMS:
 		if key.w == COUNTERTOP_LAYER and supports_surface_item(pieces.get(key-COUNTERTOP_OFFSET,[""])[0],item[0]):
 			return "This surface already has %s" % pieces[key][0] if pieces.has(key) and key != ignored_piece else ""
+		if item[0] in Toys.ITEMS:
+			return "Place this toy on a table or counter"
 		return "Place this sink on a kitchen counter" if item[0] in Facilities.COUNTERTOP_SINKS else "Place this appliance on a kitchen bench"
 	var footprint_cells := cells(key,item)
 	if key.w == RUG_LAYER:
@@ -2317,6 +2647,8 @@ func fit_error(key: Vector4i, item: Array, ignored_piece: Vector4i) -> String:
 				return "This rug overlaps %s" % pieces[rug][0]
 		return ""
 	for cell in footprint_cells:
+		if item[0] in RAMP_RISE and (story_of(cell) != 0 or roof_at(0).has(cell)):
+			return "Place the scooter ramp outdoors at ground level"
 		if item[0] in STANDS and (enclosed_rooms.has(cell) or outdoor_areas.values().any(func(area): return area.has(cell))):
 			return "Place this stand outdoors, outside other venues"
 		if not on_board(cell):
@@ -2396,6 +2728,32 @@ func merge_tv(layout: Dictionary, key: Vector4i) -> Vector4i:
 		return anchor
 	return NONE
 
+func scooter_ramp_join(key: Vector4i, turn: int) -> Dictionary:
+	var tile := Vector2i(key.y,key.z)
+	var forward := front_step(turn)
+	var side := Vector2i(forward.y,-forward.x)
+	for step: Vector2i in [forward,-forward,side,-side]:
+		var neighbor := tile+step
+		var other := Vector4i(0,neighbor.x,neighbor.y,1)
+		if other == source_key or pieces.get(other,[]) != [SCOOTER_RAMP,turn] or pieces.has(edge_key(tile,neighbor)) or roof_at(0).has(neighbor):
+			continue
+		var anchor := key if step == forward else other
+		# Across the slope, use the first piece as the base of the longer ramp.
+		var joined_turn := turn if step == forward or step == -forward else posmod(2-STEPS.find(-step),4)
+		var item := [LONG_SCOOTER_RAMP,joined_turn]
+		if not placement_scope_error.is_valid() or placement_scope_error.call(anchor,item).is_empty():
+			return {"anchor":anchor,"neighbor":other,"item":item}
+	return {}
+
+func merge_scooter_ramps(layout: Dictionary, key: Vector4i) -> Vector4i:
+	var join := scooter_ramp_join(key,layout[key][1])
+	if join.is_empty():
+		return NONE
+	layout.erase(key)
+	layout.erase(join.neighbor)
+	layout[join.anchor] = join.item
+	return join.anchor
+
 func commit(type := "", anchor := Vector2i.ZERO) -> String:
 	if moving and is_resizable_edge(source_key):
 		if not room_resize_plan.is_empty():
@@ -2429,7 +2787,6 @@ func commit(type := "", anchor := Vector2i.ZERO) -> String:
 		return ""
 	var next := pieces.duplicate()
 	var merged := NONE
-	var cleared_tiles := {}
 	if tool == "Road":
 		if not road_preview_fits:
 			return ""
@@ -2507,26 +2864,23 @@ func commit(type := "", anchor := Vector2i.ZERO) -> String:
 		next[target] = item
 		if tool in Facilities.TVS:
 			merged = merge_tv(next,target)
+		elif tool == SCOOTER_RAMP:
+			merged = merge_scooter_ramps(next,target)
 		for edge in stroke:
 			next[edge] = [tool,turns]
-		if target.w == 0 and tool in OUTDOOR_SURFACES:
-			for key: Vector4i in [target]+stroke:
-				var tile := Vector2i(key.y,key.z)
-				if clear_landscaping(next,tile):
-					cleared_tiles[tile] = true
 		next.merge(room_floor_preview)
 	if next != pieces:
 		if not type.is_empty():
 			return designate(type,anchor,next)
 		var next_structures := structures
 		if is_wall_finish(tool) and structures.values().any(func(site): return site.type == Facilities.HOME):
-			if pieces.get(target,[""])[0] in [""]+Cottage.DOORS or stroke.any(func(key): return pieces.get(key,[""])[0] in [""]+Cottage.DOORS):
+			if pieces.get(target,[""])[0] in [""]+WALKTHROUGH_DOORS or stroke.any(func(key): return pieces.get(key,[""])[0] in [""]+WALKTHROUGH_DOORS):
 				next_structures = refit_homes(indoor_areas(pieces,structures),next)
-		apply(next,false,next_structures,cleared_tiles)
+		apply(next,false,next_structures)
 		if target.w in [1,RUG_LAYER,CEILING_LAYER,COUNTERTOP_LAYER]:
 			block_footprint(status)
 		if merged != NONE and status == "Saved":
-			status = "Combined into a larger TV"
+			status = "Joined into a long scooter ramp" if tool == SCOOTER_RAMP else "Combined into a larger TV"
 	return ""
 
 func active_custom_sign_design() -> Dictionary:
@@ -2593,7 +2947,16 @@ func can_place_opening(key: Vector4i) -> bool:
 	if tool == Facilities.ROLLER_DOOR:
 		return not roller_pair(key).is_empty()
 	var existing: String = pieces.get(key,[""])[0]
-	return is_wall(key) or (tool in WINDOWS and existing in WINDOWS) or (tool in Cottage.DOORS and existing in Cottage.DOORS)
+	if tool in PASSAGEWAYS:
+		if key.w not in [2,3]:
+			return false
+		var cell := Vector2i(key.y,key.z)
+		var across := Vector2i.RIGHT if key.w == 2 else Vector2i.DOWN
+		var indoors := roof_at(story_of(cell))
+		if not indoors.has(cell) or not indoors.has(cell-across):
+			return false
+	return is_wall(key) or (tool in WINDOWS and existing in WINDOWS) \
+		or (tool in WALKTHROUGH_DOORS and existing in WALKTHROUGH_DOORS)
 
 func is_room_wall(key: Vector4i) -> bool:
 	return key.w in [2,3] and pieces.has(key) and (is_wall_finish(pieces[key][0]) or pieces[key][0] in OPENINGS)
@@ -2621,10 +2984,10 @@ func pick(camera: Camera3D, at: Vector2, story := -1, ignore_move_source := fals
 		if not model.is_visible_in_tree() or (ignore_move_source and is_move_source(key)) or (ignore_ceiling and key.w == CEILING_LAYER) \
 			or (story >= 0 and story_of(Vector2i(key.y,key.z)) != story):
 			continue
-		var present_pile: bool = pieces.get(key,[""])[0] == Christmas.PRESENTS
-		var parts := model.find_children("*","MeshInstance3D",true,false) if props.has(key) or present_pile else model.get_children()
+		var nested_prop: bool = pieces.get(key,[""])[0] in [Christmas.PRESENTS] + Toys.ITEMS
+		var parts := model.find_children("*","MeshInstance3D",true,false) if props.has(key) or nested_prop else model.get_children()
 		for part in parts:
-			if not part is MeshInstance3D or ((present_pile or props.has(key)) and not part.is_visible_in_tree()):
+			if not (part is MeshInstance3D or part is MultiMeshInstance3D) or ((nested_prop or props.has(key)) and not part.is_visible_in_tree()):
 				continue
 			var local: Transform3D = part.global_transform.affine_inverse()
 			var hit = part.get_aabb().intersects_ray(local * origin, local.basis * direction)
@@ -2646,6 +3009,37 @@ func pick(camera: Camera3D, at: Vector2, story := -1, ignore_move_source := fals
 				var road: Vector2i = asphalt[cell]
 				return Vector4i(0,road.x,road.y,0)
 	return result
+
+func play_camera_wall_limit(from: Vector3, to: Vector3, floor_y: float, entrances_only := false) -> float:
+	var a := Vector2(from.x,from.z)
+	var b := Vector2(to.x,to.z)
+	var limit := a.distance_to(b)
+	if limit < .001:
+		return limit
+	var first := cell_at(Vector3(a.x,floor_y,a.y))
+	var last := cell_at(Vector3(b.x,floor_y,b.y))
+	var bounds := Rect2i(first,Vector2i.ONE).expand(last).grow(1)
+	for x in range(bounds.position.x,bounds.end.x):
+		for z in range(bounds.position.y,bounds.end.y):
+			var cell := Vector2i(x,z)
+			var at := center(cell)
+			for layer in [2,3]:
+				var key := Vector4i(0,x,z,layer)
+				if not pieces.has(key):
+					continue
+				var across := Vector2i.RIGHT if layer == 2 else Vector2i.DOWN
+				var roofed := roof_for_cell.has(cell)
+				var other_roofed := roof_for_cell.has(cell-across)
+				if not roofed and not other_roofed:
+					continue
+				if entrances_only and (roofed == other_roofed or pieces[key][0] not in WALKTHROUGH_DOORS):
+					continue
+				var edge := Vector2(at.x,at.z)-Vector2(across)*STEP*.5
+				var half_wall := Vector2(across.y,across.x)*(STEP*.5+.04)
+				var hit = Geometry2D.segment_intersects_segment(a,b,edge-half_wall,edge+half_wall)
+				if hit != null:
+					limit = minf(limit,maxf(.04,a.distance_to(hit)-.14))
+	return limit
 
 func covering_walls(point: Vector3, direction: Vector3, walls: Dictionary) -> void:
 	var story := story_at(point.y)
@@ -2709,10 +3103,15 @@ func update_story_visibility() -> void:
 	for key: Vector4i in nodes:
 		update_piece_visibility(key)
 	for plate: Node3D in sushi_plates.get_children():
-		plate.visible = not roofs_visible and (visible_story < 0 or story_at(plate.position.y) <= visible_story)
+		update_sushi_plate_visibility(plate)
+
+func update_sushi_plate_visibility(plate: Node3D) -> void:
+	plate.visible = not plate.has_meta("claimed_by") and not roofs_visible and (visible_story < 0 or story_of(plate.get_meta("belt_loop")) <= visible_story)
 
 func update_piece_visibility(key: Vector4i) -> void:
 	var above := visible_story >= 0 and story_of(Vector2i(key.y,key.z)) > visible_story
+	if above and play_roofs_visible and is_wall_layer(key) and exterior_side(key) != 0:
+		above = false
 	if roofs_visible and nodes[key].get_meta("under_roof",false):
 		above = true
 	var covered := key.w in [4,5] and lowered_walls.has(key-Vector4i(0,0,0,2))
@@ -2829,7 +3228,7 @@ func highlight(key: Vector4i) -> void:
 func set_outline(key: Vector4i, material: Material) -> void:
 	if nodes.has(key):
 		for part in nodes[key].get_children():
-			if part is MeshInstance3D:
+			if part is MeshInstance3D or part is MultiMeshInstance3D:
 				part.material_overlay = material
 
 func can_grab(key: Vector4i) -> bool:
@@ -3041,9 +3440,13 @@ func apply(next: Dictionary, undoing := false, next_structures = null, room_tile
 	for key: Vector4i in next:
 		if not undoing and key.w == 1:
 			var ground := key-Vector4i(0,0,0,1)
-			if next.has(ground) and (next[key][0] in Landscape.NATURAL
-					or (next[ground] != pieces.get(ground) and next[key] == pieces.get(key)
-						and is_clearable_landscaping(key,pieces))):
+			var surface: String = next.get(ground,[""])[0]
+			var kind: String = next[key][0]
+			if (kind == Landscape.LILY_PADS and surface != "Water") or (
+					not surface.is_empty() and surface not in OUTDOOR_SURFACES
+					and kind != Landscape.LILY_PADS and (kind in Landscape.NATURAL
+						or (next[ground] != pieces.get(ground) and next[key] == pieces.get(key)
+							and is_clearable_landscaping(key,pieces)))):
 				base.erase(key)
 				continue
 		if next[key][0] in [Landscape.ORANGE_TREE] + TRACKED_AMENITIES and next[key].size() == 2:
@@ -3113,6 +3516,8 @@ func save_layout(base: Dictionary, seasonal: Dictionary, sites: Dictionary, swit
 	var cfg := ConfigFile.new()
 	cfg.set_value("world","pieces",base)
 	cfg.set_value("world","building_shapes",true)
+	cfg.set_value("world","slime_furnishings",true)
+	cfg.set_value("world","gym_instructor_mats",true)
 	cfg.set_value("world","christmas",seasonal)
 	cfg.set_value("world","structures",sites)
 	cfg.set_value("world","venue_boundaries",boundaries)
@@ -3853,7 +4258,7 @@ static func template_size(type: String, story: int) -> Vector2i:
 	if type == Facilities.SKATING:
 		return Facilities.SPORTS[type]+Vector2i(0,2)
 	if type in Facilities.SPORTS:
-		return Facilities.SPORTS[type]
+		return Facilities.SPORTS[type]+Vector2i(0,1)
 	var outdoors := type in Facilities.OUTDOOR_VENUES
 	var width := 6 if outdoors or type in Facilities.LEISURE_VENUES + [Facilities.SUSHI] else 4
 	if type == Facilities.GROCERY:
@@ -3928,6 +4333,9 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 					return false
 	var layout := {}
 	if outdoors:
+		if type in Facilities.SPORTS:
+			var booth_row := 0 if type == Facilities.SKATING else depth-1
+			layout[Vector4i(0,0,booth_row,1)] = [Facilities.FITTING_BOOTH,1]
 		match type:
 			Facilities.SKATING:
 				layout[Vector4i(0,1,depth-1,1)] = [Facilities.SKATE_HIRE,2]
@@ -3954,7 +4362,7 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 				layout[Vector4i(0,3,0,1)] = ["Swings",0]
 				layout[Vector4i(0,3,1,1)] = ["Seesaw",0]
 			Facilities.SPRINGS:
-				layout[Vector4i(0,0,0,1)] = [Facilities.CHANGING_BOOTH,0]
+				layout[Vector4i(0,0,0,1)] = [Facilities.FITTING_BOOTH,0]
 				layout[Vector4i(0,0,3,1)] = [Facilities.TOWEL_RACK,0]
 				for x in [2,3,4]:
 					for z in [1,2]:
@@ -4043,6 +4451,7 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 						["Bookshelf",Vector2i(5,0)],["Story rug",Vector2i(4,2)]],
 					Facilities.ARCADE: [["Two-player cabinet",Vector2i(2,1)],["Claw machine",Vector2i(4,1)],
 						[Facilities.MANDARIN_ROLL,Vector2i(5,1)]],
+					Facilities.SLIME: [[Facilities.SLIME_BENCH,Vector2i(3,1)]] + SLIME_LAYOUT,
 					Facilities.POTTERY: [["Kiln",Vector2i.ZERO],["Pottery wheel",Vector2i(2,1)],["Pottery wheel",Vector2i(3,1)],
 						["Pottery worktable",Vector2i(5,3),2],["Pottery shelf",Vector2i(5,0)],[Facilities.CINEMA_BIN,Vector2i(0,3),2]],
 				}
@@ -4104,6 +4513,9 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 				layout[Vector4i(0,3,0,5)] = [Facilities.XRAY_LIGHTBOX,0]
 			else:
 				layout[Vector4i(0,3,0,1)] = [fixtures[1],0]
+				if type == Facilities.GYM:
+					layout[Vector4i(0,1,0,1)] = [Facilities.INSTRUCTOR_MAT,0]
+					layout[Vector4i(0,0,2,1)] = [Facilities.FITTING_BOOTH,1]
 				if type in Facilities.STOCKED_MEAL_VENUES:
 					layout[Vector4i(0,0,2,1)] = ["Fridge",0,new_piece_id()]
 				if type == Facilities.RESTAURANT:
@@ -4111,6 +4523,7 @@ func place_template(next: Dictionary, anchor: Vector2i, type: String, turn := 0,
 					layout[Vector4i(0,3,1,1)] = ["Chair",2]
 					layout[Vector4i(0,1,2,1)] = [Facilities.DRINKS,0]
 					layout[Vector4i(0,1,0,1)] = [Facilities.SERVICE_COUNTER,0]
+					layout[Vector4i(0,3,2,1)] = [Facilities.FITTING_BOOTH,3]
 					if story == 0:
 						layout[Vector4i(0,0,3,1)] = [Facilities.FERN,0]
 	var placed := {}
@@ -4254,7 +4667,7 @@ func clear_recycling_kerb(shoulder: Vector2i, toward_road: Vector2i) -> bool:
 func clear_service_apron(tile: Vector2i, toward_road: Vector2i) -> bool:
 	return (not building_owner_at.has(tile) and construction_occupant_at(tile) == NONE
 		and not pieces.has(edge_key(tile,tile+toward_road))
-		and (sidewalks.has(tile) or pieces.get(Vector4i(0,tile.x,tile.y,0),[""])[0] in OUTDOOR_PATHS))
+		and (road_border.has(tile) or pieces.get(Vector4i(0,tile.x,tile.y,0),[""])[0] in OUTDOOR_PATHS))
 
 func service_shoulder(doorstep: Vector2i, toward_road: Vector2i) -> Variant:
 	if clear_recycling_kerb(doorstep,toward_road):
@@ -4408,6 +4821,7 @@ func redraw(upgrade_fixtures := false) -> void:
 			elif key.w in [4,5] and valid_wall_decor(item[0],pieces.get(key-Vector4i(0,0,0,2),[""])[0]):
 				pieces[key] = item
 	var next_sidewalks := {}
+	road_border.clear()
 	for cell: Vector2i in asphalt:
 		if not road_axes.has(cell) and not shoulder_nodes.has(cell):
 			var corner: Vector2i = rounded_shoulders.get(cell,Vector2i.ZERO)
@@ -4416,8 +4830,12 @@ func redraw(upgrade_fixtures := false) -> void:
 		for x in range(-1,2):
 			for z in range(-1,2):
 				var tile := cell+Vector2i(x,z)
-				if WORLD.has_point(tile) and not asphalt.has(tile) and not pieces.has(Vector4i(0,tile.x,tile.y,0)):
-					next_sidewalks[tile] = true
+				if WORLD.has_point(tile) and not asphalt.has(tile):
+					var finish: String = pieces.get(Vector4i(0,tile.x,tile.y,0),[""])[0]
+					if finish.is_empty() or finish in OUTDOOR_SURFACES:
+						road_border[tile] = true
+						if finish.is_empty():
+							next_sidewalks[tile] = true
 	var rounded_sidewalks := {}
 	for cell: Vector2i in rounded_shoulders:
 		var bend: Vector2i = rounded_shoulders[cell]
@@ -4597,6 +5015,8 @@ func rebuild_room_lighting(enclosed: Dictionary, build_tiles: Array) -> void:
 			if mesh.has_meta("cinema_rubbish"):
 				var litter_tile := cell_at(mesh.global_position)
 				mesh.layers = room_light_layers(litter_tile)
+		for mesh: MeshInstance3D in play_wall_finishes.get(key,[]):
+			mesh.layers = layers
 		var cinema_glow := model.get_node_or_null("CinemaGlow") as SpotLight3D
 		if cinema_glow != null:
 			cinema_glow.light_cull_mask = INDOOR_LIGHT_LAYER
@@ -4845,9 +5265,11 @@ func rebuild_sushi_loops() -> void:
 		for i in loop.size():
 			var tile := loop[i]
 			sushi_loops[tile] = start
-			var middle := center(tile)+Vector3.UP*.83
-			var incoming := (center(loop[posmod(i-1,loop.size())])+center(tile))*.5+Vector3.UP*.83
-			var outgoing := (center(loop[(i+1)%loop.size()])+center(tile))*.5+Vector3.UP*.83
+			var belt: Node3D = nodes[Vector4i(0,tile.x,tile.y,1)]
+			var height := Vector3.UP*(belt.global_position.y-center(tile).y+.767)
+			var middle := center(tile)+height
+			var incoming := (center(loop[posmod(i-1,loop.size())])+center(tile))*.5+height
+			var outgoing := (center(loop[(i+1)%loop.size()])+center(tile))*.5+height
 			for j in 6:
 				var t := float(j)/6
 				curve.add_point(incoming.lerp(middle,t).lerp(middle.lerp(outgoing,t),t))
@@ -4856,6 +5278,7 @@ func rebuild_sushi_loops() -> void:
 		for i in loop.size():
 			var offset := length*i/loop.size()
 			var plate := FacilityArt.sushi_plate(sushi_plates,curve.sample_baked(offset),["eb987d","8ba579","deb26b"][i%3])
+			plate.set_meta("belt_loop",start)
 			var tween := plate.create_tween().set_loops()
 			tween.tween_method(func(distance: float): plate.position = curve.sample_baked(fposmod(distance,length)),
 				offset,offset+length,length/.42)
@@ -4870,17 +5293,21 @@ func rendered_piece(key: Vector4i) -> Array:
 		return item + [surface_offset(support[0],support[1])]
 	if item[0] in Facilities.COUNTERS:
 		return item + [piece_connections(key,item[1],Facilities.COUNTERS)]
-	if item[0] == Landscape.HEDGE:
-		return item + [piece_connections(key,item[1],[Landscape.HEDGE])]
+	if item[0] in Landscape.JOINED_BEDS + [Landscape.HEDGE,Facilities.CROP_BED]:
+		return item + [piece_connections(key,item[1],[item[0]])]
+	if item[0] in Landscape.MEADOW:
+		return item + [meadow_neighbors(Vector2i(key.y,key.z))]
+	if item[0] in Landscape.PATH_EDGING:
+		return item + [edging_sides(Vector2i(key.y,key.z),item[1])]
 	if item[0] in FLAGSTONE_PATHS + GARDEN_EDGES:
-		return item + [path_connections(key)]
+		return path_visual(key,item)
 	if item[0] in ["Water",Facilities.WARM_POOL]:
 		var shores: Array[Vector2i] = []
 		for step: Vector2i in STEPS:
 			var neighbor := key+Vector4i(0,step.x,step.y,0)
 			if pieces.get(neighbor,[""])[0] != item[0]:
 				shores.append(step)
-		return item + [shores]
+		return item + [shores,pieces.get(key+Vector4i(0,0,0,1),[""])[0] == Landscape.LILY_PADS]
 	if item[0] in ["Café table","Dining table"]:
 		return item + [pieces.has(key+COUNTERTOP_OFFSET)]
 	if item[0] in Christmas.WALL_DECOR:
@@ -4894,7 +5321,7 @@ func rendered_piece(key: Vector4i) -> Array:
 	var cell := Vector2i(key.y,key.z)
 	var bend: Vector2i = road_bends.get(cell,Vector2i.ZERO)
 	var inside := cell+bend*2
-	var inner_fillet := bend != Vector2i.ZERO and sidewalks.has(inside) and not occupied_cells.has(inside) and asphalt.has(inside-Vector2i(bend.x,0)) and asphalt.has(inside-Vector2i(0,bend.y))
+	var inner_fillet := bend != Vector2i.ZERO and road_border.has(inside) and not occupied_cells.has(inside) and asphalt.has(inside-Vector2i(bend.x,0)) and asphalt.has(inside-Vector2i(0,bend.y))
 	return ["Crosswalk" if crossings.has(cell) and item[0] == "Crosswalk" else "Road",road_axes[cell],bend,inner_fillet]
 
 func rebuild_movie_screens() -> void:
@@ -4919,13 +5346,54 @@ func adjoining_movie_screen(key: Vector4i, step: Vector4i, item: Array) -> bool:
 
 func piece_connections(key: Vector4i, turn: int, styles: Array, ignored := NONE) -> Array:
 	var cell := Vector2i(key.y,key.z)
+	var tiles: Array[Vector2i] = [cell]
+	if Facilities.CROP_BED in styles:
+		tiles = cells(key,[Facilities.CROP_BED,turn])
 	var connected := []
 	for index in STEPS.size():
-		var neighbor: Vector2i = cell+STEPS[posmod(index-turn,4)]
-		var other := Vector4i(0,neighbor.x,neighbor.y,1)
-		connected.append(other != ignored and pieces.get(other,[""])[0] in styles
-			and not pieces.has(edge_key(cell,neighbor)))
+		var direction: Vector2i = STEPS[posmod(index-turn,4)]
+		var other := NONE
+		var joined := true
+		for tile: Vector2i in tiles:
+			var neighbor := tile+direction
+			if neighbor in tiles:
+				continue
+			var neighbor_key := Vector4i(0,neighbor.x,neighbor.y,1)
+			if tiles.size() > 1:
+				neighbor_key = occupied_cells.get(neighbor,NONE)
+			if neighbor_key == ignored or (other != NONE and neighbor_key != other) \
+					or pieces.get(neighbor_key,[""])[0] not in styles or pieces.has(edge_key(tile,neighbor)):
+				joined = false
+				break
+			other = neighbor_key
+		connected.append(joined)
 	return connected
+
+func meadow_neighbors(cell: Vector2i, planting := {}) -> Array[Vector2i]:
+	var open: Array[Vector2i] = []
+	for x in range(-1,2):
+		for z in range(-1,2):
+			var offset := Vector2i(x,z)
+			if offset == Vector2i.ZERO:
+				continue
+			var next := cell+offset
+			var key := Vector4i(0,next.x,next.y,1)
+			var separated := offset.length_squared() == 1 and pieces.has(edge_key(cell,next))
+			if separated or (not planting.has(key) and pieces.get(key,[""])[0] not in Landscape.MEADOW):
+				open.append(offset)
+	return open
+
+func edging_sides(cell: Vector2i, turn: int) -> Array[Vector2i]:
+	var on_path: bool = sidewalks.has(cell) or pieces.get(Vector4i(0,cell.x,cell.y,0),[""])[0] in OUTDOOR_PATHS
+	var sides: Array[Vector2i] = []
+	for side: Vector2i in STEPS:
+		var next := cell+side
+		var path: bool = sidewalks.has(next) or pieces.get(Vector4i(0,next.x,next.y,0),[""])[0] in OUTDOOR_PATHS
+		if path != on_path and not pieces.has(edge_key(cell,next)):
+			sides.append(side)
+	if sides.is_empty():
+		sides.append(STEPS[posmod(-turn,4)])
+	return sides
 
 func wall_has_upper(key: Vector4i) -> bool:
 	var above := Vector2i(key.y,key.z)+STORY_OFFSET
@@ -4968,7 +5436,7 @@ static func gate_is_open(item: Array) -> bool:
 	# Gates saved before they could close had no state and were always open.
 	return item[0] in GATES and (item.size() < 3 or item[2])
 
-func toggle_gate(key: Vector4i) -> void:
+func toggle_gate(key: Vector4i, reach_delay := 0.0) -> void:
 	var item: Array = pieces.get(key,[""])
 	if item[0] not in GATES:
 		return
@@ -4981,9 +5449,9 @@ func toggle_gate(key: Vector4i) -> void:
 		return
 	var gate: Node3D = nodes[key]
 	set_gate_angle(angle,gate)
-	swing_gate(gate,open)
+	swing_gate(gate,open,reach_delay)
 
-func swing_gate(gate: Node3D, open: bool) -> void:
+func swing_gate(gate: Node3D, open: bool, reach_delay := 0.0) -> void:
 	var barrier := gate.get_node_or_null("GateBody/GateBarrier") as CollisionShape3D
 	if barrier != null:
 		barrier.set_deferred("disabled",open)
@@ -4991,30 +5459,43 @@ func swing_gate(gate: Node3D, open: bool) -> void:
 		gate.get_meta("gate_swing").kill()
 	var swing := gate.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	gate.set_meta("gate_swing",swing)
-	swing.tween_method(set_gate_angle.bind(gate),gate.get_meta("gate_angle"),PI/2 if open else 0.0,.23)
+	swing.tween_method(set_gate_angle.bind(gate),gate.get_meta("gate_angle"),PI/2 if open else 0.0,.23).set_delay(reach_delay)
 
-func path_connections(key: Vector4i) -> Array[Vector2i]:
+func path_visual(key: Vector4i, item: Array, painting := {}) -> Array:
 	var connections: Array[Vector2i] = []
+	var turf := {}
 	var tile := Vector2i(key.y,key.z)
+	var foreground := Vector4i(0,key.y,key.z,1)
+	var manual: bool = pieces.get(foreground,[""])[0] in Landscape.PATH_EDGING
 	for step: Vector2i in STEPS:
 		var neighbor := tile+step
 		var edge: String = pieces.get(edge_key(tile,neighbor),[""])[0]
 		if edge in DOORS:
 			connections.append(step)
 		elif edge.is_empty():
-			var surface: String = pieces.get(Vector4i(0,neighbor.x,neighbor.y,0),[""])[0]
+			var ground := Vector4i(0,neighbor.x,neighbor.y,0)
+			var surface: String = painting.get(ground,pieces.get(ground,[""])[0])
 			if sidewalks.has(neighbor) or (surface != FLOWER_VERGE and surface in OUTDOOR_PATHS):
 				connections.append(step)
-	return connections
+			elif item[0] in SOFT_PATHS and not manual and surface in ["","Grass","Long grass"] \
+					and WORLD.has_point(neighbor) and not asphalt.has(neighbor) and not occupied_cells.has(neighbor) \
+					and not enclosed_rooms.has(neighbor) and pieces.get(ground+Vector4i(0,0,0,1),[""])[0] not in Landscape.PATH_EDGING:
+				turf[step] = -.060 if surface.is_empty() else .016
+	return item + [connections,turf]
 
-func draw_outdoor_surface(parent: Node3D, surface: String, key: Vector4i, connections: Array) -> void:
-	if surface not in FLAGSTONE_PATHS + GARDEN_EDGES:
+func draw_outdoor_surface(parent: Node3D, surface: String, key: Vector4i, connections: Array, turf: Dictionary, ghost: bool) -> void:
+	if surface in TERRAIN:
+		var base := Art.box(parent,Vector3.ZERO,Vector3(STEP,.036,STEP),OUTDOOR_SURFACES[surface])
+		base.material_override = Art.clay_material(OUTDOOR_SURFACES[surface])
+	elif surface not in FLAGSTONE_PATHS + GARDEN_EDGES:
 		Art.box(parent,Vector3.ZERO,Vector3(STEP,.036,STEP),OUTDOOR_SURFACES[surface])
 	match surface:
 		var paving when paving in FLAGSTONE_PATHS:
-			draw_flagstones(parent,surface,Vector2i(key.y,key.z),connections)
+			draw_flagstones(parent,surface,Vector2i(key.y,key.z),connections,turf,ghost)
 		MEADOW_STONES:
 			Landscape.meadow_steps(parent,connections,Vector2i(key.y,key.z))
+			if not turf.is_empty():
+				Landscape.soft_path_edge(parent,Vector2i(key.y,key.z),turf,ghost)
 		FLOWER_VERGE:
 			Landscape.flower_verge(parent,connections,Vector2i(key.y,key.z))
 		"Pavers":
@@ -5032,6 +5513,8 @@ func draw_outdoor_surface(parent: Node3D, surface: String, key: Vector4i, connec
 		"Boardwalk":
 			for plank in 5:
 				Art.box(parent,Vector3(0,.022,(plank-2)*.16),Vector3(.80,.015,.148),"c19a74" if plank%2 == 0 else "cea681")
+		"Long grass":
+			Landscape.meadow(parent,Vector2i(key.y,key.z),-1,[],false)
 		"Gravel":
 			for pebble in 9:
 				var x := -.32+posmod(pebble*13+key.y,19)*.035
@@ -5048,44 +5531,90 @@ func draw_outdoor_surface(parent: Node3D, surface: String, key: Vector4i, connec
 				var piece := Art.box(parent,Vector3(x,.020,z),size,shades[chip%shades.size()])
 				piece.rotation.y = random.randf_range(0.0,TAU)
 
-func draw_flagstones(parent: Node3D, surface: String, salt: Vector2i, connections: Array) -> void:
-	var border := PackedVector3Array()
+func draw_flagstones(parent: Node3D, surface: String, salt: Vector2i, connections: Array, turf: Dictionary, ghost: bool) -> void:
+	var corners: Array[PackedVector2Array] = []
 	var half := STEP*.5
 	for quadrant in 4:
 		var start := quadrant*PI/2.0
 		var signs := Vector2.from_angle(start+PI/4.0).sign()
 		var x := Vector2i(int(signs.x),0)
 		var z := Vector2i(0,int(signs.y))
-		var radius := .155 if x not in connections and z not in connections else .012
+		var radius := .015
+		if x not in connections and z not in connections:
+			radius = .215+posmod(hash(Vector3i(salt.x,salt.y,quadrant)),6)*.012
 		var corner := signs*(half-radius)
-		for point in 5:
-			var edge := corner+Vector2.from_angle(start+point*PI/8.0)*radius
-			border.append(Vector3(edge.x,.018,edge.y))
+		var arc := PackedVector2Array()
+		for point in 7:
+			arc.append(corner+Vector2.from_angle(start+point*PI/12.0)*radius)
+		corners.append(arc)
+	var border := PackedVector3Array()
+	for quadrant in 4:
+		var start_side: Vector2i = STEPS[(quadrant+1)%4]
+		var normal: Vector2i = STEPS[(quadrant+2)%4]
+		var start_height := minf(.014,turf.get(start_side,-.025)+.039)
+		var end_height := minf(.014,turf.get(normal,-.025)+.039)
+		var arc := corners[quadrant]
+		for i in arc.size():
+			var point := arc[i]
+			var height := lerpf(start_height,end_height,smoothstep(0.0,6.0,i))
+			border.append(Vector3(point.x,height,point.y))
+		if not turf.has(normal):
+			continue
+		var first := arc[-1]
+		var last := corners[(quadrant+1)%4][0]
+		for i in range(1,5):
+			var variation := posmod(hash(Vector4i(salt.x,salt.y,quadrant,i)),7)
+			var point := first.lerp(last,i*.20)-Vector2(normal)*(.007+variation*.006)
+			border.append(Vector3(point.x,end_height,point.y))
 	var base := SurfaceTool.new()
 	base.begin(Mesh.PRIMITIVE_TRIANGLES)
 	base.set_smooth_group(-1)
 	for i in border.size():
 		var first := border[i]
 		var second := border[(i+1)%border.size()]
-		var near := first-Vector3.UP*.078
-		var far := second-Vector3.UP*.078
-		for vertex: Vector3 in [Vector3.UP*.018,first,second,near,far,second,near,second,first]:
+		var inner_first := Vector3(first.x*.88,.014,first.z*.88)
+		var inner_second := Vector3(second.x*.88,.014,second.z*.88)
+		var near := Vector3(first.x,-.064,first.z)
+		var far := Vector3(second.x,-.064,second.z)
+		for vertex: Vector3 in [Vector3.UP*.014,inner_first,inner_second,
+				inner_first,first,second,inner_first,second,inner_second,near,far,second,near,second,first]:
 			base.add_vertex(vertex)
 	base.generate_normals()
-	Art.piece(parent,base.commit(),Vector3.ZERO,Vector3.ONE,OUTDOOR_SURFACES[surface]).name = "RoundedPathBase"
+	var mortar := Color(OUTDOOR_SURFACES[surface]).darkened(.13).to_html(false)
+	var path := Art.piece(parent,base.commit(),Vector3.ZERO,Vector3.ONE,mortar)
+	path.material_override = Art.clay_material(mortar)
+	path.name = "RoundedPathBase"
 	var tint: Array = {
 		"Rose flagstones": ["d5ac9d","e1b9a8","c7988a","d7afa5","e0b2a0"],
 		"Moss flagstones": ["b9b395","c4bd9e","a9ac90","c7c1a5","b1ad8d"],
 	}.get(surface,["dcc3a5","e4ceb1","d1b397","e6c4a4","d6bea5"])
-	for row in [-1,1]:
-		for side in [-1,1]:
-			var open_corner := Vector2i(side,0) not in connections and Vector2i(0,row) not in connections
-			var inset := .027 if open_corner else 0.0
-			var offset := .020*(posmod(salt.x+salt.y+row,3)-1)
-			var color: String = tint[posmod(salt.x*7+salt.y*13+row*3+side,tint.size())]
-			var stone := Art.clay_block(parent,Vector3(side*(.194-inset)+offset,.025,row*(.196-inset)),
-				Vector3(.386-inset,.025,.379-inset),color)
-			stone.rotation.y = side*row*.047
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(salt)
+	var seam := rng.randf_range(-.055,.055)
+	for row: int in [-1,1]:
+		var split := rng.randf_range(-.067,.067)
+		for side: int in [-1,1]:
+			var rounded := Vector2i(side,0) not in connections and Vector2i(0,row) not in connections
+			var size := Vector3(.384-side*split,.043+rng.randf_range(-.008,.006),.384-row*seam)
+			var at := Vector3(side*.196+split*.5,.020,row*.196+seam*.5)
+			if turf.has(Vector2i(side,0)):
+				size.x -= .047
+				at.x -= side*.024
+			if turf.has(Vector2i(0,row)):
+				size.z -= .047
+				at.z -= row*.024
+			if rounded:
+				at -= Vector3(side*.024,0,row*.024)
+				size -= Vector3(.017,0,.017)
+			var corner := -1
+			if rounded:
+				corner = (0 if side > 0 else 1) if row > 0 else (3 if side > 0 else 2)
+			var color: String = tint[rng.randi_range(0,tint.size()-1)]
+			Landscape.draw_flagstone(parent,at,size,color,rng.randi_range(0,2),rng.randf_range(-.085,.085),corner)
+
+	if not turf.is_empty():
+		Landscape.soft_path_edge(parent,salt,turf,ghost,border)
+
 
 func draw_fence(n: Node3D, variant: int, gate := false, gate_angle := 0.0) -> void:
 	var color: String = ["b38b5d","975f3d","ead9b5","835e4b"][variant]
@@ -5112,7 +5641,7 @@ func draw_fence(n: Node3D, variant: int, gate := false, gate_angle := 0.0) -> vo
 	if gate:
 		for side in [-1,1]:
 			Art.box(n,Vector3(side*.34,height*.48,0),Vector3(.055,height*.80,.08),color)
-		Art.box(n,Vector3(.30,height*.70,.047),Vector3(.09,.035,.027),"57504a")
+		Art.box(n,Vector3(.30,height*.70,.047),Vector3(.09,.035,.027),"57504a").name = "Latch"
 		for i in range(panel_start,n.get_child_count()):
 			var slat := n.get_child(i) as Node3D
 			slat.set_meta("closed_transform",slat.transform)
@@ -5158,7 +5687,7 @@ static func draw_scooter(scooter: Node3D, style: String) -> void:
 	Art.box(scooter,Vector3(0,SCOOTER_DECK_HEIGHT-.012,-.035),Vector3(deck_width-.05,.024,.64),"46555b")
 	Art.box(scooter,Vector3(0,.62,.41),Vector3(.075,1.04,.075),paint).rotation.x = .15
 	var bars := .48 if style == SPORT_SCOOTER else .62
-	Art.box(scooter,Vector3(0,1.13,.49),Vector3(bars,.07,.075),"37434b")
+	Art.box(scooter,Vector3(0,1.13,.49),Vector3(bars,.07,.075),"37434b").name = "Handlebar"
 	Art.box(scooter,Vector3(0,1.10,.54),Vector3(.13,.075,.035),"fff2c6")
 	Art.box(scooter,Vector3(0,.17,-.412),Vector3(.13,.05,.025),"dd6858")
 	match style:
@@ -5178,6 +5707,22 @@ static func draw_scooter(scooter: Node3D, style: String) -> void:
 			for side: float in [-1.0,1.0]:
 				Art.box(scooter,Vector3(side*.144,.15,-.04),Vector3(.02,.027,.61),"fff2c6")
 
+static func draw_scooter_ramp(parent: Node3D, run: float, rise: float) -> void:
+	var wedge := PrismMesh.new()
+	wedge.left_to_right = 1.0
+	Art.piece(parent,wedge,Vector3(0,rise/2,0),Vector3(run,rise,RAMP_WIDTH),"539987").rotation.y = -PI/2
+	var deck := Node3D.new()
+	deck.position.y = rise/2
+	deck.rotation.x = -atan2(rise,run)
+	parent.add_child(deck)
+	var length := Vector2(run,rise).length()
+	Art.box(deck,Vector3.ZERO,Vector3(RAMP_WIDTH-.06,.028,length),"424f52")
+	for side: float in [-1.0,1.0]:
+		Art.box(deck,Vector3(side*(RAMP_WIDTH/2-.025),.005,0),Vector3(.05,.025,length),"72bca7")
+		for z: float in [-length*.19,length*.12]:
+			Art.box(deck,Vector3(side*.069,.017,z),Vector3(.17,.008,.036),"ffdfa1").rotation.y = side*.55
+	Art.box(deck,Vector3(0,.017,length/2-.043),Vector3(RAMP_WIDTH-.10,.008,.058),"ffdfa1")
+
 func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail := false) -> void:
 	var n := Node3D.new()
 	parent.add_child(n)
@@ -5187,6 +5732,7 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 		cosmetic_candidate_cache.clear()
 		nodes[key] = n
 	var name_: String = item[0]
+	var cell := Vector2i(key.y,key.z)
 	n.position = center(Vector2i(key.y,key.z))+Vector3.UP*(0.0 if name_ in Landscape.NATURAL else .06)
 	var gate_open := gate_is_open(item)
 	var big_tv := wide_tv(item)
@@ -5224,6 +5770,8 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 	var wood := "b88a65"
 	var caption: String = item[2] if item.size() > 2 and item[2] is String else ""
 	match name_:
+		var toy when toy in Toys.ITEMS:
+			Toys.draw(n,toy,item[2] if item.size() > 2 and item[2] is Array else [])
 		var scooter_style when scooter_style in SCOOTERS:
 			n.position.y -= .06
 			if not ghost and not thumbnail and item.size() == 3:
@@ -5233,6 +5781,11 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			if not thumbnail:
 				n.position.y = walking_rise(n.position)
 			draw_scooter(n,scooter_style)
+		var ramp when ramp in RAMP_RISE:
+			n.position.y = center(cell).y+RAMP_BASE
+			if ramp == LONG_SCOOTER_RAMP:
+				n.position += n.basis.z*STEP/2.0
+			draw_scooter_ramp(n,STEP*2.0 if ramp == LONG_SCOOTER_RAMP else STEP,RAMP_RISE[ramp])
 		var custom when custom in Signs.CUSTOM:
 			Signs.draw_custom(n,item)
 		var placard when EntranceSigns.placards.has(placard):
@@ -5304,17 +5857,25 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			if warm and posmod(key.y+key.z,3) != 1:
 				Art.oval(n,Vector3(-.08,height+.004,.13),Vector3(.29,.004,.03),"95ced3")
 			if not ghost:
-				var shores: Array = STEPS if thumbnail else item.back()
+				var shores: Array = STEPS if thumbnail or item.size() < 3 else item[2]
 				for step: Vector2i in shores:
 					Landscape.draw_shore_rocks(n,step,STEP,Vector2i(key.y,key.z),warm)
 				if not warm:
-					Landscape.pond_plants(n,Vector2i(key.y,key.z),shores,height)
+					Landscape.pond_plants(n,cell,shores,height,item.size() < 4 or not item[3])
 				if warm and not thumbnail and (posmod(key.y+key.z,2) == 0 or shores.size() == STEPS.size()):
 					FacilityArt.pool_steam(n,Vector3(.13,height+.025,-.12))
 		var ground when ground in OUTDOOR_SURFACES:
-			var walk_edges: Array = [Vector2i.UP,Vector2i.DOWN] if thumbnail else (
-				item.back() if item.back() is Array else path_connections(key))
-			draw_outdoor_surface(n,ground,key,walk_edges)
+			if ground in FLAGSTONE_PATHS + GARDEN_EDGES:
+				n.rotation.y = 0
+			if ghost:
+				n.position.y += .007
+			var walk_edges: Array = []
+			var turf := {}
+			if ground in FLAGSTONE_PATHS + GARDEN_EDGES:
+				var path := item if item.size() >= 4 else path_visual(key,item)
+				walk_edges = [Vector2i.UP,Vector2i.DOWN] if thumbnail else path[2]
+				turf = {Vector2i.LEFT:-.060,Vector2i.RIGHT:-.060} if thumbnail else path[3]
+			draw_outdoor_surface(n,ground,key,walk_edges,turf,ghost)
 		var floor_name when floor_name in FLOOR_FINISHES:
 			if floor_name in MATERIAL_FLOORS:
 				var material := material_floor_finish(floor_name)
@@ -5362,24 +5923,29 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			Cottage.door(n,door,ghost)
 			if facade != 0 and story_of(Vector2i(key.y,key.z)) == 0:
 				Cottage.steps(n,facade)
+		var passage when passage in PASSAGEWAYS:
+			Cottage.passageway(n,passage,ghost)
 		var lift when lift in LIFTS:
 			var color := "678e99" if lift == LIFT else "ac829e"
-			Art.box(n,Vector3(0,.025,0),Vector3(.70,.07,.70),color)
+			var car := Node3D.new()
+			car.name = "LiftPlatform"
+			n.add_child(car)
+			Art.box(car,Vector3(0,.025,0),Vector3(.70,.07,.70),color)
+			Art.box(car,Vector3(.27,.47,-.08),Vector3(.05,.86,.06),color)
+			Art.box(car,Vector3(.27,.90,-.08),Vector3(.11,.10,.09),"506a6c")
+			Art.box(car,Vector3(.27,.90,-.027),Vector3(.056,.052,.017),"a4dacc").name = "FloorButton"
 			for x in [-.30,.30]:
 				Art.box(n,Vector3(x,.53,-.30),Vector3(.075,1.05,.075),color)
 			Art.box(n,Vector3(0,1.035,-.30),Vector3(.67,.08,.075),color)
-			Art.box(n,Vector3(0,.069,0),Vector3(.12,.018,.36),"fff3dc")
-			Art.box(n,Vector3(0,.069,0),Vector3(.36,.018,.12),"fff3dc")
+			Art.box(car,Vector3(0,.069,0),Vector3(.12,.018,.36),"fff3dc")
+			Art.box(car,Vector3(0,.069,0),Vector3(.36,.018,.12),"fff3dc")
 		var bed when bed in Facilities.BEDS:
 			HomeArt.draw_bed(n,bed,item[3] if item.size() == 4 else "")
 		"Fridge":
-			Art.box(n,Vector3(0,.59,-.028),Vector3(.63,1.18,.51),"b0ccbc")
-			Art.box(n,Vector3(0,.59,.229),Vector3(.51,1.01,.025),"d6eae2")
-			for y in [.35,.62,.88]:
-				Art.box(n,Vector3(0,y,.247),Vector3(.49,.025,.09),"f1f6de")
+			HomeArt.fridge_cabinet(n,.63,1.18,.51,-.028,"b0ccbc")
 			var door := FacilityArt.hinge(n,Vector3(-.31,0,.25),"FridgeDoor")
 			Art.box(door,Vector3(.31,.59,.015),Vector3(.62,1.15,.063),"b0ccbc")
-			Art.box(door,Vector3(.51,.67,.066),Vector3(.055,.29,.05),"eee4c4")
+			Art.box(door,Vector3(.51,.67,.066),Vector3(.055,.29,.05),"eee4c4").name = "Handle"
 		"Mirror":
 			Art.box(n,Vector3(0,.59,0),Vector3(.63,1.18,.13),wood)
 			Art.box(n,Vector3(0,.67,.078),Vector3(.52,.94,.03),"a7ced5")
@@ -5397,7 +5963,7 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 		var display when display in Facilities.GROCERY_DISPLAYS:
 			FacilityArt.draw_grocery_display(n,display)
 		Facilities.CROP_BED:
-			FacilityArt.draw_crop_bed(n)
+			FacilityArt.draw_crop_bed(n,item.back() if item.back() is Array else [])
 		Facilities.SCARECROW:
 			FacilityArt.draw_scarecrow(n)
 		"Register":
@@ -5405,12 +5971,14 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			Art.box(n,Vector3(0,.64,0),Vector3(.70,.08,.57),"f1d6ad")
 			Art.box(n,Vector3(.10,.74,.04),Vector3(.37,.13,.28),"4d6262")
 			Art.box(n,Vector3(.10,.86,-.04),Vector3(.28,.13,.08),"557b78")
+			Art.box(n,Vector3(-.19,.691,.06),Vector3(.18,.018,.22),"566d6f")
+			Art.box(n,Vector3(-.19,.703,.06),Vector3(.15,.005,.016),"e48278")
 		"Trolley return":
 			for side in [-1,1]:
 				Art.box(n,Vector3(side*.33,.32,0),Vector3(.06,.09,.78),"aabbb4")
 				for z in [-.35,.35]:
 					Art.box(n,Vector3(side*.33,.17,z),Vector3(.06,.34,.06),"829990")
-			Art.box(n,Vector3(0,.37,-.35),Vector3(.72,.18,.08),"98af91")
+			Art.box(n,Vector3(-.33,.44,-.23),Vector3(.06,.18,.28),"98af91")
 			for z in [-.16,.16]:
 				Art.box(n,Vector3(0,.20,z),Vector3(.38,.23,.30),"c6d4cd")
 				Art.box(n,Vector3(0,.34,z+.16),Vector3(.43,.06,.06),"d87968")
@@ -5436,6 +6004,19 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			FacilityArt.draw_delivery_drone(n,not ghost and not thumbnail)
 		Landscape.HEDGE:
 			Landscape.draw_hedge(n,STEP,item[2] if item.size() > 2 else [])
+		var bed when bed in Landscape.JOINED_BEDS:
+			Landscape.draw_bed(n,bed,item.back() if item.back() is Array else [])
+		var flowers when flowers in Landscape.MEADOW:
+			n.rotation.y = 0
+			if flowers == Landscape.WILDFLOWER_PATCH:
+				n.position.y -= .06
+			var open: Array = item.back() if item.back() is Array else (STEPS if thumbnail else meadow_neighbors(cell))
+			Landscape.meadow(n,cell,Landscape.MEADOW.find(flowers),open,ghost)
+		var edging when edging in Landscape.PATH_EDGING:
+			n.rotation.y = 0
+			Landscape.draw_path_edging(n,edging,cell,edging_sides(cell,item[1]) if not item.back() is Array else item.back())
+		Landscape.LILY_PADS:
+			Landscape.draw_lilies(n,Vector3(.07,.093,-.05),2+posmod(key.y+key.z,2))
 		var landscape_item when landscape_item in Landscape.ITEMS:
 			Landscape.draw(n,landscape_item,not ghost and not thumbnail)
 			if landscape_item == "Birdhouse" and not ghost and not thumbnail:
@@ -5465,6 +6046,8 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 				for i in range(4):
 					Art.oval(n,Vector3(.03+i*.23,.88,.06),Vector3(.16,.15,.15),"de8a6f" if i%2 == 0 else "91ad6f")
 			elif boba:
+				var bin := FacilityArt.hinge(n,Vector3(-.38,0,.26),"CupBin")
+				FacilityArt.Bins.draw(bin,Facilities.CINEMA_BIN)
 				Art.clay_block(n,FacilityArt.BOBA_WORK+Vector3.DOWN*.10,Vector3(.36,.012,.28),"a5c4b2")
 				FacilityArt.boba_cup(n,Vector3(.65,.92,.08),"d8a4ca")
 				FacilityArt.boba_cup(n,Vector3(.91,.92,.08),"a7c095")
@@ -5488,11 +6071,12 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 			var pond := Art.disc(n,Vector3(.4,.065,.4),Vector3(1.42,.04,1.39),"9dcbd1")
 			if not ghost:
 				pond.material_override = Landscape.pond_water
-			for at in [Vector3(.13,.09,.71),Vector3(.66,.09,.09),Vector3(.79,.09,.29)]:
-				Art.disc(n,at,Vector3(.24,.025,.21),"769c78")
-			Art.oval(n,Vector3(.13,.13,.71),Vector3(.11,.08,.12),"f3c1ca")
+			Landscape.draw_lilies(n,Vector3(.13,.094,.71),2)
+			Landscape.draw_lilies(n,Vector3(.66,.094,.09),1)
 		Facilities.BARBECUE:
 			FacilityArt.barbecue(n,wide_grill)
+		var fixture when fixture in Facilities.SLIME_STATIONS:
+			preload("res://scripts/slime_fixtures.gd").draw(n,fixture)
 		Facilities.SKATE_HIRE,Facilities.RINK_SNACK_BAR:
 			SportsArt.rink_accessory(n,name_)
 		Facilities.BREAD_DISPLAY:
@@ -5516,7 +6100,7 @@ func draw_piece(parent: Node3D,key: Vector4i,item: Array,ghost: bool, thumbnail 
 		if name_ not in OPENINGS:
 			for mesh: MeshInstance3D in n.find_children("*","MeshInstance3D",true,false):
 				mesh.transparency = .42
-	elif not thumbnail and not gate_open and (key.w in [1,2,3] or name_ in ["Water",Facilities.WARM_POOL]) and name_ not in Cottage.DOORS + [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT] + SCOOTERS + Facilities.BINS + LIFTS + Christmas.WALL_DECOR + Landscape.NATURAL:
+	elif not thumbnail and not gate_open and (key.w in [1,2,3] or name_ in ["Water",Facilities.WARM_POOL]) and name_ not in RAMP_RISE and name_ not in WALKTHROUGH_DOORS + [Facilities.PAW_SCALE,Facilities.EXERCISE_MAT,Facilities.INSTRUCTOR_MAT] + SCOOTERS + Facilities.BINS + LIFTS + Christmas.WALL_DECOR + Landscape.NATURAL:
 		var obstacle := StaticBody3D.new()
 		n.add_child(obstacle)
 		var shape := CollisionShape3D.new()

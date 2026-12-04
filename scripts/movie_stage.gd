@@ -8,6 +8,7 @@ const Editor = Movie.Editor
 const Neighborhood = preload("res://scripts/neighborhood.gd")
 const Art = preload("res://scripts/toy_art.gd")
 const Routes = preload("res://scripts/home_routes.gd")
+const Watering = Movie.Format.Watering
 
 var film: Movie
 var camera: Camera3D
@@ -89,6 +90,7 @@ func _actor(id: String) -> Resident:
 	model.set_body_shape(look.shape)
 	model.wear_uniform(look.uniform,look.uniform_extra,look.role,look.style)
 	model.preview_casual(look.casual)
+	model.wear_cape(look.get("cape",model.cape))
 	model.wear_shoes(look.shoes,look.charms)
 	model.set_clinic_sticker(look.sticker)
 	model.wear_jersey(look.jersey)
@@ -183,6 +185,7 @@ func _pose(model: Resident, key: Dictionary, all: Dictionary, seconds: float) ->
 	model.rest_phase = seconds * (11.0 if walking else 2.1)
 	model.blink_clock = seconds+float(absi(hash(model.resident_id))%100)*.028
 	for arm in model.arms:
+		arm.scale = Vector3.ONE
 		arm.rotation = Vector3.ZERO
 	model.animate_walk(walking,0.0)
 	if model.expression != key.get("expression",0):
@@ -204,9 +207,29 @@ func _pose(model: Resident, key: Dictionary, all: Dictionary, seconds: float) ->
 		if toward.length_squared() > .001:
 			model.head_joint.rotation.y = clampf(wrapf(atan2(toward.x,toward.z)-key.yaw,-PI,PI),-.87,.87)
 	var prop: String = key.get("prop","None")
+	if style == Watering.POSE and key.pose_elapsed < Watering.SECONDS and not film.data.set.rain:
+		_prop(model,Watering.POSE)
+		_water_planter(model,props[model.resident_id].node,key.pose_elapsed)
+		return
 	if style == "Hold camera" and prop == "None":
 		prop = "Camera"
 	_prop(model,prop)
+
+func _water_planter(model: Resident, prop: Node3D, elapsed: float) -> void:
+	var facing := Basis(Vector3.UP,model.visual.rotation.y+.38)
+	var expected := model.visual.global_position+facing.z*.80+Vector3.UP*.45
+	var target := Transform3D(facing,expected)
+	var side := -1.0
+	var nearest := .45*.45
+	for slot: Dictionary in editor.planter_cells.values():
+		var box: Node3D = slot.target
+		var outward := box.global_basis.z.normalized()*float(slot.face)
+		var gap := expected.distance_squared_to(box.global_position)
+		if gap < nearest and outward.dot(model.position-box.global_position) >= .48:
+			nearest = gap
+			target = box.global_transform
+			side = float(slot.face)
+	Watering.pose(model,prop,target,side,elapsed)
 
 func _prop(model: Resident, name_: String) -> void:
 	var id := model.resident_id
@@ -216,6 +239,9 @@ func _prop(model: Resident, name_: String) -> void:
 		props[id].node.free()
 		props.erase(id)
 	if name_ == "None":
+		return
+	if name_ == Watering.POSE:
+		props[id] = {"node":Watering.make_prop(model.visual),"label":name_}
 		return
 	var mount := Node3D.new()
 	model.arms[0].get_child(0).add_child(mount)

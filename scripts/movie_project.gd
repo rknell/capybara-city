@@ -25,7 +25,8 @@ static func snapshot_actor(resident: Resident) -> Dictionary:
 		"child":resident.is_child,"shape":resident.body_shape,"fur":resident.fur_pattern,
 		"accents":resident.fur_accents.duplicate(),"clothes":resident.clothes,"extra":resident.extra,
 		"uniform":resident.uniform,"uniform_extra":resident.uniform_extra,"role":resident.uniform_role,
-		"style":resident.uniform_style,"casual":resident.wearing_casual,"shoes":resident.shoes,
+		"style":"" if resident.uniform_style == Resident.NO_WORKWEAR else resident.uniform_style,
+		"casual":resident.wearing_casual or resident.uniform_style == Resident.NO_WORKWEAR,"cape":resident.cape,"shoes":resident.shoes,
 		"charms":resident.croc_charms,"blush":resident.has_blush,"expression":resident.expression,
 		"sticker":resident.clinic_sticker,"swimsuit":resident.wearing_swimsuit,"jersey":resident.sports_jersey,
 		"makeup":resident.makeup_image.save_png_to_buffer() if resident.makeup_image != null else PackedByteArray()}}
@@ -210,6 +211,13 @@ func sample(index: int, frame: int) -> Dictionary:
 	for id in shot.actors:
 		var actor := actor_at(index,local,id)
 		if not actor.is_empty():
+			if actor.pose == Format.Watering.POSE:
+				var keys: Array = shot.actors[id]
+				var start := keys.bsearch_custom(actor.frame,func(key,value): return key.frame < value)
+				while start > 0 and local-int(keys[start].frame) < Format.Watering.SECONDS*FPS \
+						and keys[start-1].get("pose","Stand") == actor.pose:
+					start -= 1
+				actor.pose_elapsed = maxf(0.0,float(local-int(keys[start].frame))/FPS)
 			actors[id] = actor
 	var dialogue := []
 	for cue in shot.dialogue:

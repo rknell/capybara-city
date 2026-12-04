@@ -99,6 +99,8 @@ func run() -> void:
 	var slide := false
 	var through_first := false
 	var caught_photo := false
+	var bat_contacts := false
+	var walked_off := false
 	for frame in 1500:
 		home.sports.tick(.035)
 		if not home.sports.sessions.has(baseball):
@@ -106,11 +108,15 @@ func run() -> void:
 		baseball_events[game.status] = true
 		signalled = signalled or (game.tongue.visible and game.players[(game.turn+1)%4].arms[1].rotation.x < -.55)
 		var runner: Resident = game.players[game.turn]
+		if game.turn != game.strikeout_turn and game.departure < 0.0 and game.status == "Base hit!":
+			bat_contacts = bat_contacts or game.ball.global_position.distance_to(game.bat.to_global(Vector3.UP*.36)) < .17
+		if game.departure > .70: walked_off = true
 		slide = slide or (game.status == "Sliding home!" and runner.visual.rotation.x < -.7)
 		through_first = through_first or (game.status == "Through first!" and (runner.position-game.origin).x > game.Model.FIRST.x+.2)
 		if not caught_photo and game.status == "Sliding home!" and slide:
 			caught_photo = true
 			await photo("baseball")
+	check(bat_contacts and walked_off,"the baseball reaches the bat and the team walks off after the final turn")
 	check(signalled and slide and through_first,"Catcher signals with tongue out and runners overrun first and slide home")
 	for call in ["Strike one","Ball one","Strike two","Strike three!","Safe at home!"]:
 		check(baseball_events.has(call),"Baseball calls "+call)
@@ -141,12 +147,16 @@ func run() -> void:
 	var celebrated := false
 	var midfield := false
 	var passed := false
+	var foot_contact := false
 	var goals := {}
 	for frame in 850:
 		home.sports.tick(.035)
 		if not home.sports.sessions.has(soccer):
 			break
 		passed = passed or "passes" in game.status
+		if game.turn == 0 and absf(game.elapsed-.55) < .04:
+			var toe: Vector3 = game.players[0].legs[1].to_global(Vector3(0,-.23,.12))
+			foot_contact = foot_contact or toe.distance_to(game.ball.global_position) < .17
 		if game.status.begins_with("GOAL!"):
 			goals[game.status] = true
 		if game.held_jersey != null and game.held_jersey.visible:
@@ -160,6 +170,7 @@ func run() -> void:
 	check(town.residents.all(func(member): return member.sports_jersey.is_empty() and member.clothing_mesh.visible),
 		"Soccer restores regular outfits")
 
+	check(foot_contact,"the ball leaves the first passer’s kicking foot")
 	var tennis := ids[2]
 	place_near(tennis)
 	check(routine.visit_facility(tennis),"The normal visit entry starts tennis")
@@ -170,14 +181,18 @@ func run() -> void:
 	check(game.players.size() == 4 and game.umpire == town.residents[4],"Doubles recruits a separate spare resident as umpire")
 	var dived := false
 	var officiated := false
+	var racket_contact := false
 	for frame in 1450:
 		home.sports.tick(.035)
 		if not home.sports.sessions.has(tennis):
 			break
+		if game.turn == 0 and absf(game.elapsed-.38) < .04:
+			racket_contact = racket_contact or game.ball.global_position.distance_to(game.gear[0].to_global(Vector3.UP*.38)) < .15
 		if not dived and game.players.any(func(member): return absf(member.visual.rotation.z) > .9):
 			dived = true
 			await photo("tennis")
 		officiated = officiated or (game.status.begins_with("Umpire calls:") and game.umpire.position.y > .8)
+	check(racket_contact,"the serve leaves the strings of the racket")
 	check(dived and officiated,"Tennis has diving returns and a seated umpire calls the score")
 	check(not home.sports.sessions.has(tennis),"Tennis ends when one side wins a game")
 	home.change_friendship(leader,town.residents[2],-3)

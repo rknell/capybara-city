@@ -200,10 +200,10 @@ func run() -> void:
 	await click(screen.new_button)
 	var create := screen.details.get_child(2) as Button
 	var random_name := screen.name_field.get_parent().get_child(1) as Button
+	var suggestions := {screen.name_field.text:true}
 	screen.name_field.clear()
 	screen.name_field.text_changed.emit("")
 	check(create.disabled,"clearing the city name disables creation")
-	var suggestions := {}
 	for index in 4:
 		await click(random_name)
 		var suggestion := screen.name_field.text
@@ -218,6 +218,11 @@ func run() -> void:
 		finish()
 		return
 	check(starter.residents.size() == 3 and starter.residents.all(func(member): return not member.is_child),"New city has exactly three adult capybaras")
+	var starter_names: Array[String] = []
+	for member in starter.residents:
+		check(member.resident_name in starter.HUD.CREATOR_NAMES and member.resident_name not in starter_names,
+			"each starter has a distinct name from the creator pool")
+		starter_names.append(member.resident_name)
 	check(starter.editor.structures.size() == 1 and starter.home.households.size() == 2,"two starter residents share a furnished cottage")
 	for index in [0,1]:
 		check(starter.home.has_reachable_bed(starter.residents[index]),"starter resident has an accessible private bed")
@@ -241,9 +246,36 @@ func run() -> void:
 	check(starter.home.graph.orange_tree_spots.any(func(spot):
 		return not starter.home.town_route(starter.residents[0].position,starter.editor.center(spot.at),starter.residents[0]).is_empty()),
 		"the starter garden has a reachable orange tree")
-	check(starter.editor.pieces.get(Vector4i(0,-4,1,1),[""])[0] in starter.Facilities.VANITIES
-		and starter.editor.pieces.get(Vector4i(0,-4,5,1),[""])[0] == "Table" and starter.editor.pieces.size() < 100,
-		"the cottage has a vanity, a patio table and open building land")
+	var layout := starter.editor.pieces
+	check(not layout.has(Vector4i(0,-4,4,1)) and not layout.has(Vector4i(0,-4,5,1)),"the patio is clear")
+	var bathroom: Array = starter.editor.enclosed_rooms.get(Vector2i(-7,-5),[])
+	var bedroom: Array = starter.editor.enclosed_rooms.get(Vector2i(-10,-5),[])
+	check(bathroom.size() == 12 and bathroom.has(Vector2i(-8,-7)) and bathroom.has(Vector2i(-6,-4))
+		and layout.get(Vector4i(0,-8,-7,1),[""])[0] == starter.Facilities.SPA_TUB
+		and layout.get(Vector4i(0,-6,-4,1),[""])[0] in starter.Facilities.VANITIES,"the private bathroom has a spa tub and vanity")
+	check(bedroom.size() == 12 and bedroom.has(Vector2i(-11,-7)) and bedroom.has(Vector2i(-9,-7))
+		and layout.get(Vector4i(0,-11,-4,1),[""])[0] in starter.Facilities.WARDROBES,"both beds share a bedroom with a wardrobe")
+	check(layout.get(Vector4i(0,-2,-4,1),[""])[0] in starter.Facilities.FRIDGES
+		and layout.get(Vector4i(0,-2,-3,1),[""])[0] in starter.Facilities.COUNTERS
+		and layout.get(Vector4i(0,-2,-2,1),[""])[0] in starter.Facilities.COUNTERS
+		and layout.get(Vector4i(0,-2,-3,starter.editor.COUNTERTOP_LAYER),[""])[0] == "Air fryer",
+		"the kitchen has a fridge and two benchtops with an air fryer")
+	check(layout.get(Vector4i(0,-11,-1,1),[""])[0] in starter.Facilities.TVS
+		and layout.get(Vector4i(0,-10,-3,starter.editor.RUG_LAYER),[""])[0] in starter.Facilities.RUGS
+		and starter.editor.fits(Vector4i(0,-7,-2,1),[starter.Facilities.COUCH,3])
+		and not layout.values().any(func(item): return item[0] in starter.Facilities.COUCHES),
+		"the living area has a TV facing space for a future couch")
+	for key in [Vector4i(0,-8,-7,1),Vector4i(0,-6,-4,1),Vector4i(0,-11,-4,1)]:
+		check(not starter.home.graph.unreachable_fixtures.has(key),"residents can approach "+str(layout[key][0]))
+	for key in [Vector4i(0,-10,-7,5),Vector4i(0,-8,-5,4),Vector4i(0,-9,-3,5)]:
+		check(layout.get(key,[""])[0] in starter.editor.HOME_POSTERS,"the room has a framed print")
+	var laundry: Array = starter.editor.enclosed_rooms.get(Vector2i(-5,2),[])
+	check(laundry.size() == 6 and laundry.all(func(tile): return not layout.has(Vector4i(0,tile.x,tile.y,1)))
+		and layout.get(Vector4i(0,-3,2,2),[""])[0] == "Door","the laundry is a separate empty room with a door")
+	check(starter.editor.fits(Vector4i(0,-5,1,1),[starter.Facilities.WASHER,1])
+		and starter.editor.fits(Vector4i(0,-5,2,1),[starter.Facilities.DRYER,1])
+		and starter.editor.fits(Vector4i(0,-5,3,1),[starter.Facilities.LAUNDRY_BASKET,1]),
+		"the washer, dryer and basket fit along one wall with an open aisle")
 	check(not starter.editor.pieces.has(Vector4i(0,10,10,1)) and starter.editor.history.is_empty(),"new layout is fresh and undo cannot remove the starter")
 	starter.select_index(2)
 	check(starter.hud.home_status.text.contains("free bed"),"unhoused starter sees a gentle home prompt")
@@ -270,6 +302,8 @@ func run() -> void:
 	screen = open_menu(profile)
 	await click(screen.resume_button)
 	if screen.town != null:
+		for index in starter_names.size():
+			check(screen.town.residents[index].resident_name == starter_names[index],"Resume restores each starter’s name")
 		check(screen.town.city_name == "Peachwater","Resume restores the saved city name")
 		check(not screen.town.residents[2].is_child and screen.town.home.households.size() == 2,"Resume restores the starter ages and cottage assignments")
 		check(screen.town.editor.pieces.has(Vector4i(0,1,4,1)),"Resume restores the public bench")
@@ -357,9 +391,9 @@ func run() -> void:
 		await click(screen.new_button)
 	else:
 		await touch(screen.new_button)
-	check(screen.town == null and screen.name_field.text == Save.DEFAULT_NAME,"first launch asks for a city name")
+	check(screen.town == null and screen.name_field.text in Menu.CITY_NAMES,"first launch suggests a city name")
 	await click(screen.details.get_child(2))
-	check(screen.town != null,"the default name can be accepted")
+	check(screen.town != null,"the suggested name can be accepted")
 	screen.free()
 	await check_update_prompt()
 	await check_recovery_and_game_menu()

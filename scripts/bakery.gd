@@ -88,6 +88,12 @@ func stop_work(routine) -> void:
 	if is_instance_valid(state.get("door")):
 		state.door.rotation.y = 0.0
 	if state.has("guest"):
+		reset_rolling_arms(routine.resident)
+		reset_rolling_arms(state.guest.resident)
+		if state.has("handoff"):
+			for actor: CharacterBody3D in [routine.resident,state.guest.resident]:
+				actor.visual.position.x = 0
+				actor.visual.position.z = 0
 		draw_stock(state.id)
 	elif state.get("stage") == 3:
 		reset_rolling_arms(routine.resident)
@@ -284,32 +290,22 @@ func serve(routine, room, state: Dictionary, delta: float) -> void:
 		routine.message = "Picking a baguette from the display"
 		state.elapsed += delta
 		var lift := smoothstep(0.0,.45,state.elapsed)
-		worker.arms[1].rotation.x = -1.38
 		prop.global_position = state.pickup.lerp(hand,lift)+Vector3.UP*.08*sin(PI*lift)
+		hold_bread(routine,prop,smoothstep(.0,.16,state.elapsed))
 		if state.elapsed >= .45:
 			state.erase("pickup")
 			state.elapsed = 0.0
 		return
 	if not routine.approach_work_station(room.work_slot,"Bringing a baguette to the counter",delta,[guest.slot.at]):
-		worker.arms[0].rotation.x = -.84
-		worker.arms[1].rotation.x = -.84
 		prop.position = Vector3(0,.68,.48)
 		prop.rotation = Vector3.ZERO
+		hold_bread(routine,prop)
 		return
 	state.elapsed += delta
-	var handoff := smoothstep(.12,1.02,state.elapsed)
-	var receive: Vector3 = customer.visual.to_global(Vector3(-.12,.71,.47))
-	var counter: Node3D = home.editor.nodes[room.work_slot.key]
-	var arc := Vector3.UP*.24+counter.basis.x*.21
-	prop.global_position = hand.lerp(receive,handoff)+arc*sin(PI*handoff)
-	prop.global_rotation.y = worker.visual.rotation.y
+	state.handoff = smoothstep(.10,1.20,state.elapsed)
 	routine.message = "Handing over a fresh baguette"
 	guest.message = "Receiving a fresh baguette"
-	for arm: Node3D in worker.arms:
-		arm.rotation.x = -.9-.7*sin(PI*handoff)
-	for arm: Node3D in customer.arms:
-		arm.rotation.x = -.6-1.02*handoff
-	if state.elapsed < 1.02:
+	if state.elapsed < 1.20:
 		return
 	stock[state.id] -= 1
 	orders[customer.resident_id] = {}
@@ -323,6 +319,39 @@ func serve(routine, room, state: Dictionary, delta: float) -> void:
 	guest.finish(true)
 	if exit is Vector3:
 		guest.route_to(exit,"Leaving with a baguette")
+
+# Both residents have finished walking and their room floor offsets are known here.
+func pose_handoffs() -> void:
+	for baker in work:
+		var state: Dictionary = work[baker]
+		if not state.has("handoff"): continue
+		var guest = state.guest
+		var worker: CharacterBody3D = baker.resident
+		var customer: CharacterBody3D = guest.resident
+		var prop: Node3D = state.prop
+		var t: float = state.handoff
+		var counter: Node3D = home.editor.nodes[guest.slot.key]
+		var forward := worker.position.direction_to(customer.position)
+		forward.y = 0.0
+		for actor: CharacterBody3D in [worker,customer]:
+			var lean := forward*(.10 if actor==worker else -.16)*sin(PI*t)
+			actor.visual.position.x = lean.x
+			actor.visual.position.z = lean.z
+		var give: Vector3 = worker.visual.to_global(Vector3(0,.69,.49))
+		var take: Vector3 = customer.visual.to_global(Vector3(0,.69,.49))
+		var exchange := (give+take)*.5-counter.global_basis.x*.13
+		exchange.y = maxf(exchange.y,counter.global_position.y+.865)
+		prop.global_position = give.lerp(exchange,smoothstep(.0,.40,t)).lerp(take,smoothstep(.61,1.0,t))
+		prop.global_rotation.y = worker.visual.rotation.y
+		hold_bread(baker,prop,1.0-smoothstep(.60,.89,t))
+		hold_bread(guest,prop,smoothstep(.17,.40,t))
+
+func hold_bread(routine, loaf: Node3D, amount := 1.0) -> void:
+	var actor: CharacterBody3D = routine.resident
+	for paw: Node3D in actor.arms:
+		var side := signf(actor.visual.global_basis.x.dot(loaf.global_basis.x))*signf(paw.position.x)
+		var grip := loaf.to_global(Vector3(side*.15,-.023,.018))
+		routine.pose_reaching_paw(paw,grip,amount,2.6)
 
 func consume(member: CharacterBody3D) -> void:
 	var id: String = member.resident_id
@@ -352,8 +381,7 @@ func update_carry(routine) -> void:
 	for mesh: MeshInstance3D in prop.get_children():
 		mesh.layers = layers
 	if not member.sitting and routine.timer <= 0.0:
-		for arm: Node3D in member.arms:
-			arm.rotation.x = -.94
+		hold_bread(routine,prop)
 
 func storage_target(routine, room) -> Dictionary:
 	if room == null:
@@ -413,13 +441,16 @@ func tick_delivery(routine, delta: float) -> bool:
 	target.elapsed += delta
 	var progress := smoothstep(.23,.88,target.elapsed)
 	if door != null:
-		door.rotation.y = -1.25*sin(PI*clampf(target.elapsed,0,1))
+		door.rotation.y = -2.92*smoothstep(.0,.22,target.elapsed)*(1.0-smoothstep(.81,1.14,target.elapsed))
 	var prop: Node3D = carried[member]
 	prop.global_position = member.visual.to_global(Vector3(0,.64,.45)).lerp(fixture.to_global(finish_at),progress)+Vector3.UP*.07*sin(PI*progress)
 	prop.global_rotation = fixture.global_rotation
-	for arm: Node3D in member.arms:
-		arm.rotation.x = -.94-.61*progress
-	if target.elapsed >= 1.0:
+	hold_bread(routine,prop,1.0-smoothstep(.76,1.10,target.elapsed))
+	if door != null:
+		var handle := door.find_child("Handle",true,false) as Node3D
+		if handle != null:
+			routine.pose_reaching_paw(member.arms[0],handle.global_position,smoothstep(.0,.14,target.elapsed)*(1.0-smoothstep(.98,1.14,target.elapsed)),2.5)
+	if target.elapsed >= 1.15:
 		orders[id] = {"key":target.key}
 		carried.erase(member)
 		prop.free()
@@ -434,6 +465,7 @@ func stop_delivery(routine) -> void:
 		return
 	var target: Dictionary = deliveries[routine]
 	deliveries.erase(routine)
+	reset_rolling_arms(routine.resident)
 	routine.waypoints.clear()
 	if target.has("id") and home.fridge_users.get(target.id) == routine.resident:
 		home.fridge_users.erase(target.id)

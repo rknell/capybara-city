@@ -153,7 +153,39 @@ const FORMAL := {
 	"Midnight blue ball gown": ["gown", "3b4f94", "c1caed"],
 }
 
+const CAPES := {
+	"Cherry cape": ["cape", "ac3958", "ffcd89"],
+	"Moonlight cape": ["cape", "514b92", "d6c6ff"],
+	"Forest cape": ["cape", "367869", "efdc95"],
+}
+
+# Fleece, belly lining, and ear/tail detail.
+const ANIMAL_SUITS := {
+	"Floppy puppy onesie": ["c39470","ffdfb7","784a3c"],
+	"Lop-eared bunny onesie": ["d8c4dc","fff0e4","d993aa"],
+	"Red fox onesie": ["cf693f","fff0d8","603c38"],
+	"Panda onesie": ["f1e9d8","fffbef","35333c"],
+	"Black cat onesie": ["484250","aba2b3","d693a3"],
+	"Honey bear onesie": ["c59753","f7dcab","966539"],
+}
+
 # Clothes are saved by index. Keep the order of these sections and append new styles after them.
+const SWIM := {
+	"Teal swimsuit": ["swim","258e9a","f7d598"],
+	"Coral swimsuit": ["swim","d7656f","ffe0b4"],
+	"Lilac swimsuit": ["swim","8975b4","f1c9df"],
+}
+const SPORT := {
+	"Cherry sports jersey": ["sport","ab4d62","ffdec2"],
+	"Ocean sports jersey": ["sport","406ca3","bfe9ed"],
+	"Forest sports jersey": ["sport","508468","e1e9ab"],
+}
+const EXERCISE := {
+	"Mint workout set": ["sport","59a495","d4eee1"],
+	"Lavender workout set": ["sport","9a75af","efcfed"],
+	"Sunrise workout set": ["sport","c57258","ffda9d"],
+}
+
 static var CATALOG := _clothes_catalog()
 
 static func _clothes_catalog() -> Dictionary:
@@ -161,6 +193,10 @@ static func _clothes_catalog() -> Dictionary:
 	for styles: Dictionary in WORKWEAR.values():
 		catalog.merge(styles)
 	catalog.merge(FORMAL)
+	catalog.merge(ANIMAL_SUITS)
+	catalog.merge(SWIM)
+	catalog.merge(SPORT)
+	catalog.merge(EXERCISE)
 	return catalog
 
 static func build_workwear(host: Node3D, parent: Node3D, design: Array) -> void:
@@ -204,9 +240,9 @@ static func build_swim_cap(parent: Node3D) -> Node3D:
 	_hat_dome(cap,Vector3(.324,.277,.295),PI-.16,PI+.16,"ffe2a2")
 	return cap
 
-static func build_swimsuit(host: Node3D, parent: Node3D) -> void:
-	var fabric := "258e9a"
-	var trim := "f7d598"
+static func build_swimsuit(host: Node3D, parent: Node3D, design: Array = SWIM["Teal swimsuit"]) -> void:
+	var fabric: String = design[1]
+	var trim: String = design[2]
 	_wrap(host,parent,Vector2(.29,.63),fabric,.032)
 	_wrap(host,parent,Vector2(.59,.625),trim,.039)
 	for side: float in [-1.0,1.0]:
@@ -242,8 +278,147 @@ static func build_clothes(host: Node3D, parent: Node3D, index: int, label: Strin
 				_casual_outfit(host, parent, label)
 			elif FORMAL.has(label):
 				_formal_outfit(host, parent, FORMAL[label])
+			elif ANIMAL_SUITS.has(label):
+				_animal_suit(host, parent, label)
+			elif SWIM.has(label):
+				build_swimsuit(host,parent,SWIM[label])
 			elif CATALOG.has(label):
 				build_workwear(host, parent, CATALOG[label])
+
+static func _animal_suit(host: Node3D, parent: Node3D, label: String) -> void:
+	var palette: Array = ANIMAL_SUITS[label]
+	var fleece: String = palette[0]
+	var lining: String = palette[1]
+	var detail: String = palette[2]
+	var limb_color := detail if label == "Panda onesie" else fleece
+	# Shape the shell and its sewn-on details together, around the belly.
+	var shell := Node3D.new()
+	parent.add_child(shell)
+	shell.scale = Vector3(1.13,1.08,1.22)
+	shell.position.y = -.04
+	_wrap(host,shell,Vector2(.205,.77),fleece,.048,Vector2.ZERO,false,true)
+	for leg in host.legs:
+		_cuffed_limb(leg,parent,fleece,.15,.031)
+	for arm in host.arms:
+		_cuffed_limb(arm,parent,limb_color,.431,.060)
+	var belly: Array = []
+	for i in 20:
+		var angle := TAU * i / 20.0
+		belly.append(Vector2(.79 * cos(angle), .53 + .205 * sin(angle)))
+	_panel(host,shell,belly,lining,.060)
+	_seam(host,shell,[Vector2(0,.36),Vector2(0,.54),Vector2(0,.73)],.068,.006,fleece)
+	_button(host,shell,0,.719,.078,.032,detail)
+
+	if label == "Floppy puppy onesie":
+		_wrap(host,shell,Vector2(.686,.75),"518d89",.075)
+		_button(host,shell,0,.685,.090,.075,"edba5e")
+	elif label == "Panda onesie":
+		_wrap(host,shell,Vector2(.64,.77),detail,.070)
+
+	var hood := MeshInstance3D.new()
+	hood.name = "AnimalHood"
+	hood.mesh = host.head_space.get_node("Head").mesh
+	var fabric := ShaderMaterial.new()
+	fabric.shader = preload("res://scripts/animal_hood.gdshader")
+	fabric.set_shader_parameter("fleece", Color(fleece))
+	fabric.set_shader_parameter("binding", Color(lining))
+	hood.material_override = fabric
+	host.head_space.add_child(hood)
+	parent.tree_exiting.connect(hood.queue_free, CONNECT_ONE_SHOT)
+
+	for side: float in [-1,1]:
+		var at := Vector3(side*.34,1.55,-.14)
+		match label:
+			"Floppy puppy onesie", "Lop-eared bunny onesie":
+				var hinge := Node3D.new()
+				hood.add_child(hinge)
+				host.floppy_ears.append(hinge)
+				hinge.position = at
+				if label == "Floppy puppy onesie":
+					hinge.position += Vector3(side*.09,.055,.17)
+					Art.oval(hinge,Vector3(side*.033,-.18,0),Vector3(.205,.49,.18),detail).rotation.z = side*.18
+				else:
+					var ear := Node3D.new()
+					hinge.add_child(ear)
+					ear.rotation.z = -side * (.52 if side > 0 else 1.98)
+					Art.oval(ear,Vector3(0,.19,0),Vector3(.17,.52,.125),fleece)
+					Art.oval(ear,Vector3(0,.20,.046),Vector3(.098,.38,.05),detail)
+			"Red fox onesie", "Black cat onesie":
+				var ear := _tapered_piece(hood,at+Vector3(0,.084,0),.014,.15,.265,fleece)
+				ear.scale.z = .65
+				ear.rotation.z = -side*.23
+				var inner := _tapered_piece(ear,Vector3(0,-.004,.067),.006,.085,.168,detail)
+				inner.scale.z = .55
+			_:
+				var outer := detail if label == "Panda onesie" else fleece
+				Art.oval(hood,at,Vector3(.25,.26,.15),outer)
+				Art.oval(hood,at+Vector3(0,.01,.060),Vector3(.137,.146,.046),detail)
+	var tail := Node3D.new()
+	parent.add_child(tail)
+	tail.position = shell.transform * _fabric_point(host,PI,.36,.048)
+	tail.rotation.x = -.74
+	match label:
+		"Red fox onesie":
+			Art.oval(tail,Vector3(0,.16,-.02),Vector3(.20,.46,.20),fleece)
+			Art.oval(tail,Vector3(0,.34,-.02),Vector3(.15,.18,.15),lining)
+		"Black cat onesie", "Floppy puppy onesie":
+			var knots := PackedVector3Array([Vector3.ZERO,Vector3(.03,.10,-.07),Vector3(.09,.23,-.08),Vector3(.14,.30,-.04)])
+			_tube(tail,knots,.046,limb_color)
+			Art.oval(tail,knots[-1],Vector3.ONE*.092,limb_color)
+		_:
+			Art.oval(tail,Vector3(0,.05,-.02),Vector3(.19,.18,.19),lining if label == "Lop-eared bunny onesie" else fleece)
+
+static func build_cape(host: Node3D, parent: Node3D, design: Array, base_outfit: String) -> void:
+	var onesie := ANIMAL_SUITS.has(base_outfit)
+	var gown: bool = FORMAL.has(base_outfit) and FORMAL[base_outfit][0] == "gown"
+	var collar_lift := .145 if onesie else .065
+	_wrap(host,parent,Vector2(.735,.795),design[1],collar_lift)
+	_button(host,parent,0,.759,collar_lift+.008,.042,design[2])
+	var cape := preload("res://scripts/cape.gd").new()
+	cape.name = "CapeFabric"
+	cape.wearer = host
+	cape.position.y = _fabric_point(host,PI,.773,.034).y
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const ROWS := 12
+	const COLUMNS := 18
+	for row in range(ROWS + 1):
+		var drop := float(row) / ROWS
+		# Give the fabric room over padded costumes, tails and flared skirts.
+		var clearance := 0.0
+		if base_outfit == "Pumpkin costume":
+			clearance = .19 * pow(sin(PI * minf(drop,.76)),.75)
+		elif onesie:
+			clearance = .26 * smoothstep(.12,.80,drop)
+		elif gown:
+			clearance = .22 * drop * drop
+		for column in range(COLUMNS + 1):
+			var across := float(column) / COLUMNS
+			var side := across * 2.0 - 1.0
+			var shoulder := _fabric_point(host,PI - side * 1.12,.773,collar_lift+.003)
+			var point := shoulder - cape.position
+			point.x += side * .15 * drop
+			point.y -= (.64 - .06 * side * side) * drop
+			point.z -= .13 * sin(PI * drop) + clearance
+			point.z -= (.26 + .10 * side * side + .025 * cos(across * TAU * 3.0)) * drop
+			surface.set_uv(Vector2(across,drop))
+			surface.set_uv2(Vector2(0.0,shoulder.z))
+			surface.add_vertex(point)
+	for row in ROWS:
+		for column in COLUMNS:
+			var a := row * (COLUMNS + 1) + column
+			var b := a + COLUMNS + 1
+			for index: int in [a,b,a+1,a+1,b,b+1]:
+				surface.add_index(index)
+	surface.generate_normals()
+	cape.mesh = surface.commit()
+	cape.extra_cull_margin = 1.0
+	var cloth := ShaderMaterial.new()
+	cloth.shader = preload("res://scripts/cape.gdshader")
+	cloth.set_shader_parameter("cloth",Color(design[1]))
+	cloth.set_shader_parameter("trim",Color(design[2]))
+	cape.material_override = cloth
+	parent.add_child(cape)
 
 static func _formal_outfit(host: Node3D, parent: Node3D, design: Array) -> void:
 	var cloth: String = design[1]
@@ -802,7 +977,7 @@ static func _sleeve(host: Node3D, garment: Node3D, side: float, paint: String, l
 	var cut := 0.431 if long_sleeve else 0.586
 	_cuffed_limb(host.arms[0 if side < 0 else 1], garment, paint, cut)
 
-static func _limb_fabric(paint: String, cut: float, sculpted := false) -> ShaderMaterial:
+static func _limb_fabric(paint: String, cut: float, sculpted := false, padding := 0.0) -> ShaderMaterial:
 	if fabric_shader == null:
 		fabric_shader = Shader.new()
 		fabric_shader.code = """
@@ -810,13 +985,14 @@ shader_type spatial;
 #include "res://scripts/resident_forepaw.gdshaderinc"
 uniform vec4 fabric : source_color;
 uniform float cuff_height;
+uniform float padding;
 uniform bool sculpted;
 varying float above_cuff;
 void vertex() {
 	above_cuff = VERTEX.y - cuff_height;
 	if (!sculpted) {
 		float folded_edge = 1.0 - smoothstep(0.0, 0.025, abs(above_cuff - 0.013));
-		VERTEX += NORMAL * (0.013 + 0.009 * folded_edge);
+		VERTEX += NORMAL * (0.013 + 0.009 * folded_edge + padding * smoothstep(0.0, 0.085, above_cuff));
 	}
 	bend_forepaw(VERTEX, NORMAL);
 }
@@ -833,13 +1009,14 @@ void fragment() {
 	material.set_shader_parameter("fabric", Color(paint))
 	material.set_shader_parameter("cuff_height", cut)
 	material.set_shader_parameter("sculpted", sculpted)
+	material.set_shader_parameter("padding", padding)
 	return material
 
-static func _cuffed_limb(joint: Node3D, garment: Node3D, paint: String, cut: float) -> void:
+static func _cuffed_limb(joint: Node3D, garment: Node3D, paint: String, cut: float, padding := 0.0) -> void:
 	var limb: MeshInstance3D = joint.get_child(0).get_child(0)
 	var fabric := MeshInstance3D.new()
 	fabric.mesh = limb.mesh
-	fabric.material_override = _limb_fabric(paint, cut)
+	fabric.material_override = _limb_fabric(paint, cut, false, padding)
 	limb.add_child(fabric)
 	garment.tree_exiting.connect(fabric.queue_free, CONNECT_ONE_SHOT)
 

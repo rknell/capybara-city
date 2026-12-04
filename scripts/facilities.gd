@@ -70,15 +70,20 @@ const FOUR_POSTER := "Four-poster bed"
 const PRINCESS_BED := "Princess bed"
 const RACECAR_BED := "Racecar bed"
 const BUNK_BED := "Bunk bed"
+const MUSHROOM_BUNK := "Mushroom bunk bed"
+const ROCKET_BUNK := "Rocket bunk bed"
+const SANDCASTLE_BUNK := "Sandcastle bunk bed"
+const RAINBOW_BUNK := "Rainbow bunk bed"
+const BUNK_BEDS := [BUNK_BED,MUSHROOM_BUNK,ROCKET_BUNK,SANDCASTLE_BUNK,RAINBOW_BUNK]
 const UPPER_BUNK_SUFFIX := ":upper"
 const UPPER_BUNK_RISE := .70
 const CLOUD_BED := "Cloud bed"
 const TREEHOUSE_BED := "Treehouse bed"
 const BOAT_BED := "Boat bed"
 const BLUE_IRON_BED := "Blue iron bed"
-const TALL_BEDS := [FOUR_POSTER,BUNK_BED,TREEHOUSE_BED]
+const TALL_BEDS := [FOUR_POSTER,TREEHOUSE_BED] + BUNK_BEDS
 const BED_VARIANTS := ["Oak spindle bed","Rose upholstered bed","Lavender quilt bed",FOUR_POSTER,
-	PRINCESS_BED,RACECAR_BED,BUNK_BED,CLOUD_BED,TREEHOUSE_BED,BOAT_BED]
+	PRINCESS_BED,RACECAR_BED] + BUNK_BEDS + [CLOUD_BED,TREEHOUSE_BED,BOAT_BED]
 const BEDS := ["Bed"] + BED_VARIANTS + [BLUE_IRON_BED]
 const BATHTUB := "Bathtub"
 const VANITY := "Bathroom vanity"
@@ -142,9 +147,18 @@ const ARCADE := "Arcade"
 const MANDARIN_ROLL := "Mandarin Roll"
 const PICNIC := "Picnic park"
 const BARBECUE := "Barbecue"
+const SLIME := "Slime Workshop"
+const GLUE_PUMP := "Glue dispenser"
+const SUPPLY_SHELF := "Slime supply shelf"
+const FINISHED_SHELF := "Finished slime shelf"
+const SLIME_SINK := "Slime wash station"
+const SLIME_TV := "Slime tutorial TV"
+const SLIME_STATIONS := [GLUE_PUMP,SUPPLY_SHELF,FINISHED_SHELF,SLIME_SINK,SLIME_TV]
+const SLIME_BENCH := "Slime workbench"
 const POTTERY := "Pottery studio"
 const GYM := "Gym"
 const EXERCISE_MAT := "Exercise mat"
+const INSTRUCTOR_MAT := "Instructor mat"
 const GYM_ACTIVITIES := ["Yoga","Aerobics","Weights","Dance"]
 const SPRINGS := "Hot springs"
 const PASTRIES := "Share pastries"
@@ -168,12 +182,12 @@ const SPORTS := {
 	SKATING:Vector2i(9,9),
 }
 const OUTDOOR_VENUES := [GARDEN,PICNIC,SPRINGS,PLAYGROUND,FARM,BASEBALL,SOCCER,TENNIS,SWIMMING,SKATING,BUS_DEPOT]
-const LEISURE_VENUES := [BAKERY,LIBRARY,GARDEN,ARCADE,PICNIC,POTTERY,SPRINGS,PLAYGROUND]
+const LEISURE_VENUES := [BAKERY,LIBRARY,GARDEN,ARCADE,PICNIC,POTTERY,SPRINGS,PLAYGROUND,SLIME]
 const BAKERY_MIXER := "Industrial mixer"
 const DOUGH_TABLE := "Dough worktable"
 const BREAD_DISPLAY := "Bread display"
 const LEISURE_APPLIANCES := ["Bakery oven",BREAD_DISPLAY,BAKERY_MIXER,DOUGH_TABLE,"Takeaway counter","Return desk","Two-player cabinet","Claw machine",
-	"Prize counter",MANDARIN_ROLL,"Pottery wheel","Kiln","Seed shed","Watering station",BARBECUE]
+	SLIME_BENCH,"Prize counter",MANDARIN_ROLL,"Pottery wheel","Kiln","Seed shed","Watering station",BARBECUE] + SLIME_STATIONS
 const LEISURE_FURNITURE := ["Bookshelf","Reading chair","Story rug","Raised bed","Picnic table","Pottery worktable",
 	"Pottery shelf",CHANGING_BOOTH,TOWEL_RACK]
 const CAFE := "Café"
@@ -192,12 +206,12 @@ const TYPES := {
 	CAFE: {"finish":["Oak herringbone","Sage wall"], "fixtures":[ESPRESSO_MACHINE,"Register","Café table","Chair"], "uniform":12, "role":"Barista",
 		"furniture":["Fridge",CAKE_DISPLAY], "activity":"Have a café meal", "needs":["Friendship","Hunger"]},
 	RESTAURANT: {"finish":["Cocoa floor","Cream wall"], "fixtures":["Range","Dining table","Chair",DRINKS,SERVICE_COUNTER,"Fridge"],
-		"furniture":[BUS_CART], "uniform":8, "role":"Chef",
+		"furniture":[BUS_CART,FITTING_BOOTH], "uniform":8, "role":"Chef",
 		"activity":"Dine at the restaurant", "needs":["Friendship","Hunger"]},
 	SCHOOL: {"finish":["Honey floor","Sky wall"], "fixtures":["Teacher desk","Student desk"], "uniform":9, "role":"Teacher",
 		"activity":"Attend class", "needs":["Boredom","Friendship"]},
 	POLICE: {"finish":["Slate floor","Ivory wall"], "fixtures":["Dispatch desk","Evidence locker"], "uniform":4, "extra":3, "role":"Police officer"},
-	GYM: {"finish":["Lilac floor","Mint wall"], "fixtures":["Weights rack",EXERCISE_MAT], "uniform":10, "role":"Trainer",
+	GYM: {"finish":["Lilac floor","Mint wall"], "fixtures":["Weights rack",EXERCISE_MAT,INSTRUCTOR_MAT], "uniform":10, "role":"Trainer", "furniture":[FITTING_BOOTH],
 		"activity":"Work out", "needs":["Fitness"]},
 	"Doctor": {"finish":["Mint terrazzo","Ivory wall"], "fixtures":["Waiting chair",EXAM_TABLE], "uniform":3, "extra":2, "role":"Doctor",
 		"activity":"Get a check-up", "needs":["Health"], "furniture":CLINIC_FURNITURE},
@@ -224,21 +238,22 @@ const TYPES := {
 		"activity":"Play at the arcade", "needs":["Boredom","Friendship"]},
 	PICNIC: {"fixtures":[BARBECUE,"Picnic table"], "furniture":["Tree"],
 		"activity":"Have a barbecue picnic", "needs":["Friendship","Hunger"]},
+	SLIME: {"finish":["Blush terrazzo","Slime droplets"], "fixtures":[SLIME_BENCH], "furniture":SLIME_STATIONS, "activity":"Make slime", "needs":["Boredom"]},
 	POTTERY: {"finish":["Warm trowelled concrete","Cream wall"], "fixtures":["Kiln","Pottery wheel","Pottery worktable","Pottery shelf"], "furniture":[CINEMA_BIN],
 		"activity":"Take a pottery class", "needs":["Boredom","Friendship"], "role":"Pottery teacher", "uniform":10},
-	SPRINGS: {"fixtures":[CHANGING_BOOTH,WARM_POOL,TOWEL_RACK],
+	SPRINGS: {"fixtures":[FITTING_BOOTH,WARM_POOL,TOWEL_RACK],
 		"activity":"Swim in the hot springs", "needs":["Tiredness","Friendship"]},
 	PLAYGROUND: {"fixtures":PLAY_EQUIPMENT, "activity":"Play at the playground", "needs":["Boredom","Fitness"]},
-	BASEBALL: {"fixtures":[], "activity":"Play baseball"},
-	SOCCER: {"fixtures":[], "activity":"Play soccer"},
-	TENNIS: {"fixtures":[], "activity":"Play tennis"},
-	SWIMMING: {"fixtures":[], "activity":"Swim laps"},
-	SKATING: {"fixtures":[], "furniture":RINK_ACCESSORIES, "activity":"Roller skate"},
+	BASEBALL: {"fixtures":[], "furniture":[FITTING_BOOTH], "activity":"Play baseball"},
+	SOCCER: {"fixtures":[], "furniture":[FITTING_BOOTH], "activity":"Play soccer"},
+	TENNIS: {"fixtures":[], "furniture":[FITTING_BOOTH], "activity":"Play tennis"},
+	SWIMMING: {"fixtures":[], "furniture":[FITTING_BOOTH], "activity":"Swim laps"},
+	SKATING: {"fixtures":[], "furniture":RINK_ACCESSORIES + [FITTING_BOOTH], "activity":"Roller skate"},
 	OFFICE: {"finish":["Ivory floor","Sky wall"], "fixtures":[OFFICE_DESK], "role":"Office worker", "uniform":0, "furniture":["Chair","Table"]},
 }
 const APPLIANCES := [RECYCLER,CAKE_DISPLAY,ESPRESSO_MACHINE,"Range","Evidence locker","Weights rack",DRINKS,"Ticket counter",CINEMA_SNACK_STAND,SERVICE_COUNTER,MAKEUP_COUNTER] + TRACK + [SUSHI_ROBOT] + LEISURE_APPLIANCES
 const OTHER_VENUE_FURNITURE := ["Clothes rack","Fitting mirror",FITTING_BOOTH,"Dining table","Teacher desk","Student desk",DOUBLE_STUDENT_DESK,
-	"Dispatch desk",EXERCISE_MAT,"Waiting chair",EXAM_TABLE,"Movie screen","Cinema seat",BUS_CART,CROP_BED,OFFICE_DESK,SKINCARE_SHELF] + LEISURE_FURNITURE + CLINIC_FURNITURE + SKINCARE_STATIONS
+	"Dispatch desk",EXERCISE_MAT,INSTRUCTOR_MAT,"Waiting chair",EXAM_TABLE,"Movie screen","Cinema seat",BUS_CART,CROP_BED,OFFICE_DESK,SKINCARE_SHELF] + LEISURE_FURNITURE + CLINIC_FURNITURE + SKINCARE_STATIONS
 const FIXTURES := APPLIANCES + BINS + CAFE_TABLES + OTHER_VENUE_FURNITURE + PLAY_EQUIPMENT + [DRINKING_FOUNTAIN,VANITY]
 const PUPIL_UNIFORM := 11
 const STOCKED_MEAL_VENUES := [CAFE,RESTAURANT]
@@ -246,7 +261,7 @@ const MEAL_VENUES := [CAFE,RESTAURANT,SUSHI,PICNIC,BAKERY]
 
 static func bed_ids(item: Array) -> Array[String]:
 	var ids: Array[String] = [item[2] if item.size() > 2 else ""]
-	if item[0] == BUNK_BED:
+	if item[0] in BUNK_BEDS:
 		ids.append(ids[0] + UPPER_BUNK_SUFFIX)
 	return ids
 
@@ -254,6 +269,8 @@ static func bunk_rise(bed: String) -> float:
 	return UPPER_BUNK_RISE if bed.ends_with(UPPER_BUNK_SUFFIX) else 0.0
 
 static func fixture_kind(item: String) -> String:
+	if item == CHANGING_BOOTH:
+		return FITTING_BOOTH
 	if item in BENCHES:
 		return "Bench"
 	if item == DOUBLE_STUDENT_DESK:

@@ -11,6 +11,7 @@ var solar_direction := TownSky.solar_direction(8.0)
 var lunar_direction := Vector3.DOWN
 var sky_time := -INF
 var postcard_scenery: Node3D
+var forest_bounds: Dictionary[Vector2i,AABB] = {}
 var forest_batches: Dictionary[MultiMesh, Dictionary] = {}
 
 func assemble() -> void:
@@ -138,6 +139,7 @@ func woodland_paint(original: StandardMaterial3D, style: String) -> StandardMate
 
 func refresh_forest(editor: Editor, clear_area := Rect2i()) -> void:
 	# Derive clearing from the current layout so load and undo restore the same trees.
+	forest_bounds.clear()
 	var developed := editor.roof_at(0).duplicate()
 	for key: Vector4i in editor.pieces:
 		var tile := Vector2i(key.y,key.z)
@@ -149,11 +151,14 @@ func refresh_forest(editor: Editor, clear_area := Rect2i()) -> void:
 	for batch: MultiMesh in forest_batches:
 		var trees: Dictionary = forest_batches[batch]
 		var visible_count := 0
+		var bounds := batch.mesh.get_aabb()
 		for tile: Vector2i in trees:
 			if clear_area.has_point(tile) or developed.has(tile) or editor.occupied_cells.has(tile) or editor.building_owner_at.has(tile) \
 					or editor.asphalt.has(tile) or editor.sidewalks.has(tile):
 				continue
-			batch.set_instance_transform(visible_count,trees[tile])
+			var pose: Transform3D = trees[tile]
+			forest_bounds[tile] = pose*bounds
+			batch.set_instance_transform(visible_count,pose)
 			visible_count += 1
 		batch.visible_instance_count = visible_count
 

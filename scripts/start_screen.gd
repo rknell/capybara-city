@@ -391,7 +391,6 @@ func _request_new() -> void:
 	var name_row := HBoxContainer.new()
 	details.add_child(name_row)
 	name_field = LineEdit.new()
-	name_field.text = Save.DEFAULT_NAME
 	name_field.max_length = Save.NAME_LIMIT
 	name_field.placeholder_text = "City name"
 	name_field.accessibility_name = "City name"
@@ -401,6 +400,7 @@ func _request_new() -> void:
 	name_field.text_submitted.connect(func(_value): _create_town())
 	name_row.add_child(name_field)
 	var unavailable: Array[String] = []
+	HUD._suggest_name(name_field,CITY_NAMES,unavailable)
 	_button(name_row,"Random name",HUD._suggest_name.bind(name_field,CITY_NAMES,unavailable))
 	var create := _button(details,"Create City",_create_town)
 	_primary(create)

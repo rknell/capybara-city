@@ -28,6 +28,7 @@ const INTRO_HOME_SITE := Vector2i(7,1)
 const CUSTOM_PREFIX := "custom-"
 const OVERHEAD_OFFSET := Vector3(8.4, 16, 22)
 const INITIAL_ZOOM := 31.0
+const SCOOTER_HOP_SECONDS := .42
 const ROOF_ZOOM := 19.0 * (1.0 / HUD.ZOOM_STEP) * (1.0 / HUD.ZOOM_STEP)
 const BUILD_EDIT_MODES := ["Move","Demolish","Pan","Eyedropper"]
 const PIECE_CATEGORIES := ["Required","Furniture","Appliances","Facilities","Outdoors","Street","Signs","Christmas"]
@@ -111,7 +112,18 @@ var keep_completed_checklist := false
 var inspected_facility := ""
 var facility_guest: Resident
 var arcade_games: ArcadeGames
+const SlimeControls = preload("res://scripts/slime_controls.gd")
+const SlimeSession = SlimeControls.Session
+var slime_controls := SlimeControls.new()
+var home_slime: SlimeSession
+var open_bucket: Node3D
+var slime_actor: Resident
 var arcade_venue := ""
+var arcade_entry_position: Vector3
+var arcade_actor: Resident
+var arcade_prize := false
+var arcade_fade: Tween
+var arcade_control: Node3D
 var salon: Salon
 var custom_sign_editor: CustomSignEditor
 var custom_sign_key := Vector4i(-1,0,0,0)
@@ -139,8 +151,10 @@ var carry_visual_height := 0.0
 var located_site := {}
 var view := View.TOWN
 var wardrobe := ConfigFile.new()
+var fitting_arrivals := {}
 var wardrobe_readable := true
 var christmas_parcel := Node3D.new()
+var opening_parcel: Node3D
 var christmas_marker: Button
 var christmas_notice := 0.0
 var starting_new := false
@@ -167,6 +181,9 @@ var garden := Garden.new()
 var postcard := Postcard.new()
 var movie_studio
 var camera: Camera3D
+var play_camera_anchor := Vector3.ZERO
+var play_camera_reach := 0.0
+var play_camera_room_mix := 0.0
 var hud: HUD
 var marker: MeshInstance3D
 var town_focus := Vector3(0, 0, 0.0)
@@ -177,7 +194,23 @@ var cutaway_room = null
 var cutaway_edges := {}
 var yaw := PI
 var pitch := 0.38
+var framed_handle: Node3D
+var lift_platform: Node3D
+var seat_camera_resident: Resident
+var seat_camera_angle := INF
+var seat_camera_facing := 0.0
+var gym_camera_resident: Resident
+var gym_camera_angle := 0.0
+var first_person_mesh_root: Node3D
+var first_person_mesh_layers := {}
+var framed_activity: Node3D
+var framed_after_settling := false
+var dining_camera_eye := Vector3.ZERO
+var meal_camera_ladder: Node3D
+var meal_camera_diner: Node3D
+var last_meal_camera_target := Vector3.ZERO
 var framed_boba_order: Node3D
+var first_person_resident: Resident
 var touches: Dictionary[int, Vector2] = {}
 var touch_buttons: Dictionary[int, Button] = {}
 var button_touch_starts: Dictionary[int, Vector2] = {}
@@ -189,6 +222,8 @@ var tap_start := Vector2.ZERO
 var tap_possible := false
 var stick_pointer := -1
 var look_pointer := -1
+var toy_pointer := -2
+var toy_start := Vector2.ZERO
 var mouse_start := Vector2.ZERO
 var mouse_dragging := false
 var mouse_panning := false
@@ -217,6 +252,10 @@ func _ready() -> void:
 		wardrobe.clear()
 	if starting_new:
 		wardrobe.set_value("Bean","child",false)
+		var names := HUD.CREATOR_NAMES.duplicate()
+		names.shuffle()
+		for index in RESIDENTS.size():
+			wardrobe.set_value(RESIDENTS[index][0],"name",names[index])
 	editor.christmas_unlocked = wardrobe.get_value("christmas_2026","claimed",false) == true
 	for index in RESIDENTS.size():
 		var data: Array = RESIDENTS[index]
@@ -224,7 +263,8 @@ func _ready() -> void:
 		var saved_coat: Variant = wardrobe.get_value(data[0],"coat",data[1])
 		var coat: String = saved_coat if saved_coat is String and Color.html_is_valid(saved_coat) else data[1]
 		var at: Vector3 = editor.center(STARTER_SPAWNS[index]) if starting_new else data[5]
-		_spawn_resident(data[0],data[0],coat,data[3],child,at)
+		var label: Variant = wardrobe.get_value(data[0],"name",data[0])
+		_spawn_resident(data[0],label if label is String and not label.strip_edges().is_empty() else data[0],coat,data[3],child,at)
 	for id: String in wardrobe.get_sections():
 		if id.begins_with(CUSTOM_PREFIX):
 			var label = wardrobe.get_value(id,"name","")
@@ -243,6 +283,8 @@ func _ready() -> void:
 	hud = HUD.new()
 	hud.touch_layout = touch_layout
 	add_child(hud)
+	add_child(slime_controls)
+	slime_controls.on_leave = _leave_slime
 	hud.assemble(residents,editor,city_name)
 	add_child(postcard)
 	postcard.assemble(hud)
@@ -257,6 +299,7 @@ func _ready() -> void:
 	arcade_games.pong_finished.connect(_finish_pong)
 	arcade_games.mandarin_finished.connect(_finish_mandarin_roll)
 	arcade_games.claw_won.connect(_finish_claw)
+	arcade_games.cabinet_closed.connect(_leave_arcade_controls)
 	if showcasing:
 		hud.hide()
 		editor.grid.hide()
@@ -275,11 +318,14 @@ func _ready() -> void:
 	if editor.christmas_unlocked:
 		hud.unlock_christmas()
 	add_child(christmas_parcel)
-	Christmas.parcel(christmas_parcel,Vector3.UP*.29,Vector3(.59,.56,.53),"b6334d","f4c96e")
+	Christmas.reward_box(christmas_parcel)
 	christmas_marker = hud.add_workplace_marker("Open Christmas parcel",_claim_christmas)
 	hud.residents_opened.connect(_open_residents)
 	hud.issues_opened.connect(_open_resident_issues)
 	hud.resident_created.connect(_create_resident)
+	hud.random_resident_requested.connect(_create_random_resident)
+	hud.outfit_shopping_requested.connect(_send_outfit_shopper)
+	home.save_shopped_outfits = _save_shopped_outfits
 	hud.bed_creation_requested.connect(_open_creator)
 	hud.bunk_switch.pressed.connect(_switch_bunk)
 	hud.bedding_back.pressed.connect(_update_bed_picker)
@@ -322,12 +368,14 @@ func _ready() -> void:
 		hud.show_resident(selected,view))
 	hud.mode_picked.connect(set_view)
 	hud.interacted.connect(interact)
+	hud.toy_mix_in.connect(_add_toy_mix_in)
 	hud.zoomed.connect(change_zoom)
 	hud.appearance_saved.connect(_save_appearance)
 	hud.dressing_closed.connect(func(): set_view(previous_view))
 	add_child(home)
 	home.friendship_changed.connect(_show_friendship_change)
 	home.clinic_sticker_awarded.connect(_show_clinic_sticker)
+	home.forest_bounds = neighborhood.forest_bounds
 	home.setup(editor,residents)
 	home.scooter_route_step = _scooter_route_step
 	if not checkpoint_folder.is_empty():
@@ -408,11 +456,59 @@ func _build_starter_cottage() -> String:
 	editor.start_road(editor.center(Vector2i(-10,7)))
 	editor.extend_road(editor.center(Vector2i(12,7)))
 	editor.commit()
-	var cottage := editor.structure_template(STARTER_COTTAGE,Facilities.HOME)
+	# Extend the cottage behind its original street frontage.
+	var bounds := Rect2i(-5,-4,4,8)
+	var layout := editor.pieces.duplicate()
+	if not editor.place_template(layout,bounds.position,Facilities.HOME,0,{},bounds.size):
+		return ""
+	layout[Vector4i(0,-2,-4,1)][1] = 3
+	for z in [-3,-2]:
+		layout[Vector4i(0,-2,z,1)] = [Facilities.COUNTERS[0],3]
+	layout[Vector4i(0,-2,-3,editor.COUNTERTOP_LAYER)] = ["Air fryer",3]
+	# The west wing has two private rooms opening onto a six-by-four lounge.
+	for room in [Rect2i(-11,-7,3,4),Rect2i(-8,-7,3,4),Rect2i(-11,-3,6,4)]:
+		for x in range(room.position.x,room.end.x):
+			for z in range(room.position.y,room.end.y):
+				var finish := "Tile floor" if x >= -8 and z < -3 else "Oak herringbone"
+				layout[Vector4i(0,x,z,0)] = [finish,0]
+			for z in [room.position.y,room.end.y]:
+				layout[Vector4i(0,x,z,3)] = ["Wall",0]
+		for z in range(room.position.y,room.end.y):
+			for x in [room.position.x,room.end.x]:
+				layout[Vector4i(0,x,z,2)] = ["Wall",0]
+	for x in [-10,-7]:
+		layout[Vector4i(0,x,-3,3)] = ["Door",0]
+	layout[Vector4i(0,-5,0,2)] = ["Door",0]
+	layout[Vector4i(0,-11,-7,1)] = layout[Vector4i(0,-5,-4,1)]
+	layout.erase(Vector4i(0,-5,-4,1))
+	layout[Vector4i(0,-9,-7,1)] = ["Lavender quilt bed",0,editor.new_piece_id()]
+	layout[Vector4i(0,-11,-4,1)] = ["Oak wardrobe",1]
+	layout[Vector4i(0,-11,-5,2)] = ["Rose planter window",0,["Wall","Wall"]]
+	layout[Vector4i(0,-10,-7,5)] = ["Princess of the Pond poster",0]
+	layout.erase(Vector4i(0,-5,-2,1))
+	layout.erase(Vector4i(0,-4,-4,1))
+	layout[Vector4i(0,-8,-7,1)] = [Facilities.SPA_TUB,0]
+	layout[Vector4i(0,-6,-4,1)] = ["Sage bathroom vanity",3]
+	layout[Vector4i(0,-6,-6,1)] = [Facilities.TOWEL_RACK,3]
+	layout[Vector4i(0,-8,-4,1)] = [Facilities.FERN,0]
+	layout[Vector4i(0,-6,-7,3)] = ["Circle window",0,["Wall","Wall"]]
+	layout[Vector4i(0,-8,-5,4)] = ["Mona Capy painting",0]
+	layout[Vector4i(0,-11,-1,1)] = [Facilities.TV,1]
+	layout[Vector4i(0,-10,-3,editor.RUG_LAYER)] = ["Blue medallion rug",0,Vector2i(4,4)]
+	layout[Vector4i(0,-11,0,1)] = ["Record cabinet",1]
+	layout[Vector4i(0,-9,-3,5)] = ["The Pond Tones band poster",0]
+	layout[Vector4i(0,-6,1,3)] = ["Window",0,["Wall","Wall"]]
+	# Enclose the six laundry tiles beside the entrance.
+	for x in [-5,-4]:
+		layout[Vector4i(0,x,1,3)] = ["Wall",0]
+		for z in [1,2,3]:
+			layout[Vector4i(0,x,z,0)] = ["Tile floor",0]
+	for z in [1,2,3]:
+		layout[Vector4i(0,-3,z,2)] = ["Door" if z == 2 else "Wall",0]
+	var cottage := editor.designate(Facilities.HOME,STARTER_COTTAGE,layout)
 	if cottage.is_empty():
 		return ""
 	for piece in [
-		["Bed",Vector2i(-2,2)],["Chair",Vector2i(-4,4)],["Table",Vector2i(-4,5)],
 		[Facilities.FERN,Vector2i(-6,3)],["Bench",Vector2i(1,4),2],["Crosswalk",Vector2i(1,7)],
 		[Facilities.DRINKING_FOUNTAIN,Vector2i(3,4)],
 	]:
@@ -442,8 +538,7 @@ func _build_starter_cottage() -> String:
 		"Capybara statue":[Vector2i(4,4)],
 	}
 	var landscaped := editor.pieces.duplicate()
-	var frontage := editor.template_bounds(STARTER_COTTAGE,Facilities.HOME,0)
-	landscaped[Vector4i(0,frontage.position.x+1,frontage.end.y,5)] = [editor.Cottage.LIGHTS[0],0]
+	landscaped[Vector4i(0,bounds.position.x+1,bounds.end.y,5)] = [editor.Cottage.LIGHTS[0],0]
 	for item_name: String in garden:
 		var layer := 0 if item_name in editor.OUTDOOR_PATHS + ["Water"] else 1
 		for cell: Vector2i in garden[item_name]:
@@ -489,6 +584,7 @@ func _spawn_resident(id: String, label: String, coat: String, outfit: Vector2i, 
 	if not shape is Vector2 and Color(coat) == Color("f4e5cb"):
 		coat = Resident.COATS["Cream"]
 	resident.assemble(label,coat,"",Vector2i(clothes,extra),child)
+	resident.wear_cape(_wardrobe_choice(wardrobe,id,"cape",resident.cape,Resident.CAPE_CHOICES.size()))
 	var pattern := _wardrobe_choice(wardrobe,id,"fur_pattern",0,Resident.FUR_PATTERNS.size())
 	var accents: Variant = wardrobe.get_value(id,"fur_accents",false)
 	resident.set_fur_pattern(pattern,accents if accents is PackedColorArray and accents.size() == 2
@@ -498,6 +594,7 @@ func _spawn_resident(id: String, label: String, coat: String, outfit: Vector2i, 
 	resident.wear_shoes(shoes,charms if charms is Vector3i else Vector3i.ZERO)
 	if shape is Vector2:
 		resident.set_body_shape(shape)
+	resident.set_scenario_outfits(wardrobe.get_value(id,"scenario_outfits",{}))
 	var workwear: Variant = wardrobe.get_value(id,"workwear",{})
 	if workwear is Dictionary:
 		resident.workwear_preferences = workwear
@@ -521,7 +618,8 @@ func _custom_spawn() -> Vector3:
 
 func _create_resident(bed: String, label: String, coat: String, clothes: int, extra: int, child := false,
 		body_shape := Vector2.ONE, expression := 0, shoes := 0, croc_charms := Vector3i.ZERO,
-		fur_pattern := 0, fur_accents: PackedColorArray = PackedColorArray(Resident.DEFAULT_FUR_ACCENTS)) -> void:
+		fur_pattern := 0, fur_accents: PackedColorArray = PackedColorArray(Resident.DEFAULT_FUR_ACCENTS), cape := 0,
+		scenario_outfits := {}, fitting_booth := {}) -> void:
 	if not home.can_assign_bed(bed) or home.bed_owner(bed) != null:
 		hud.confirm_creation.disabled = true
 		hud.creator_error.text = "Could not save the bed assignment." if home.save_error else "Choose a free bed in a move-in-ready home."
@@ -534,6 +632,11 @@ func _create_resident(bed: String, label: String, coat: String, clothes: int, ex
 		hud.creator_error.text = "That name already belongs to a resident."
 		return
 	var id := CUSTOM_PREFIX + Crypto.new().generate_random_bytes(12).hex_encode()
+	if not fitting_booth.is_empty():
+		for scenario: String in Resident.OUTFIT_SCENARIOS:
+			scenario_outfits[scenario] = home.Routine.ClothesVisit.outfit_trials(scenario,id).back()
+		clothes = scenario_outfits["Casual"]
+		scenario_outfits.erase("Casual")
 	# Save the bed first so a published resident always has a reservation on reload.
 	if not home.save_state({id:bed}):
 		hud.creator_error.text = "Could not save the bed assignment."
@@ -543,10 +646,12 @@ func _create_resident(bed: String, label: String, coat: String, clothes: int, ex
 	wardrobe.set_value(id,"fur_pattern",fur_pattern)
 	wardrobe.set_value(id,"fur_accents",fur_accents)
 	wardrobe.set_value(id,"clothes",clothes)
+	wardrobe.set_value(id,"scenario_outfits",scenario_outfits)
 	wardrobe.set_value(id,"extra",extra)
 	wardrobe.set_value(id,"child",child)
 	wardrobe.set_value(id,"body_shape",body_shape)
 	wardrobe.set_value(id,"expression",expression)
+	wardrobe.set_value(id,"cape",cape)
 	wardrobe.set_value(id,"shoes",shoes)
 	wardrobe.set_value(id,"croc_charms",croc_charms)
 	var changed_colours := _changed_fur_accents(fur_pattern,fur_accents,PackedColorArray(Resident.DEFAULT_FUR_ACCENTS))
@@ -556,7 +661,13 @@ func _create_resident(bed: String, label: String, coat: String, clothes: int, ex
 		home.save_state()
 		hud.creator_error.text = "Could not save the new capybara."
 		return
-	var resident := _spawn_resident(id,label,coat,Vector2i.ZERO,child,_custom_spawn())
+	var at := _custom_spawn() if fitting_booth.is_empty() else editor.center(fitting_booth.at)
+	var resident := _spawn_resident(id,label,coat,Vector2i.ZERO,child,at)
+	if not fitting_booth.is_empty():
+		var booth: Node3D = editor.nodes[fitting_booth.key]
+		fitting_arrivals[resident] = {"fixture":booth,"time":0.0}
+		booth.set_meta("move_in_arrival",true)
+		resident.visual.hide()
 	home.register_resident(resident)
 	home.add_resident(resident,bed)
 	hud.add_resident(resident,residents.size()-1)
@@ -564,7 +675,85 @@ func _create_resident(bed: String, label: String, coat: String, clothes: int, ex
 	if building:
 		_build_action("Done")
 	pick_resident(resident)
-	set_view(View.TOWN)
+	set_view(View.TOWN if fitting_booth.is_empty() else View.FOLLOW)
+
+func _random_resident_booth() -> Dictionary:
+	if not wardrobe_readable or shared_guest:
+		return {}
+	for id: String in home.graph.structure_rooms:
+		if home.facility_type(id) != Facilities.CLOTHES_SHOP or not editor.venue_gaps(id).is_empty():
+			continue
+		var room = home.graph.structure_rooms[id]
+		if room.fitting.is_empty() or not home.graph.room_problem(room,Facilities.CLOTHES_SHOP).is_empty():
+			continue
+		var booth: Dictionary = room.fitting.booth
+		if not editor.nodes[booth.key].has_meta("move_in_arrival") and not home.routines.values().any(
+				func(routine): return routine.visit_id == id and routine.fitting != null):
+			return booth
+	return {}
+
+func _create_random_resident(bed: String) -> void:
+	var booth := _random_resident_booth()
+	if booth.is_empty():
+		hud.creator_error.text = "A reachable Clothes shop fitting booth must be free."
+		return
+	hud._random_creator_name()
+	var coat: String = Resident.COATS.values().pick_random()
+	_create_resident(bed,hud.creator_name.text,coat,0,0,randf() < .25,
+		Vector2(randf_range(.90,1.10),randf_range(.90,1.10)),randi_range(0,Resident.EXPRESSIONS.size()-1),
+		0,Vector3i.ZERO,randi_range(0,3),PackedColorArray(Resident.DEFAULT_FUR_ACCENTS),0,{},booth)
+
+func _outfit_shop(resident: Resident) -> String:
+	if not wardrobe_readable:
+		return ""
+	var nearest := INF
+	var shop := ""
+	for id: String in home.graph.structure_rooms:
+		if not _can_shop_for_outfits(id,resident):
+			continue
+		var room = home.graph.structure_rooms[id]
+		var distance := resident.position.distance_squared_to(editor.center(room.fitting.booth.at))
+		if distance < nearest:
+			nearest = distance
+			shop = id
+	return shop
+
+func _can_shop_for_outfits(id: String, resident: Resident) -> bool:
+	if not wardrobe_readable or resident == null or home.facility_type(id) != Facilities.CLOTHES_SHOP or not home.can_visit(id,resident):
+		return false
+	return (home.Routine.FACILITY+id not in home.routines[resident].queue
+		and not home.visit_slot(id,resident).is_empty())
+
+func _send_outfit_shopper() -> void:
+	if view != View.DRESS or selected == null:
+		return
+	var shop := _outfit_shop(selected)
+	if shop.is_empty() or not (_shared_request(selected,"outfit_shop",shop) or home.routines[selected].shop_for_outfits(shop)):
+		hud.creator_error.text = "Choose a resident who can visit an open Clothes shop."
+		return
+	set_view(View.FOLLOW)
+
+func _save_shopped_outfits(resident: Resident, outfits: Dictionary) -> bool:
+	var id := resident.resident_id
+	var scenarios := outfits.duplicate()
+	var casual: int = scenarios["Casual"]
+	scenarios.erase("Casual")
+	var previous := {}
+	for key in ["scenario_outfits","clothes"]:
+		if wardrobe.has_section_key(id,key):
+			previous[key] = wardrobe.get_value(id,key)
+	wardrobe.set_value(id,"scenario_outfits",scenarios)
+	wardrobe.set_value(id,"clothes",casual)
+	if not _write_wardrobe():
+		for key in ["scenario_outfits","clothes"]:
+			if previous.has(key):
+				wardrobe.set_value(id,key,previous[key])
+			else:
+				wardrobe.erase_section_key(id,key)
+		return false
+	resident.set_scenario_outfits(scenarios)
+	resident.wear(false,casual)
+	return true
 
 func _open_creator() -> void:
 	if not hud.bed_panel.visible or bed_resident != null:
@@ -578,7 +767,7 @@ func _open_creator() -> void:
 	var taken_names: Array[String] = []
 	for resident in residents:
 		taken_names.append(resident.resident_name.to_lower())
-	hud.open_creator(taken_names,bed,Vector2i(key.y,key.z))
+	hud.open_creator(taken_names,bed,Vector2i(key.y,key.z),not _random_resident_booth().is_empty())
 
 func _open_resident_issues() -> void:
 	for index in residents.size():
@@ -625,7 +814,7 @@ func build_options(which: String) -> Array:
 	if structure_type in Facilities.OUTDOOR_VENUES + [Facilities.OUTDOORS]:
 		match which:
 			"Floor":
-				var surfaces: Array = editor.OUTDOOR_PATHS
+				var surfaces: Array = editor.OUTDOOR_SURFACES.keys()
 				if structure_type == Facilities.FARM:
 					return ["Dirt","Concrete"] + surfaces.filter(func(item): return item not in ["Dirt","Concrete"])
 				return surfaces
@@ -633,8 +822,8 @@ func build_options(which: String) -> Array:
 				return editor.FARM_EDGES
 			"Facilities":
 				var venue: Dictionary = Facilities.TYPES.get(structure_type,{})
-				var extras: Array = venue.get("furniture",[]) if structure_type in [Facilities.FARM,Facilities.SKATING] else []
-				return venue.get("fixtures",[]) + extras + Facilities.BENCHES + [Facilities.DRINKING_FOUNTAIN] + Facilities.BINS
+				var extras: Array = venue.get("furniture",[])
+				return venue.get("fixtures",[]) + extras + Facilities.BENCHES + [Facilities.DRINKING_FOUNTAIN,Facilities.SIDE_TABLE] + Facilities.BINS + editor.Toys.ITEMS
 			"Outdoors","Christmas":
 				return editor.CATALOG[which]
 			"Street":
@@ -651,13 +840,14 @@ func build_options(which: String) -> Array:
 				and (item not in Facilities.CLINIC_WALL_DECOR or structure_type == "Doctor") \
 				and (item not in editor.MAKEUP_POSTERS or structure_type == Facilities.MAKEUP) \
 				and (item not in editor.MOVIE_POSTERS or structure_type == Facilities.CINEMA) \
-				and (item not in editor.CAFE_POSTERS or structure_type == Facilities.CAFE))
+				and (item not in editor.CAFE_POSTERS or structure_type == Facilities.CAFE) \
+				and (item not in editor.HOME_POSTERS or structure_type == Facilities.HOME))
 	if which not in ["Furniture","Appliances"]:
 		return options
 	if structure_type not in Facilities.TYPES:
 		return []
 	var data: Dictionary = Facilities.TYPES[structure_type]
-	var allowed: Array = data.fixtures + data.get("furniture",[]) + [Facilities.FERN,Facilities.CINEMA_BIN]
+	var allowed: Array = data.fixtures + data.get("furniture",[]) + [Facilities.FERN,Facilities.CINEMA_BIN,Facilities.SIDE_TABLE] + editor.Toys.ITEMS
 	if which == "Appliances" and editor.multi_story_building_enabled:
 		allowed += editor.LIFTS
 	if structure_type not in Facilities.OUTDOOR_VENUES:
@@ -693,8 +883,8 @@ func _build_catalog_areas(options: Dictionary) -> Dictionary:
 		if kind in ["Required","Christmas"]:
 			continue
 		for item: String in options[kind]:
-			if outdoor or item in editor.EXTERIOR_WALL_FINISHES + editor.DOORS + editor.WINDOWS \
-					+ editor.EXTERIOR_LIGHTS + editor.OUTDOOR_PATHS + Facilities.BENCHES or (kind == "Signs" and item not in editor.Signs.WALL_CUSTOM):
+			if outdoor or item in editor.EXTERIOR_WALL_FINISHES + editor.EXTERIOR_DOORS + editor.WINDOWS \
+					+ editor.EXTERIOR_LIGHTS + editor.OUTDOOR_PATHS + editor.TERRAIN + Facilities.BENCHES or (kind == "Signs" and item not in editor.Signs.WALL_CUSTOM):
 				if item not in exterior:
 					exterior.append(item)
 	if structure_type == Facilities.HOME:
@@ -706,9 +896,10 @@ func _build_catalog_areas(options: Dictionary) -> Dictionary:
 			"Bathroom": Facilities.BATHTUBS + Facilities.VANITIES + ["Mirror",Facilities.LAUNDRY_BASKET]
 				+ editor.TILE_FLOORS + editor.TILED_WALLS,
 			"Lounge": Facilities.COUCHES + Facilities.TVS + seating + [Facilities.SIDE_TABLE] + editor.DECOR
-				+ editor.LIGHTING + Facilities.RUG_STYLES + editor.WOOD_FLOORS + editor.SOFT_FLOORS,
+				+ editor.LIGHTING + Facilities.RUG_STYLES + editor.WOOD_FLOORS + editor.SOFT_FLOORS + editor.Toys.ITEMS
+				+ editor.HOME_POSTERS,
 			"Bedroom": editor.BEDROOM + [Facilities.SIDE_TABLE,"Mirror"] + Facilities.LAMPS
-				+ Facilities.RUG_STYLES + editor.SOFT_FLOORS + editor.PATTERNS,
+				+ Facilities.RUG_STYLES + editor.SOFT_FLOORS + editor.PATTERNS + editor.Toys.ITEMS + editor.HOME_POSTERS,
 			"Laundry": Facilities.LAUNDRY_FIXTURES + Facilities.WARDROBES + editor.UTILITY_FLOORS + editor.TILE_FLOORS,
 		}
 	var areas := {"All areas": [],"Exterior": exterior}
@@ -1236,7 +1427,7 @@ func _entrance_path_tile(cell: Vector2i) -> bool:
 				not editor.is_clearable_landscaping(Vector4i(0,cell.x,cell.y,1),editor.pieces)):
 		return false
 	var surface := home.graph.surface(cell)
-	return surface.is_empty() or surface in editor.OUTDOOR_PATHS
+	return surface.is_empty() or surface in editor.OUTDOOR_SURFACES
 
 func _start_furnished(type: String) -> void:
 	template = type
@@ -1485,7 +1676,7 @@ func _update_facility() -> void:
 	hud.facility_enroll.visible = type == Facilities.SCHOOL and not needs_staff
 	var status := "Ready" if ready else "Incomplete"
 	if not data.has("role") and home.closed_shops.has(inspected_facility):
-		status = "Closed · Opens at 08:00"
+		status = _closed_workplace_status(type)
 	if is_home:
 		var members := home.home_residents(inspected_facility)
 		hud.facility_residents.text = "No residents assigned" if members.is_empty() else "Residents"
@@ -1582,6 +1773,8 @@ func _update_facility() -> void:
 	hud.facility_status.text = status
 	hud.facility_status.add_theme_color_override("font_color",HUD.INK if is_home else _workplace_color(ready))
 	hud.facility_visit.visible = not needs_staff and (type == Facilities.GROCERY or data.has("activity"))
+	hud.facility_outfit_shopping.visible = not needs_staff and type == Facilities.CLOTHES_SHOP
+	hud.facility_outfit_shopping.disabled = not _can_shop_for_outfits(inspected_facility,facility_guest)
 	hud.gym_program.visible = type == Facilities.GYM and not needs_staff
 	if hud.gym_program.visible:
 		var next_workout := home.next_gym_activity(inspected_facility)
@@ -1694,6 +1887,15 @@ func _facility_action(action: String) -> void:
 			_open_pupils(id)
 		"Change visitor":
 			_open_visitor_picker(false)
+		"Shop for outfits":
+			if not hud.facility_outfit_shopping.disabled and (_shared_request(facility_guest,"outfit_shop",id)
+					or home.routines[facility_guest].shop_for_outfits(id)):
+				var shopper := facility_guest
+				if building:
+					_build_action("Done")
+				pick_resident(shopper)
+				set_view(View.FOLLOW)
+				return
 		"Visit":
 			if hud.facility_visit.disabled:
 				return
@@ -2148,10 +2350,10 @@ func _build_action(action: String, choose_shag_colour := true, browse_all := fal
 			editor.cancel()
 			finish_key = editor.NONE
 			editor.filling = not editor.filling
-			if editor.filling and (editor.tool in editor.OPENINGS or (not hud.outdoor_build and editor.tool in editor.OUTDOOR_PATHS)):
+			if editor.filling and (editor.tool in editor.OPENINGS or (not hud.outdoor_build and editor.tool in editor.OUTDOOR_SURFACES)):
 				_deselect_build_tool()
 			hud.show_tools(category,build_options(category),editor.tool)
-			editor.status = "Choose a finish and tap the area to fill" if editor.filling else "Tap a grid square"
+			editor.status = _build_browse_hint() if editor.filling else "Tap a grid square"
 			if editor.filling and editor.is_wall_finish(editor.tool):
 				editor.status = "Choose a finish and tap an inside or outside wall face"
 		"Undo":
@@ -2218,8 +2420,20 @@ func _build_action(action: String, choose_shag_colour := true, browse_all := fal
 		"Road":"Drag for a straight road. Use Rotate to set its direction",
 		"Crosswalk":"Tap a straight road to place a crosswalk"
 	}.get(action,editor.status if editor.status != "Tap a grid square" else editor.tool + " · Tap a square")
-	if _painting_wall_face() and not editor.filling:
+	if action in editor.Toys.ITEMS:
+		hud.build_status.text = "Tap a table or counter to place the toy."
+	elif action in editor.Landscape.WILDFLOWERS:
+		hud.build_status.text = "Tap to plant or drag to fill a patch of wildflowers."
+	elif action in editor.Landscape.PATH_EDGING:
+		hud.build_status.text = "Place edging on or beside a path."
+	elif action == editor.Landscape.LILY_PADS:
+		hud.build_status.text = "Tap water to plant lily pads."
+	elif action in editor.PASSAGEWAYS:
+		hud.build_status.text = "Tap a partition between indoor spaces."
+	elif _painting_wall_face() and not editor.filling:
 		hud.build_status.text = editor.tool + " · Tap a wall face"
+	elif action in editor.OUTDOOR_SURFACES and editor.filling:
+		hud.build_status.text = _build_browse_hint()
 	elif action in Facilities.RUG_STYLES:
 		hud.build_status.text = "Tap to place or change the style. Drag to set the size."
 		if action == Facilities.SHAG_RUG and choose_shag_colour:
@@ -2231,6 +2445,8 @@ func _build_action(action: String, choose_shag_colour := true, browse_all := fal
 
 func _build_browse_hint() -> String:
 	if editor.filling:
+		if category == "Floor" and hud.outdoor_build:
+			return "Choose a ground finish and tap a road border or an area to fill"
 		return "Choose a finish and tap the area to fill"
 	if category == "Required":
 		return "Choose an item or browse styles" if required_fixture.is_empty() else required_fixture + " · Choose an item"
@@ -2319,6 +2535,7 @@ func pick_resident(resident: Resident) -> void:
 	_end_pickup()
 	located_site.clear()
 	if selected != resident:
+		_leave_slime()
 		hud.chat_panel.hide()
 		hud.show_activity_page(false)
 		hud.profile_scroll.set_deferred("scroll_vertical",0)
@@ -2330,6 +2547,8 @@ func pick_resident(resident: Resident) -> void:
 	selected = resident
 	hud.stats_dismissed = false
 	hud.show_resident(resident, view)
+	if view == View.DRESS:
+		hud.set_outfit_shop_available(not _outfit_shop(resident).is_empty())
 	_update_home_card()
 	_update_camera()
 
@@ -2340,21 +2559,25 @@ func _save_appearance(model: Resident) -> void:
 		and selected.uniform_style != model.uniform_style
 	var change_fur := Color(selected.coat_color) != Color(model.coat_color)
 	if selected.clothes == model.clothes and selected.extra == model.extra and selected.expression == model.expression \
-			and selected.shoes == model.shoes and selected.croc_charms == model.croc_charms \
+			and selected.cape == model.cape and selected.shoes == model.shoes and selected.croc_charms == model.croc_charms \
 			and not change_fur and selected.fur_pattern == model.fur_pattern and selected.fur_accents == model.fur_accents \
 			and selected.body_shape.is_equal_approx(model.body_shape) \
-			and not change_workwear:
+			and not change_workwear and selected.scenario_outfits == model.scenario_outfits:
 		set_view(previous_view)
 		return
 
 	var id := selected.resident_id
-	var changes := {"clothes":model.clothes,"extra":model.extra,"expression":model.expression,
+	var changes := {"clothes":model.clothes,"cape":model.cape,"extra":model.extra,"expression":model.expression,
 		"coat":model.coat_color,"fur_pattern":model.fur_pattern,"fur_accents":model.fur_accents,
-		"body_shape":model.body_shape,"shoes":model.shoes,"croc_charms":model.croc_charms}
+		"body_shape":model.body_shape,"shoes":model.shoes,"croc_charms":model.croc_charms,"scenario_outfits":model.scenario_outfits}
 	var workwear := selected.workwear_preferences
 	if change_workwear:
 		workwear = workwear.duplicate()
-		workwear[selected.uniform_role] = model.uniform_style
+		if model.uniform_style == Resident.NO_WORKWEAR:
+			workwear["*"] = Resident.NO_WORKWEAR
+		else:
+			workwear.erase("*")
+			workwear[selected.uniform_role] = model.uniform_style
 		changes["workwear"] = workwear
 	var previous := {}
 	for key: String in changes:
@@ -2374,10 +2597,12 @@ func _save_appearance(model: Resident) -> void:
 		return
 
 	home.sports.finish(home.routines[selected].sport_id)
+	selected.set_scenario_outfits(model.scenario_outfits)
 	if selected.clothes != model.clothes:
 		selected.wear(false,model.clothes)
 	if selected.extra != model.extra:
 		selected.wear(true,model.extra)
+	selected.wear_cape(model.cape)
 	selected.wear_shoes(model.shoes,model.croc_charms)
 	selected.set_expression(model.expression)
 	selected.set_coat_color(model.coat_color)
@@ -2454,6 +2679,8 @@ func set_view(next: int) -> void:
 	if next != View.TOWN and selected == null:
 		return
 	if view == View.PLAY and next != View.PLAY:
+		_leave_slime()
+		_end_manual_toy()
 		_park_scooter(selected)
 	if view == View.PLAY and next != View.PLAY and home.routines[selected].manual_seat != null:
 		home.routines[selected].stand_up()
@@ -2472,6 +2699,8 @@ func set_view(next: int) -> void:
 		home.routines[selected].cancel(home.Routine.FACILITY+Facilities.PRESENT_SHAKE)
 	editor.grid.visible = building and view == View.TOWN
 	hud.show_resident(selected, view)
+	if view == View.DRESS:
+		hud.set_outfit_shop_available(not _outfit_shop(selected).is_empty())
 	_refresh_town_story()
 	if selected != null:
 		_update_home_card()
@@ -2618,20 +2847,28 @@ func _physics_process(delta: float) -> void:
 			home.routines[member].chat_preview = true
 	if not shared_guest:
 		home.decide(delta)
-	var can_steer := not is_instance_valid(movie_studio) and not postcard.active and view == View.PLAY and not poster_modal.visible and not hud.resident_dialog.visible \
+	var can_steer := _active_slime() == null and not is_instance_valid(movie_studio) and not postcard.active and view == View.PLAY and not poster_modal.visible and not hud.resident_dialog.visible \
 		and not custom_sign_editor.visible and not get_viewport().gui_get_focus_owner() is LineEdit
 	for resident in residents:
+		if fitting_arrivals.has(resident):
+			_step_fitting_arrival(resident,delta)
+			continue
 		resident.release_sleeping_paw()
 		var host_activity := shared_actor_driver.is_valid() and bool(shared_actor_driver.call(resident))
 		if resident == carried or resident == remote_pickup or (resident == home.remote_controlled and not host_activity) or (shared_guest and (resident != home.controlled or host_activity)):
 			continue
 		var direction := Vector3.ZERO
 		if resident == selected and can_steer:
+			var routine = home.routines[resident]
+			var arrows := Vector2(
+				float(Input.is_physical_key_pressed(KEY_RIGHT))-float(Input.is_physical_key_pressed(KEY_LEFT)),
+				float(Input.is_physical_key_pressed(KEY_DOWN))-float(Input.is_physical_key_pressed(KEY_UP)))
+			routine.toy_keys = arrows if routine.toy_contact else Vector2.ZERO
 			var keyboard := Vector2(
-				float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) -
-				float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
-				float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) -
-				float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
+				float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
+				float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+			if not routine.toy_contact:
+				keyboard += arrows
 			var movement := (keyboard + stick).limit_length()
 			direction = Vector3(movement.x, 0, movement.y).rotated(Vector3.UP, yaw)
 		if resident in preview:
@@ -2651,7 +2888,14 @@ func _physics_process(delta: float) -> void:
 		resident.visual_base.position.y = 0.0
 		if resident.riding_scooter:
 			scooter_rides[resident].route_step = false
-		home.routines[resident].tick(delta,direction)
+		resident.walked_this_tick = false
+		if is_instance_valid(home_slime) and resident == home_slime.resident:
+			resident.walk(Vector3.ZERO,delta)
+			home_slime.tick(delta)
+		else:
+			var session: SlimeSession = home.routines[resident].slime_session
+			if is_instance_valid(session): session.audio_level = ambience_volume/100.0
+			home.routines[resident].tick(delta,direction)
 		if not direction.is_zero_approx():
 			resident.position = constrain_street_step(previous,resident.position)
 		resident.position = _keep_on_island(resident.position,.36)
@@ -2662,16 +2906,27 @@ func _physics_process(delta: float) -> void:
 			resident.visual_base.position.y = editor.walking_rise(resident.position)
 		if resident.riding_scooter:
 			var ride := scooter_rides[resident]
-			if editor.roof_at(0).has(editor.cell_at(resident.position)) or (resident != home.controlled and not ride.route_step):
+			if editor.roof_at(0).has(editor.cell_at(resident.position)):
 				_park_scooter(resident)
 			else:
-				var scooter: Node3D = ride.model
-				scooter.position = resident.position + Vector3.UP * resident.visual_base.position.y
-				scooter.rotation.y = resident.visual.rotation.y
+				var lift := _scooter_ramp_lift(ride,previous,resident.position,delta)
+				if resident != home.controlled and not ride.route_step and ride.hop_left == 0.0:
+					_park_scooter(resident)
+				else:
+					resident.visual_base.position.y += lift
+					var scooter: Node3D = ride.model
+					scooter.position = resident.position + Vector3.UP * resident.visual_base.position.y
+					scooter.rotation.y = resident.visual.rotation.y
+					var bar := scooter.get_node("Handlebar") as Node3D
+					for paw: Node3D in resident.arms:
+						var grip := bar.to_global(Vector3(signf(paw.position.x)*.41,0,0))
+						Resident.pose_reaching_paw(paw,grip,smoothstep(.0,.28,resident.scooter_phase),2.45)
 		home.routines[resident].update_clothes_bag()
 		home.leisure.update_plush(resident)
 		home.bakery.update_carry(home.routines[resident])
 		home.routines[resident].update_picked_orange_pile()
+		if resident.walked_this_tick and not resident.riding_scooter:
+			garden.track_mud(resident,previous)
 		if direction.length_squared() > .01:
 			home.record_walk(previous,resident.position)
 	home.recycling.tick_machines(delta)
@@ -2679,6 +2934,7 @@ func _physics_process(delta: float) -> void:
 	home.tick_gym_classes(delta)
 	home.sports.tick(delta)
 	home.pose_sleeping_pairs()
+	home.bakery.pose_handoffs()
 	for member in preview:
 		home.routines[member].chat_preview = false
 	for routine in home.routines.values():
@@ -2698,10 +2954,16 @@ func _physics_process(delta: float) -> void:
 	if marker.visible:
 		var at := selected.visual.global_position
 		marker.position = Vector3(at.x,editor.story_at(selected.position.y)*editor.STORY_HEIGHT+.057+editor.walking_rise(selected.position),at.z)
+	var toy_kind := _manual_toy_kind()
+	var toy_contact: bool = not toy_kind.is_empty() and home.routines[selected].toy_contact
+	hud.show_toy_controls(not toy_kind.is_empty(),toy_contact,toy_kind == editor.Toys.SLIME,view == View.PLAY)
+	if not toy_contact:
+		toy_pointer = -2
 	hud.show_interaction(interaction_label())
+	hud.show_home_entry_issue(nearby_home_entry_issue() if can_steer and not toy_contact else "")
 	hud.lift_down.visible = hud.action.visible and hud.action.text == "Lift up" and _lift_destination(-1) != null
 	hud.talk_button.visible = (view == View.PLAY and hud.action.visible and hud.action.text != "Talk"
-		and not hud.lift_down.visible and _nearby_chat_guest() != null)
+		and toy_kind.is_empty() and not hud.lift_down.visible and _nearby_chat_guest() != null)
 	_update_christmas_prompt(delta)
 	_update_town_prompt(delta)
 	var building_site := building and editor.structures.has(structure_id)
@@ -2984,23 +3246,24 @@ func _update_building_intro() -> void:
 		and not hud.christmas_panel.visible and not hud.grocery_panel.visible and not hud.bed_panel.visible
 	if not hud.intro_panel.visible:
 		return
-	var finished: bool = home.has_reachable_bed(home.residents_by_id["Bean"])
-	var message := "Bean needs a bed. Choose Build, then Home."
+	var resident: Resident = home.residents_by_id["Bean"]
+	var finished: bool = home.has_reachable_bed(resident)
+	var message := "%s needs a bed. Choose Build, then Home." % resident.resident_name
 	var next := ""
 	if finished:
 		message = "Build more places and explore what your capybaras get up to."
 	elif _intro_bed_key() != editor.NONE and (not building or (structure_id == intro_home_id and entrance_step.is_empty() and category != "Shape")):
-		message = "The home is ready. Choose Bean to give them the bed."
+		message = "The home is ready. Choose %s to give them the bed." % resident.resident_name
 		next = "Assign bed"
 	elif not intro_home_id.is_empty():
 		if not building or structure_id != intro_home_id:
-			message = "Keep working on Bean’s home."
+			message = "Keep working on %s’s home." % resident.resident_name
 			if not building or category != "Shape":
 				next = "Continue building"
 		elif entrance_step == "Door":
 			message = "Choose a blue wall edge facing the road for the front door."
 		elif entrance_step == "Path":
-			message = "Choose the sidewalk to connect Bean’s door to the road."
+			message = "Choose the sidewalk to connect %s’s door to the road." % resident.resident_name
 		elif category == "Shape":
 			message = "Leave enough room for a bed, fridge and bathtub, then save the shape."
 		else:
@@ -3014,7 +3277,7 @@ func _update_building_intro() -> void:
 				message = "Choose Save shape to build the walls and floor."
 		else:
 			message = "Choose Home under Structure type."
-	hud.intro_title.text = "Bean has a home!" if finished else "Build a home for Bean"
+	hud.intro_title.text = ("%s has a home!" if finished else "Build a home for %s") % resident.resident_name
 	hud.intro_instruction.text = message
 	hud.intro_next.text = next
 	hud.intro_next.visible = not next.is_empty()
@@ -3129,7 +3392,7 @@ func _update_town_prompt(delta: float) -> void:
 	hud.mayor_report_title.visible = reporting
 	if reporting:
 		hud.mayor_report_title.text = "Mayor " + mayor.resident_name
-	hud.show_resident_reference(hud.mayor_portrait,mayor if reporting else null,"",true)
+	hud.show_mayor_portrait(mayor if reporting else null)
 	hud.makeup_prompt_text.alignment = HORIZONTAL_ALIGNMENT_LEFT if reporting else HORIZONTAL_ALIGNMENT_CENTER
 	hud.makeup_prompt_text.disabled = not has_location
 	hud.makeup_prompt_text.mouse_filter = Control.MOUSE_FILTER_STOP if has_location else Control.MOUSE_FILTER_IGNORE
@@ -3143,10 +3406,11 @@ func _process(delta: float) -> void:
 	garden.step(delta,home.game_time,home.HOUR,focus,not indoors and not building and view != View.DRESS)
 	if ambience != null:
 		ambience.step(delta,focus,-camera.global_basis.z,home.game_time,home.HOUR,indoors,
-			is_instance_valid(movie_studio) or view == View.DRESS or arcade_games.visible or salon.visible)
+			is_instance_valid(movie_studio) or view == View.DRESS or arcade_games.visible or salon.visible or _active_slime() != null)
 	if showcasing:
 		return
-	_update_camera()
+	_sync_slime_view()
+	_update_camera(delta)
 	_update_cutaways()
 	_update_resident_clipping(delta)
 	_position_workplace_markers()
@@ -3217,22 +3481,25 @@ func _update_case_marker() -> void:
 	if not case_marker.visible:
 		return
 	var prop: Node3D = case_props[kind]
-	if home.case_owner() == null:
+	var carrier: CharacterBody3D = home.residents_by_id.get(home.crime.get("finder",""))
+	case_marker.text = "Taking the item to the police station"
+	if home.case_owner() != null:
+		carrier = home.residents_by_id.get(home.crime.get("officer",""))
+		if carrier == null:
+			prop.hide()
+			case_marker.hide()
+			return
+		case_marker.text = "Looking for the owner"
+	if carrier == null:
 		prop.position = editor.center(home.crime.cell) + Vector3(.25,0,.25)
 		prop.rotation.y = 0.0
 		case_marker.position = prop.position + Vector3.UP * .8
 		case_marker.text = kind
-		return
-	for officer: CharacterBody3D in home.workplace_staff(home.crime.id):
-		var routine = home.routines[officer]
-		if routine.work_id == home.crime.id and routine.investigating_crime:
-			prop.rotation.y = officer.visual.rotation.y
-			prop.position = officer.position + Vector3(.25,.57,.39).rotated(Vector3.UP,prop.rotation.y)
-			case_marker.position = officer.position + Vector3.UP * 1.9
-			case_marker.text = "Looking for the owner"
-			return
-	prop.hide()
-	case_marker.hide()
+	else:
+		prop.rotation.y = carrier.visual.rotation.y
+		prop.global_position = carrier.visual.to_global(Vector3(.25,.57,.39))
+		carrier.arms[1].rotation.x = -.85
+		case_marker.position = carrier.position + Vector3.UP * 1.9 * carrier.visual.scale.y
 
 func _show_friendship_change(at: Vector3, change: int) -> void:
 	_animate_caption(hud.add_social_caption(false,change),at+Vector3.UP*1.6)
@@ -3259,6 +3526,27 @@ func _position_social_caption(caption: PanelContainer, at: Vector3, rise: float)
 
 func interaction_label() -> String:
 	return interaction_target().get("label","")
+
+func nearby_home_entry_issue() -> String:
+	if view != View.PLAY or selected == null:
+		return ""
+	var cell := editor.cell_at(selected.position)
+	var at := Vector2(selected.position.x,selected.position.z)
+	var nearest := .53*.53
+	var message := ""
+	for step: Vector2i in editor.STEPS:
+		var inner := cell+step
+		if editor.pieces.get(editor.edge_key(cell,inner),[""])[0] not in editor.WALKTHROUGH_DOORS:
+			continue
+		var doorway := editor.center(cell).lerp(editor.center(inner),.5)
+		var distance := at.distance_squared_to(Vector2(doorway.x,doorway.z))
+		if distance >= nearest or home.graph.nav.blocks_shop_entry(home.graph.id_at(cell),home.graph.id_at(inner)):
+			continue
+		var issue := home.home_crossing_issue(selected,cell,inner)
+		if not issue.is_empty():
+			nearest = distance
+			message = issue
+	return message
 
 func _nearby_scooter(rider: Resident, same_tile_only := false) -> Vector4i:
 	if showcasing or building or shared_guest or shared_activity.is_valid():
@@ -3298,17 +3586,59 @@ func _nearby_scooter(rider: Resident, same_tile_only := false) -> Vector4i:
 			best = distance
 	return nearest
 
-func _mount_scooter(rider: Resident, key: Vector4i) -> void:
+func _mount_scooter(rider: Resident, key: Vector4i, step_on := false) -> void:
 	scooter_pickups.erase(rider)
 	var scooter := Node3D.new()
 	add_child(scooter)
 	scooter.transform = editor.nodes[key].transform
 	editor.draw_scooter(scooter,editor.pieces[key][0])
-	scooter_rides[rider] = {"source":key,"model":scooter,"route_step":false}
+	scooter_rides[rider] = {"source":key,"model":scooter,"route_step":false,"ramp":editor.NONE,"hop_left":0.0}
 	editor.ridden_scooter_keys[key] = true
 	editor.update_piece_visibility(key)
-	rider.riding_scooter = true
-	rider.animate_walk(false,0.0)
+	var start := rider.visual.global_position
+	var facing := rider.visual.global_rotation.y
+	if step_on:
+		rider.position.x = scooter.position.x
+		rider.position.z = scooter.position.z
+		rider.visual.rotation.y = scooter.rotation.y
+	rider.mount_scooter()
+	if step_on: rider.transition_from(start,facing,.32)
+
+func _scooter_ramp_lift(ride: Dictionary, previous: Vector3, position_now: Vector3, delta: float) -> float:
+	if ride.hop_left > 0.0:
+		ride.hop_left = maxf(0.0,ride.hop_left-delta)
+		var progress := 1.0-float(ride.hop_left)/float(ride.hop_seconds)
+		return (ride.hop_height+ride.hop_arc*4.0*progress)*(1.0-progress)
+
+	var cell := editor.cell_at(position_now)
+	var key: Vector4i = ride.ramp
+	var climbing := key != editor.NONE
+	if not climbing:
+		key = editor.occupied_cells.get(cell,editor.NONE)
+	var style: String = editor.pieces.get(key,[""])[0]
+	var ramp: Node3D = editor.nodes.get(key)
+	if style not in editor.RAMP_RISE or not is_instance_valid(ramp):
+		ride.ramp = editor.NONE
+		return 0.0
+	var start := ramp.to_local(previous)
+	var end := ramp.to_local(position_now)
+	var long_ramp := style == editor.LONG_SCOOTER_RAMP
+	var edge := editor.STEP if long_ramp else editor.STEP/2.0
+	var rise: float = editor.RAMP_RISE[style]
+	if climbing and start.z < edge and end.z >= edge:
+		var lip_x := lerpf(start.x,end.x,(edge-start.z)/(end.z-start.z))
+		if absf(lip_x) < editor.RAMP_WIDTH/2.0:
+			ride.ramp = editor.NONE
+			ride.hop_seconds = .58 if long_ramp else SCOOTER_HOP_SECONDS
+			ride.hop_left = ride.hop_seconds
+			ride.hop_height = editor.RAMP_BASE+rise
+			ride.hop_arc = .48 if long_ramp else .36
+			return ride.hop_height
+	if absf(end.x) >= editor.RAMP_WIDTH/2.0 or end.z < -edge or end.z >= edge or (not climbing and start.z > -edge):
+		ride.ramp = editor.NONE
+		return 0.0
+	ride.ramp = key
+	return editor.RAMP_BASE+rise*inverse_lerp(-edge,edge,end.z)
 
 func _scooter_route_step(rider: Resident, target: Vector2i) -> bool:
 	var routine = home.routines[rider]
@@ -3363,7 +3693,7 @@ func _scooter_pickup_detour(rider: Resident, target: Vector2i) -> bool:
 		return true
 	return false
 
-func _park_scooter(rider: Resident) -> void:
+func _park_scooter(rider: Resident, step_aside := false) -> void:
 	if not scooter_rides.has(rider):
 		return
 	var ride: Dictionary = scooter_rides[rider]
@@ -3374,9 +3704,25 @@ func _park_scooter(rider: Resident) -> void:
 	scooter.queue_free()
 	scooter_rides.erase(rider)
 	editor.ridden_scooter_keys.erase(source)
+	var dismount_start := rider.visual.global_position
 	rider.riding_scooter = false
+	for paw: Node3D in rider.arms: paw.basis = Basis.IDENTITY
+	if step_aside:
+		for side in [1.0,-1.0]:
+			var foot := constrain_street_step(rider.position,rider.position+scooter.global_basis.x*.51*float(side))
+			if foot.distance_to(rider.position) > .38:
+				rider.position = foot
+				break
+	if ride.ramp != editor.NONE or ride.hop_left > 0.0:
+		at.y = rider.position.y
+		rider.visual_base.position.y = editor.walking_rise(rider.position)
 	if not rider.sitting and rider.visual.rotation.x > -1.0:
 		rider.animate_walk(false,0.0)
+		rider.transition_from(dismount_start,rider.visual.rotation.y,.32)
+		if step_aside:
+			rider.perch_transition.tween_method(func(t: float):
+				rider.legs[0].rotation.x = -.41*sin(t*PI)
+				rider.legs[1].rotation.x = .18*sin(t*PI),0.0,1.0,.32)
 	var style: String = editor.pieces.get(source,[""])[0]
 	if style not in editor.SCOOTERS:
 		return
@@ -3421,6 +3767,8 @@ func interaction_target() -> Dictionary:
 	if selected.leaving_cinema_chair:
 		return {}
 	var routine = home.routines[selected]
+	if routine.manual_toy:
+		return {"label":"Done playing","action":"Finish toy"}
 	if routine.nearby_chat:
 		return {}
 	if not routine.sport_id.is_empty():
@@ -3430,7 +3778,7 @@ func interaction_target() -> Dictionary:
 	if not routine.queue.is_empty() and routine.queue[0] == home.Routine.TAKEAWAY:
 		return {"label":"Stop eating" if routine.timer > 0 else "Cancel meal","action":"Cancel"}
 	if not routine.queue.is_empty() and routine.queue[0] == home.Routine.BOBA_WALK:
-		return {"label":"Finish boba","action":"Cancel"}
+		return {"label":"Finish boba","action":"Finish boba"} if routine.boba_remaining > 0 else {}
 	if is_instance_valid(routine.boba_order):
 		return {"label":"Cancel order","action":"Cancel"}
 	if not routine.queue.is_empty() and routine.queue[0] in [home.Routine.LAUNDRY,home.Routine.PUT_AWAY]:
@@ -3440,7 +3788,7 @@ func interaction_target() -> Dictionary:
 	if routine.timer > 0:
 		if not routine.visit_id.is_empty():
 			return {"label":"Leave activity","action":"Cancel"}
-		var label: String = {"Sleep":"Wake up","Eat":"Stop eating","Exercise":"Stop workout","Water plant":"Stop watering",
+		var label: String = {editor.Toys.PLAY:"Stop playing","Sleep":"Wake up","Eat":"Stop eating","Exercise":"Stop workout","Water plant":"Stop watering",
 			Facilities.PICK_ORANGES:"Stop picking",home.Routine.DROP_ORANGES:"Cancel drop-off"}.get(routine.queue[0],"")
 		if routine.kitchen != null:
 			label = "Stop cooking"
@@ -3464,6 +3812,20 @@ func interaction_target() -> Dictionary:
 		return {"label":"Lift down","action":"Lift","direction":-1}
 	var venue: String = home.graph.structure_id(access)
 	var sport: String = home.facility_type(venue)
+	if sport == Facilities.SLIME and routine.can_start_direct_action() and routine.visit_id.is_empty():
+		var room = home.graph.structure_rooms.get(venue)
+		var nearest := {}
+		var reach := pow(editor.STEP*2.25,2)
+		if room != null and home.within_service_hours(venue) and not home.closed_shops.has(venue) and home.can_visit(venue,selected):
+			for tv: Dictionary in room.service_slots.get(Facilities.SLIME_TV,[]):
+				if access == tv.at: return {"label":"Watch tutorial on YouTube","action":"Slime tutorial","key":tv.key}
+			for spot: Dictionary in room.service_slots.get(Facilities.SLIME_BENCH,[]):
+				var distance := selected.position.distance_squared_to(editor.center(spot.face))
+				if distance <= reach and not home.service_slot_taken(selected,spot,sport):
+					nearest = spot
+					reach = distance
+			if not nearest.is_empty():
+				return {"label":"Make slime","action":"Leisure","id":venue,"slot":nearest.merged({"activity":Facilities.SLIME_BENCH})}
 	if sport in Facilities.SPORTS and home.facility_ready(venue) and not home.sports.sessions.has(venue) and home.sports.eligible(routine,false):
 		return {"label":Facilities.TYPES[sport].activity,"action":"Start sport","id":venue}
 	if not home.can_visit(venue,selected):
@@ -3488,9 +3850,15 @@ func interaction_target() -> Dictionary:
 		elif home.graph.edge(access,face).is_empty() and editor.occupied_cells.has(face):
 			var key: Vector4i = editor.occupied_cells[face]
 			var attachment := key+editor.COUNTERTOP_OFFSET
-			if editor.pieces.get(attachment,[""])[0] in Facilities.KITCHEN_APPLIANCES:
-				key = attachment
-			option = fixture_interaction(key,access,face,venue,stand)
+			var toy: String = editor.pieces.get(attachment,[""])[0]
+			var toy_spot := {"key":attachment,"at":access,"face":face}
+			if (toy in editor.Toys.ITEMS and toy_spot in home.graph.toy_spots.get(attachment,[])
+					and routine.can_start_direct_action() and routine.toy_available(toy_spot)):
+				option = {"label":editor.Toys.prompt(toy),"action":editor.Toys.PLAY,"slot":toy_spot}
+			else:
+				if toy in Facilities.KITCHEN_APPLIANCES:
+					key = attachment
+				option = fixture_interaction(key,access,face,venue,stand)
 		if option.is_empty():
 			continue
 		var offset := editor.center(face)-selected.position
@@ -3514,12 +3882,20 @@ func interaction_target() -> Dictionary:
 
 func _toggle_gate(key: Vector4i) -> void:
 	if not editor.gate_is_open(editor.pieces[key]) or home.gate_can_close(key):
-		editor.toggle_gate(key)
+		var using_paw := view == View.PLAY and selected != null
+		editor.toggle_gate(key,.06 if using_paw else 0.0)
+		if using_paw:
+			framed_handle = editor.nodes[key].get_node("Latch")
+			selected.reach_for_handle(framed_handle,.36)
 
 func fixture_interaction(key: Vector4i, access: Vector2i, face: Vector2i, venue: String, stand: String) -> Dictionary:
 	var item: Array = editor.pieces[key]
 	var kind := Facilities.fixture_kind(item[0])
 	var routine = home.routines[selected]
+	if home.leisure.slimes.surfaces.has(key) and routine.can_start_direct_action():
+		return {"label":"Open slime bucket","action":"Open slime","key":key}
+	if home.leisure.slimes.can_place(routine,key,access):
+		return {"label":"Set down slime bucket","action":"Place slime","key":key,"at":access}
 	var lighting_room := _room_for_light(key)
 	if not lighting_room.is_empty():
 		return _room_light_interaction(key,lighting_room)
@@ -3568,12 +3944,16 @@ func fixture_interaction(key: Vector4i, access: Vector2i, face: Vector2i, venue:
 				if spot.key == key and spot.at == access and spot.face == face:
 					return {"label":"Eat pastries here","action":"Leisure","id":Facilities.PASTRIES,"slot":spot}
 		var type := home.facility_type(venue)
-		if type in Facilities.LEISURE_VENUES and type != Facilities.PLAYGROUND:
+		if type in Facilities.LEISURE_VENUES and type not in [Facilities.PLAYGROUND,Facilities.SLIME]:
 			var fixtures: Array = [Facilities.TYPES[type].fixtures[1]]
 			if type == Facilities.LIBRARY:
 				fixtures.append_array(["Bookshelf","Story rug"])
 			elif type == Facilities.ARCADE:
 				fixtures = ["Prize counter"]
+				if kind == "Prize counter" and home.leisure.count(selected,"tokens") == 0:
+					var seats: Array = home.graph.structure_rooms[venue].service_slots.get(kind,[])
+					if seats.any(func(spot): return spot.key == key and spot.at == access and spot.face == face):
+						return {"label":"Check prize counter","action":"Check prize counter","key":key}
 			if kind in fixtures:
 				for spot: Dictionary in home.visit_options(venue,selected,false,kind):
 					if spot.key == key and spot.at == access and spot.face == face:
@@ -3667,7 +4047,7 @@ func fixture_interaction(key: Vector4i, access: Vector2i, face: Vector2i, venue:
 				return {"label":"Water fern","action":"Water plant","slot":slot}
 		"Mirror","Fitting mirror":
 			if node.to_local(selected.position).z > .29:
-				return {"label":"Check your outfit","action":"Dress"}
+				return {"label":"Check your outfit","action":"Dress","key":key}
 		_:
 			if kind == "Bench" or kind in CHAIRS:
 				if kind == Facilities.MAKEUP_CHAIR and home.facility_type(home.graph.structure_id(face)) == Facilities.MAKEUP:
@@ -3723,7 +4103,51 @@ func _use_lift(direction: int) -> void:
 		return
 	var routine = home.routines[selected]
 	routine.waypoints.clear()
-	selected.position = destination
+	var departure := selected.visual.global_position
+	if is_instance_valid(lift_platform):
+		lift_platform.hide()
+		lift_platform.queue_free()
+	var cell := editor.cell_at(selected.position)
+	var fixture: Node3D = editor.nodes[Vector4i(0,cell.x,cell.y,1)]
+	var rider := selected
+	rider.position = destination
+	rider.transition_from(departure,rider.visual.global_rotation.y,.69,.16)
+	var car := fixture.get_node("LiftPlatform").duplicate() as Node3D
+	rider.seat_motion.add_child(car)
+	car.show()
+	car.rotation.y = fixture.rotation.y
+	var landing := editor.cell_at(destination)
+	var platforms: Array[Node3D] = [fixture.get_node("LiftPlatform"),editor.nodes[Vector4i(0,landing.x,landing.y,1)].get_node("LiftPlatform")]
+	var trip_id := car.get_instance_id()
+	for platform in platforms:
+		platform.hide()
+		platform.set_meta("lift_ride",trip_id)
+	car.tree_exiting.connect(func():
+		for platform in platforms:
+			if is_instance_valid(platform) and platform.get_meta("lift_ride",0) == trip_id:
+				platform.remove_meta("lift_ride")
+				platform.show())
+	lift_platform = car
+	var button := car.get_node("FloorButton") as Node3D
+	rider.reach_for_handle(button,.54)
+	var readout := Label3D.new()
+	readout.text = str(editor.story_of(cell)+1)
+	readout.pixel_size = .0011
+	readout.font_size = 44
+	readout.outline_size = 0
+	button.get_parent_node_3d().add_child(readout)
+	readout.position = Vector3(.27,1.005,-.015)
+	Art.box(car,Vector3(.27,1.005,-.047),Vector3(.14,.088,.045),"3f565a")
+	var trip := car.create_tween()
+	trip.tween_method(func(t: float):
+		rider.legs[0].rotation.x = -.21*sin(PI*t)
+		rider.legs[1].rotation.x = .14*sin(PI*t),0.0,1.0,.17)
+	trip.tween_interval(.32)
+	trip.tween_callback(func(): readout.text = str(editor.story_at(destination.y)+1))
+	trip.tween_interval(.31)
+	trip.tween_method(func(t: float):
+		for leg: Node3D in rider.legs: leg.rotation.x = -.17*sin(t*PI),0.0,1.0,.21)
+	trip.tween_callback(car.queue_free)
 	selected.velocity = Vector3.ZERO
 	_update_camera()
 	_update_cutaways()
@@ -3735,10 +4159,10 @@ func interact() -> void:
 	var routine = home.routines[selected]
 	match target.action:
 		"Ride scooter":
-			_mount_scooter(selected,target.key)
+			_mount_scooter(selected,target.key,true)
 			routine.waypoints.clear()
 		"Park scooter":
-			_park_scooter(selected)
+			_park_scooter(selected,true)
 			selected.velocity = Vector3.ZERO
 		"Start sport":
 			if _shared_request(selected,"sport",target.id):
@@ -3760,6 +4184,11 @@ func interact() -> void:
 		"Christmas pose":
 			if not home.start_friendly_visit(routine,Facilities.TREE_POSE,target.slot):
 				routine.start_outing(Facilities.TREE_POSE,target.slot)
+		editor.Toys.PLAY:
+			_clear_pointers()
+			routine.use_nearby(target.action,target.slot,true)
+		"Finish toy":
+			_end_manual_toy()
 		"Eat","Sleep","Wash","Exercise","Water plant",home.Routine.COOK,Facilities.PICK_ORANGES,home.Routine.DROP_ORANGES:
 			routine.use_nearby(target.action,target.slot)
 		home.Routine.LAUNDRY:
@@ -3769,6 +4198,8 @@ func interact() -> void:
 				routine.message = "No friends are free to join movie night."
 		"Cancel shared shopping":
 			_shared_request(selected,"cancel_buy")
+		"Finish boba":
+			routine.plan_boba_disposal()
 		"Cancel":
 			routine.cancel(routine.queue[0])
 		"Stand":
@@ -3781,7 +4212,7 @@ func interact() -> void:
 				var room = home.graph.fixture_rooms.get(target.key)
 				if room != null and room.register_id >= 0:
 					home.record_visitor(home.grocery_venue_id(room),selected)
-			routine.toggle_trolley()
+			routine.toggle_trolley(editor.nodes[target.key])
 		"Grocery":
 			if _open_grocery(target.key):
 				var room = home.store(grocery_plot)
@@ -3790,7 +4221,10 @@ func interact() -> void:
 		"Fridge":
 			_open_fridge(target.key)
 		"Dress":
+			var reflection: Vector3 = editor.nodes[target.key].global_position-selected.position
+			selected.visual.rotation.y = atan2(reflection.x,reflection.z)
 			set_view(View.DRESS)
+			if view == View.DRESS: hud.glance_in_mirror()
 		"Chat":
 			_open_chat()
 		"Fish":
@@ -3800,8 +4234,28 @@ func interact() -> void:
 			routine.request(home.Routine.VISIT+target.id)
 		"Facility":
 			routine.visit_facility(target.id)
+		"Slime tutorial":
+			framed_handle = editor.nodes[target.key].get_node("TutorialButton")
+			selected.reach_for_handle(framed_handle,.84)
+			if OS.shell_open(preload("res://scripts/slime_fixtures.gd").LESSON_URL) != OK:
+				routine.activity_error = "Couldn’t open the tutorial in your browser."
+		"Open slime":
+			_open_home_slime(target.key)
+		"Place slime":
+			if home.leisure.slimes.place(routine,target.key,target.at):
+				var recipe: Dictionary = home.leisure.slimes.surfaces[target.key]
+				framed_handle = home.leisure.slimes.displays[recipe.id]
 		"Leisure":
-			routine.use_leisure_fixture(target.id,target.slot)
+			if home.facility_type(target.id) == Facilities.SLIME:
+				routine.start_outing(target.id,target.slot)
+				routine.manual_slime = true
+			else:
+				routine.use_leisure_fixture(target.id,target.slot)
+		"Check prize counter":
+			routine.message = "A prize costs one token"
+			var tray: Node3D = editor.nodes[target.key].get_node("TokenTray")
+			selected.reach_for_handle(tray,.56)
+			framed_handle = tray
 		"Arcade game":
 			_open_arcade_game(target.id,target.slot)
 
@@ -3815,7 +4269,56 @@ func _open_arcade_game(id: String, seat: Dictionary) -> void:
 	player.visual.rotation.y = atan2(facing.x,facing.z)
 	arcade_venue = id
 	home.record_visitor(id,player)
+	arcade_actor = player
+	arcade_entry_position = player.global_position
+	arcade_prize = false
+	var cabinet: Node3D = editor.nodes[seat.key]
+	var control := "Control0"
+	if seat.activity == Facilities.MANDARIN_ROLL:
+		control = "Mandarin"
+	elif seat.activity == "Two-player cabinet" and cabinet.to_local(editor.center(seat.face)).x > .4:
+		control = "Control1"
+	arcade_control = cabinet.get_node(control)
+	var stance := cabinet.to_global(Vector3(arcade_control.position.x,0,1.12))
+	stance.y = player.global_position.y
+	if editor.cell_at(stance) == editor.cell_at(player.global_position):
+		player.global_position = stance
+	framed_handle = arcade_control
 	arcade_games.open(seat.activity)
+	hud.action.hide()
+	if arcade_fade != null: arcade_fade.kill()
+	arcade_games.modulate.a = 0.0
+	arcade_fade = arcade_games.create_tween()
+	var roll_intro: bool = seat.activity == Facilities.MANDARIN_ROLL
+	arcade_fade.tween_property(arcade_games,"modulate:a",1.0,.24).set_delay(.58 if roll_intro else .25)
+	if roll_intro:
+		var lifted := cabinet.to_local(player.visual.to_global(Vector3(.52,.85,.48)))
+		arcade_fade.parallel().tween_property(arcade_control,"position",lifted,.16).set_delay(.15).set_trans(Tween.TRANS_SINE)
+		arcade_fade.parallel().tween_property(arcade_control,"position",Vector3(0,.72,-.14),.26).set_delay(.33).from(lifted).set_trans(Tween.TRANS_SINE)
+		arcade_fade.tween_property(arcade_control,"position",Vector3(0,.56,.22),0.0)
+	else:
+		arcade_fade.parallel().tween_property(arcade_control,"position:y",.587,.08).set_delay(.10)
+		arcade_fade.parallel().tween_property(arcade_control,"position:y",.61,.10).set_delay(.27).from(.587)
+
+	player.reach_for_handle(arcade_control,.48,-.86)
+
+func _leave_arcade_controls() -> void:
+	if not is_instance_valid(arcade_actor): return
+	arcade_actor.global_position = arcade_entry_position
+	if arcade_fade != null: arcade_fade.kill()
+	arcade_games.modulate.a = 1.0
+	if is_instance_valid(arcade_control):
+		if arcade_control.name == &"Mandarin": arcade_control.position = Vector3(0,.56,.22)
+		else: arcade_control.position.y = .61
+	var near_miss := arcade_games.claw and not arcade_games.claw_view.moved_toys.is_empty()
+	var scored := arcade_games.finished and (arcade_games.roll.points > 0 if arcade_games.roll != null else arcade_games.score.x > arcade_games.score.y)
+	var result := arcade_prize or near_miss or (not arcade_games.claw and arcade_games.finished)
+	if result:
+		var prize: Node3D = home.leisure.held_plush.get(arcade_actor) if arcade_prize else null
+		arcade_actor.react_to_arcade(scored and not arcade_games.claw,near_miss,prize,camera)
+		framed_handle = arcade_control
+	arcade_actor = null
+	arcade_control = null
 
 func _finish_pong(points: int) -> void:
 	if arcade_games.network_side != 0 and shared_pong_result.is_valid():
@@ -3833,6 +4336,7 @@ func _finish_mandarin_roll(points: int) -> void:
 	routine.message = home.leisure.record_score(arcade_venue,selected.resident_id,points,true)
 
 func _finish_claw(kind: int) -> void:
+	arcade_prize = true
 	var routine = home.routines[selected]
 	routine.needs.Boredom = 100.0
 	routine.message = home.leisure.award_plush(selected,kind)
@@ -3963,7 +4467,7 @@ func _home_action(action: String) -> void:
 		_end_pickup()
 	elif action == "Move in":
 		_open_resident_beds()
-	elif action in home.Routine.ACTIVITIES.values() + ["Invite a friend to eat","Work",home.Routine.LAUNDRY] and _shared_request(selected,"home",action):
+	elif action in home.Routine.ACTIVITIES.values() + ["Invite a friend to eat","Work",home.Routine.LAUNDRY,editor.Toys.PLAY] and _shared_request(selected,"home",action):
 		pass
 	elif action == "Invite a friend to eat":
 		var routine = home.routines[selected]
@@ -4157,6 +4661,9 @@ func _update_home_card() -> void:
 	laundry.text = "Laundry"
 	if not basket.is_empty() and routine.laundry_step == home.Routine.LaundryStep.WASH and not routine.laundry_collected and not doing_laundry:
 		laundry.text = "Laundry %d/%d" % [home.laundry_baskets.get(basket.id,0),Facilities.LAUNDRY_CAPACITY]
+	var toy_button: Button = hud.home_buttons[editor.Toys.PLAY]
+	toy_button.visible = not home.graph.toy_spots.is_empty()
+	toy_button.disabled = editor.Toys.PLAY in routine.queue
 	var invite: Button = hud.home_buttons["Invite a friend to eat"]
 	invite.visible = has_bed
 	invite.disabled = not routine.available_to_chat()
@@ -4177,7 +4684,7 @@ func _update_home_card() -> void:
 	if has_bed:
 		var bed: Vector4i = residence.bed_locations[routine.bed_id]
 		var item: Array = editor.pieces[bed]
-		var label := _bunk_name(routine.bed_id) if item[0] == Facilities.BUNK_BED else "Bed"
+		var label := _bunk_name(routine.bed_id) if item[0] in Facilities.BUNK_BEDS else "Bed"
 		hud.home_status.text = "Home · %s at %d, %d" % [label,bed.y,bed.z]
 	var tasks: Array[String] = []
 	for action: String in routine.queue:
@@ -4233,7 +4740,7 @@ func _update_grocery() -> void:
 		return
 	var issue: String = location.grocery_problem
 	if not home.services_open():
-		issue = "Closed · Opens at 08:00"
+		issue = _closed_workplace_status("")
 	if location.structures.size() == 1:
 		var id: String = location.structures[0]
 		if issue.is_empty() and buyer in home.workplace_staff(id):
@@ -4485,7 +4992,7 @@ func _workplace_status(id: String, staff: Array, ready: bool) -> String:
 	return "Ready for visitors · Staff on call"
 
 func _closed_workplace_status(type: String) -> String:
-	var opening: float = home.SERVICE_HOURS[type][0] if home.SERVICE_HOURS.has(type) else home.MORNING
+	var opening: float = home.SERVICE_HOURS[type][0] if home.SERVICE_HOURS.has(type) else home.SHOP_OPEN
 	return "Closed · Opens at " + home.clock_time_label(opening)
 
 func _visitor_stats(id: String) -> String:
@@ -4520,6 +5027,9 @@ func _stand_action(action: String) -> void:
 		"Visit":
 			if not hud.stand_visit.disabled and not _shared_request(stand_guest,"stand",stand_id):
 				home.routines[stand_guest].request(home.Routine.VISIT+stand_id)
+				if view == View.PLAY and stand_guest == selected:
+					_close_furniture()
+					return
 	_update_stand()
 
 func _visitor_entries(id: String, shopping_or_stand: bool) -> Array[Dictionary]:
@@ -4878,15 +5388,19 @@ func _view_story() -> int:
 		return build_story
 	if view == View.TOWN or selected == null:
 		return town_story
-	return editor.story_at(selected.position.y)
+	return editor.story_at(selected.sit_anchor.y if selected.sitting else selected.position.y)
 
 func _update_cutaways() -> void:
 	var story := -1 if showcasing or postcard.active else _view_story()
 	var show_roofs := postcard.active or not showcasing and not building and view == View.TOWN and story < 0 and zoom >= ROOF_ZOOM
+	var play_roofs := view == View.PLAY and not showcasing and not postcard.active
+	var indoor_play := play_roofs and selected != null and editor.roof_for_cell.has(editor.cell_at(selected.sit_anchor if selected.sitting else selected.position))
+	editor.show_play_roofs(play_roofs)
 	editor.show_roofs(show_roofs)
-	editor.show_story(story)
+	var visible_story := -1 if play_roofs and not indoor_play else story
+	editor.show_story(visible_story)
 	for resident: Resident in residents:
-		resident.visible = (story < 0 or editor.story_at(resident.position.y) <= story) \
+		resident.visible = (visible_story < 0 or editor.story_at(resident.sit_anchor.y if resident.sitting else resident.position.y) <= visible_story) \
 			and (not show_roofs or not editor.roof_for_cell.has(editor.cell_at(resident.position)))
 	var resident_view := not postcard.active and view in [View.FOLLOW,View.DRESS]
 	var town_cutaway := not building and view == View.TOWN and story >= 0
@@ -4938,9 +5452,358 @@ func _update_cutaways() -> void:
 				walls.erase(edge)
 	editor.set_wall_cutaways(walls)
 
-func _update_camera() -> void:
+func _active_slime() -> SlimeSession:
+	if view != View.PLAY or selected == null or not home.routines.has(selected): return null
+	if is_instance_valid(home_slime) and selected == home_slime.resident: return home_slime
+	var session: SlimeSession = home.routines[selected].slime_session
+	return session if is_instance_valid(session) and session.manual else null
+
+func _sync_slime_view() -> void:
+	if is_instance_valid(home_slime) and (not is_instance_valid(open_bucket) or open_bucket.is_queued_for_deletion()):
+		home_slime.cleanup()
+		home_slime = null
+	var session := _active_slime()
+	if session != null:
+		if slime_actor == null:
+			_clear_pointers()
+			slime_actor = selected
+			slime_actor.visual.hide()
+			hud.hide()
+		session.audio_level = ambience_volume/100.0
+		slime_controls.update(session)
+	elif slime_actor != null:
+		slime_actor.visual.show()
+		slime_actor = null
+		hud.show()
+		camera.fov = 61.0
+		slime_controls.update(null)
+		if is_instance_valid(open_bucket): open_bucket.show()
+		open_bucket = null
+
+func _leave_slime() -> void:
+	if is_instance_valid(home_slime):
+		home_slime.cleanup()
+		home_slime = null
+		if is_instance_valid(open_bucket): open_bucket.show()
+	elif selected != null and home.routines.has(selected) and home.routines[selected].manual_slime:
+		home.routines[selected].finish(false)
+	_sync_slime_view()
+
+func _open_home_slime(key: Vector4i) -> void:
+	var recipe: Dictionary = home.leisure.slimes.surfaces.get(key,{})
+	if recipe.is_empty(): return
+	open_bucket = home.leisure.slimes.displays.get(recipe.id)
+	if not is_instance_valid(open_bucket): return
+	var shelf: Node3D = editor.nodes[key]
+	var top := shelf.global_position+Vector3.UP*editor.surface_height(editor.pieces[key][0])
+	var toward := top-selected.position
+	selected.visual.rotation.y = atan2(toward.x,toward.z)
+	home_slime = SlimeSession.new()
+	editor.nodes[key].add_child(home_slime)
+	home_slime.global_rotation.y = selected.visual.global_rotation.y+PI
+	home_slime.global_position = top-home_slime.global_basis*SlimeSession.Model.BOWL+Vector3.UP*.045
+	open_bucket.hide()
+	home_slime.audio_level = ambience_volume/100.0
+	home_slime.setup(selected,true,recipe)
+	_sync_slime_view()
+
+func _frame_concessions(meal) -> void:
+	var prop: Node3D = meal.cinema_serving_prop
+	var fixture: Node3D = editor.nodes.get(meal.cinema_snack_stop.get("key"))
+	var surface := fixture.to_global(Vector3(0,.85,.04)) if fixture != null else prop.global_position
+	var focus := surface.lerp(prop.global_position,.38)
+	var toward_guest := -selected.visual.global_basis.z.normalized()
+	var across := selected.visual.global_basis.x.normalized()
+	var best := -INF
+	var eye := surface+Vector3.UP*.60
+	for side: float in [-1.0,1.0]:
+		var offset := toward_guest*.40+across*.68*side
+		var space := editor.play_camera_wall_limit(surface,surface+offset,selected.position.y)
+		var candidate := surface+offset.normalized()*maxf(.07,space-.08)+Vector3.UP*.61
+		var score := space
+		for person: Node3D in residents:
+			if person == selected: continue
+			var head: Vector3 = person.visual.to_global(Vector3(0,.95,.12))
+			if Geometry3D.get_closest_point_to_segment(head,surface,candidate).distance_to(head) < .45: score -= .90
+		if score > best:
+			best = score
+			eye = candidate
+	camera.fov = 82.0
+	camera.look_at_from_position(eye,focus)
+	camera.h_offset = .13
+
+func _frame_diner(meal) -> void:
+	var seat: Node3D = editor.nodes.get(meal.slot.get("chair",meal.slot.key))
+	var table := editor.center(meal.slot.face)
+	var toward := Vector3(table.x-seat.global_position.x,0,table.z-seat.global_position.z).normalized()
+	var across := Vector3.UP.cross(toward)
+	var focus := seat.global_position+toward*.43+Vector3.UP*.97
+	var companion: Node3D = meal.outing_partner
+	if is_instance_valid(companion) and companion.sitting:
+		focus = focus.lerp(companion.visual.to_global(Vector3(0,.82,.39)),.30)
+	var robot: Node3D = meal.food.get_meta("delivery_robot").get_ref() if meal.food.has_meta("delivery_robot") else null
+	if framed_activity != meal.food:
+		framed_activity = meal.food
+		var best := -INF
+		var cell := editor.cell_at(selected.sit_anchor)
+		var ceiling := float(editor.play_ceiling_heights.get(cell,INF))-editor.CEILING_BEAM_DEPTH-.10
+		var center := focus-toward*.28 if is_instance_valid(robot) else focus
+		for side: float in [1.0,-1.0]:
+			for depth: float in [.38,.90,-.80,-1.28]:
+				var offset := across*side*1.32+toward*depth
+				var clearance := minf(offset.length(),editor.play_camera_wall_limit(center,center+offset,selected.position.y))
+				var candidate := center+offset.normalized()*maxf(.10,clearance-.09)+Vector3.UP*.72
+				candidate.y = minf(candidate.y,ceiling)
+				var score := minf(1.65,clearance)*2.0-absf(depth-.45)*.18
+				if is_instance_valid(robot): score -= side*.85+absf(depth)*.20
+				for other: Node3D in residents:
+					var head: Vector3 = other.visual.to_global(Vector3(0,.90,.12))
+					if Geometry3D.get_closest_point_to_segment(head,center.lerp(candidate,.30),candidate).distance_to(head) < .42: score -= 1.05
+				if score > best:
+					best = score
+					dining_camera_eye = candidate
+	if is_instance_valid(robot):
+		var transfer := 1.0-smoothstep(.34,1.14,float(meal.food.get_meta("received_at",meal.timer))-meal.timer)
+		var tray := robot.get_node("Order") as Node3D
+		var handover: Vector3 = meal.food.global_position if meal.food.visible else tray.global_position
+		focus = focus.lerp(handover,.54*transfer)
+	camera.fov = 76.0
+	camera.look_at_from_position(dining_camera_eye,focus)
+	camera.h_offset = .16
+
+func _frame_grocery_trip(meal) -> void:
+	var eye := selected.visual.to_global(Vector3(-.38,1.43,.44))
+	var focus: Vector3 = meal.trolley.to_global(Vector3(0,.27,.06))
+	if meal.shopping_step in [0,3] and meal.timer > 0.0 and meal.slot.has("key"):
+		var bay: Node3D = editor.nodes.get(meal.slot.key)
+		if bay != null:
+			focus = meal.trolley.to_global(Vector3(0,.35,-.12)).lerp(bay.to_global(Vector3(0,.26,0)),.22)
+			eye = focus+selected.visual.global_basis*Vector3(-.74,.67,-.17)
+	elif is_instance_valid(meal.grocery_pickup):
+		var side := signf(selected.visual.to_local(focus).x)
+		focus = focus.lerp(meal.grocery_pickup.global_position,.72)
+		eye = focus+selected.visual.global_basis*Vector3(side*.45,.72,-.15)
+	elif is_instance_valid(meal.bakery_loaf):
+		focus = meal.bakery_loaf.global_position
+	elif meal.shopping_step == 2 and meal.timer > 0.0 and meal.slot.has("key"):
+		var till: Node3D = editor.nodes.get(meal.slot.key)
+		if till != null:
+			var bag := meal.trolley.get_node_or_null("CheckoutBag") as Node3D
+			var scanner := till.to_global(Vector3(-.18,.75,.06))
+			focus = scanner.lerp(bag.global_position,.78*smoothstep(.56,.92,1.0-meal.timer)) if bag != null else scanner
+			var basket: Vector3 = meal.trolley.to_global(Vector3(0,.33,.07))
+			var center := scanner.lerp(basket,.40)
+			if meal.trolley.has_meta("checkout_camera"):
+				eye = meal.trolley.get_meta("checkout_camera")
+			else:
+				var best := -INF
+				for angle: float in [-.78,.78,-1.46,1.46,0.0,PI]:
+					var offset := selected.visual.global_basis*Vector3(sin(angle)*.40,.95,-cos(angle)*.40)
+					var candidate := center+offset
+					var score := minf(editor.play_camera_wall_limit(center,candidate,selected.position.y),.42)
+					for person: Node3D in residents:
+						if person.global_position.distance_squared_to(center) > 4.0: continue
+						var torso: Vector3 = person.visual.to_global(Vector3(0,.74,.06))
+						var head: Vector3 = person.visual.to_global(Vector3(0,1.12,.24))
+						for subject: Vector3 in [scanner,basket]:
+							if Geometry3D.get_closest_point_to_segment(torso,subject,candidate).distance_to(torso)<.36: score -= 1.5
+							if person != selected and Geometry3D.get_closest_point_to_segment(head,subject,candidate).distance_to(head)<.49: score -= 2.0
+					if score > best:
+						best = score
+						eye = candidate
+				meal.trolley.set_meta("checkout_camera",eye)
+	elif meal.timer <= 0.0:
+		focus += selected.visual.global_basis.z.normalized()*.63+Vector3.UP*.18
+	camera.fov = 84.0
+	camera.look_at_from_position(eye,focus)
+
+func _frame_oranges(meal, picking: bool) -> void:
+	var pile: Node3D = meal.food if picking else meal.picked_orange_pile
+	var top := selected.orange_pile_mount.global_position
+	var fixture: Node3D = editor.nodes.get(meal.slot.get("key"))
+	var ends := selected.visual.to_global(Vector3(0,1.04,.48))
+	if not picking and fixture != null:
+		ends = fixture.to_global(Vector3(.10,.76,.16))
+	var focus := top.lerp(ends,.48)
+	if not pile.has_meta("orange_angle") or pile.get_meta("orange_fixture",-1) != fixture.get_instance_id():
+		var best := -INF
+		for angle: float in [.98,-.98,1.36,-1.36,.64,-.64,1.76,-1.76]:
+			var offset := selected.visual.global_basis*Vector3(sin(angle)*1.07,.39,cos(angle)*1.07)
+			var eye := focus+offset
+			var score := minf(editor.play_camera_wall_limit(focus,eye,selected.position.y),1.10)-absf(angle-.98)*.025
+			for subject: Vector3 in [top,ends]:
+				for id: int in RenderingServer.instances_cull_ray(subject,eye,get_world_3d().scenario):
+					var mesh := instance_from_id(id) as MeshInstance3D
+					if mesh != null and mesh.is_visible_in_tree() and not selected.is_ancestor_of(mesh):
+						score -= .32
+				score -= _foliage_on_camera_path(subject,eye)
+			if score > best:
+				best = score
+				pile.set_meta("orange_angle",angle)
+		pile.set_meta("orange_fixture",fixture.get_instance_id())
+	var angle: float = pile.get_meta("orange_angle")
+	var eye := focus+selected.visual.global_basis*Vector3(sin(angle)*1.07,.39,cos(angle)*1.07)
+	camera.fov = 80.0
+	camera.look_at_from_position(eye,focus)
+	camera.h_offset = .16
+
+func _foliage_on_camera_path(focus: Vector3, eye: Vector3) -> float:
+	var blocked := 0.0
+	var tile := editor.cell_at(Vector3(focus.x,0,focus.z))
+	for x in range(-3,4):
+		for z in range(-3,4):
+			var cell := tile+Vector2i(x,z)
+			if neighborhood.forest_bounds.has(cell):
+				var bounds: AABB = neighborhood.forest_bounds[cell]
+				for fraction: float in [.25,.50,.75,1.0]:
+					if bounds.has_point(focus.lerp(eye,fraction)): blocked += 2.0
+	return blocked
+
+func _activity_camera_angle(focus: Vector3, facing: float, radius: float, height: float, preferred: float, subject: Node3D = null) -> float:
+	var best := -INF
+	var chosen := preferred
+	for offset: float in [0.0,.50,-.50,1.0,-1.0,1.6,-1.6,2.3,-2.3,PI]:
+		var angle := facing+preferred+offset
+		var eye := focus+Vector3(sin(angle)*radius,height,cos(angle)*radius)
+		var clearance := editor.play_camera_wall_limit(focus,eye,selected.position.y)
+		var score := minf(clearance,radius)*2.0-absf(offset)*.12
+		for id: int in RenderingServer.instances_cull_ray(focus,eye,get_world_3d().scenario):
+			var mesh := instance_from_id(id) as MeshInstance3D
+			if mesh != null and mesh.is_visible_in_tree() and (subject == null or not subject.is_ancestor_of(mesh)):
+				score -= .65
+		if score > best:
+			best = score
+			chosen = angle
+	return chosen
+
+func _frame_handheld_meal(meal) -> void:
+	var focus := selected.visual.to_global(Vector3(0,.81,.32))
+	var food: Node3D = meal.food
+	var axis := Vector3.ZERO
+	var paired: bool = meal.visit_id == Facilities.PASTRIES and is_instance_valid(meal.outing_partner)
+	if paired:
+		var companion: Vector3 = meal.outing_partner.visual.to_global(Vector3(0,.81,.32))
+		focus = focus.lerp(companion,.43)
+		axis = selected.position.direction_to(meal.outing_partner.position)
+	var radius := 1.63 if paired else 1.16
+	var height := .46 if paired else .23
+	if not food.has_meta("meal_angle"):
+		var best := -INF
+		for angle: float in [-.40,.40,-.86,.86,-1.30,1.30,-1.75,1.75]:
+			var offset := Vector3(sin(angle)*radius,height,cos(angle)*radius)
+			var eye := focus+selected.visual.global_basis*offset
+			var blocked := 0
+			for object_id: int in RenderingServer.instances_cull_ray(focus,eye,get_world_3d().scenario):
+				var mesh := instance_from_id(object_id) as MeshInstance3D
+				if mesh != null and mesh.is_visible_in_tree() and not selected.is_ancestor_of(mesh):
+					blocked += 1
+			var score := -float(blocked)-absf(angle+.40)*.05-absf(axis.dot(focus.direction_to(eye)))*2.0
+			score -= _foliage_on_camera_path(focus,eye)
+			if score > best:
+				best = score
+				food.set_meta("meal_angle",angle)
+	var angle: float = food.get_meta("meal_angle")
+	var eye := focus+selected.visual.global_basis*Vector3(sin(angle)*radius,height,cos(angle)*radius)
+	camera.fov = 76.0
+	camera.look_at_from_position(eye,focus)
+	camera.h_offset = .15
+
+func _step_fitting_arrival(resident: Resident, delta: float) -> void:
+	var arrival: Dictionary = fitting_arrivals[resident]
+	var booth: Node3D = arrival.fixture if is_instance_valid(arrival.fixture) else null
+	arrival.time += delta
+	if booth == null or booth.is_queued_for_deletion() or arrival.time >= 1.1:
+		if booth != null:
+			booth.remove_meta("move_in_arrival")
+		home.Routine.ClothesVisit.leave_booth(resident,booth)
+		fitting_arrivals.erase(resident)
+		return
+	var elapsed: float = arrival.time
+	var door: Node3D = booth.get_node("FittingDoor")
+	door.rotation.y = -1.65*smoothstep(.10,.30,elapsed)*(1.0-smoothstep(.79,1.10,elapsed))
+	var toward := resident.position-booth.global_position
+	resident.visual.rotation.y = atan2(toward.x,toward.z)
+	resident.visual.position = -toward*(1.0-smoothstep(.34,.91,elapsed))
+	resident.visual.visible = elapsed >= .29
+	resident.animate_walk(elapsed >= .34 and elapsed < .91,delta)
+
+func _update_camera(delta := 0.0) -> void:
+	camera.h_offset = 0.0
+	if not postcard.active:
+		camera.set_cull_mask_value(Postcard.MARKER_LAYER,true)
+	var session := _active_slime()
+	var toy_view: bool = not _manual_toy_kind().is_empty() and home.routines[selected].toy_contact
+	var meal = home.routines.get(selected)
+	var tasting: bool = meal != null and meal.kitchen != null and not meal.queue.is_empty() and meal.queue[0] == meal.COOK and meal.timer <= meal.SNACK_SECONDS
+	var preparing: bool = view == View.PLAY and meal != null and (meal.fridge_reach > 0.0 or (meal.kitchen != null and not tasting))
+	var carrying_meal: bool = view == View.PLAY and meal != null and not meal.using_fridge.is_empty() and not selected.sitting and not preparing and not meal.waypoints.is_empty()
+	var placing_slime := view == View.PLAY and is_instance_valid(selected) and is_instance_valid(framed_handle) and framed_handle.name == &"Bucket" and selected.reach_gesture != null and selected.reach_gesture.is_running()
+	var ticket_exchange: bool = meal != null and meal.collecting_ticket and is_instance_valid(meal.food) and meal.food.name == &"CinemaTicket"
+	var concessions: bool = meal != null and is_instance_valid(meal.cinema_serving_prop)
+	var empties: bool = meal != null and is_instance_valid(meal.cinema_refreshments) and meal.timer > 0.0 and not meal.queue.is_empty() and meal.queue[0].begins_with(meal.LEAVE_CINEMA)
+	var grocery_trip: bool = meal != null and meal.checkout_plot >= 0 and meal.has_trolley()
+	var shared_table: bool = meal != null and is_instance_valid(meal.outing_partner) and selected.sitting and is_instance_valid(meal.food) and home.facility_type(meal.visit_id) in [Facilities.CAFE,Facilities.RESTAURANT]
+	var bread_service := {}
+	if meal != null and home.facility_type(meal.visit_id) == Facilities.BAKERY:
+		for order: Dictionary in home.bakery.work.values():
+			if order.get("guest") == meal:
+				bread_service = order
+				break
+	var carrying_bread: bool = is_instance_valid(selected) and home.bakery.carried.has(selected)
+	var studying: bool = meal != null and is_instance_valid(meal.food) and meal.food.name == &"SchoolBook"
+	var taking_bread: bool = not bread_service.is_empty() and meal.message == "Receiving a fresh baguette"
+	var grilling: bool = meal != null and is_instance_valid(meal.picnic_cooking)
+	var picnic_carry: bool = meal != null and meal.picnic_cooked and is_instance_valid(meal.food) and not selected.sitting
+	var doing_laundry: bool = meal != null and not meal.queue.is_empty() and meal.queue[0] in [meal.LAUNDRY,meal.PUT_AWAY] and (meal.timer > 0.0 or is_instance_valid(meal.food))
+	var watching_movie: bool = meal != null and selected.sitting and is_instance_valid(selected.cinema_chair) and meal.timer < 6.1 and meal.timer > .56
+	var stocking_fridge: bool = meal != null and meal.timer > 0.0 and not meal.queue.is_empty() and meal.queue[0] == meal.DROP_ORANGES and meal.slot.has("key") and editor.nodes.has(meal.slot.key) and editor.nodes[meal.slot.key].has_node("FridgeDoor")
+	var hidden_root: Node3D
+	if view == View.PLAY and not postcard.active and session == null:
+		var close_sticker: bool = meal != null and is_instance_valid(meal.sticker_doctor) and meal.sticker_step == meal.StickerStep.APPLY
+		var checkout: bool = meal != null and meal.fitting != null and meal.fitting.stage == meal.fitting.Stage.PACKING
+		if doing_laundry or taking_bread or close_sticker or checkout or (meal != null and meal.pottery != null):
+			hidden_root = selected.body
+		elif stocking_fridge:
+			hidden_root = selected.head_joint
+	if hidden_root != first_person_mesh_root:
+		for id: int in first_person_mesh_layers:
+			var mesh := instance_from_id(id) as MeshInstance3D
+			if mesh != null: mesh.layers = first_person_mesh_layers[id]
+		first_person_mesh_layers.clear()
+		first_person_mesh_root = hidden_root
+		if hidden_root != null:
+			for mesh: MeshInstance3D in hidden_root.find_children("*","MeshInstance3D",true,false):
+				if selected.orange_pile_mount.is_ancestor_of(mesh) or selected.arms[0].is_ancestor_of(mesh) or selected.arms[1].is_ancestor_of(mesh):
+					continue
+				first_person_mesh_layers[mesh.get_instance_id()] = mesh.layers
+				mesh.layers = 0
+	var riding_lift: bool = is_instance_valid(lift_platform) and is_instance_valid(selected) and selected.seat_motion.is_ancestor_of(lift_platform)
+	var watching_tutorial: bool = is_instance_valid(framed_handle) and framed_handle.name == &"TutorialButton" and selected.reach_gesture != null and selected.reach_gesture.is_running()
+	var first_person: bool = not postcard.active and session == null and view == View.PLAY and (toy_view or riding_lift or grilling or studying or carrying_bread or picnic_carry or doing_laundry or watching_tutorial or preparing or carrying_meal or ticket_exchange or is_instance_valid(meal.stand_bag) or (is_instance_valid(meal.stand_departure_bag) and meal.queue.is_empty()) or concessions or empties or grocery_trip or shared_table or watching_movie)
+	if is_instance_valid(first_person_resident) and (not first_person or first_person_resident != selected):
+		first_person_resident.head_joint.show()
+		first_person_resident = null
+	if first_person and first_person_resident != selected:
+		first_person_resident = selected
+		selected.head_joint.hide()
+		if toy_view: yaw = selected.visual.rotation.y+PI
+	if session != null:
+		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+		camera.fov = 52.0
+		var eye := session.to_global(Vector3(0,1.43,.66))
+		camera.look_at_from_position(eye,session.to_global(Vector3(0,.74,.035)))
+		return
 	if postcard.active:
 		return
+	if view == View.FOLLOW and fitting_arrivals.has(selected):
+		var booth = fitting_arrivals[selected].fixture
+		if is_instance_valid(booth):
+			var target := selected.position.lerp(booth.global_position,.55)+Vector3.UP*.66
+			var offset: Vector3 = booth.global_basis*Vector3(-.55,2.05,4.0)
+			camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+			camera.size = 3.7
+			camera.look_at_from_position(target+offset,target)
+			return
 	if view != View.PLAY:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		camera.size = zoom if view == View.TOWN else follow_zoom
@@ -4958,8 +5821,691 @@ func _update_camera() -> void:
 		camera.look_at_from_position(target + offset*maxf(1.0,camera.size/20.0), target)
 		return
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
-	var target := selected.position + Vector3.UP * 1.20
+	camera.fov = 61.0
+	if arcade_games.visible and arcade_actor == selected and is_instance_valid(arcade_control):
+		var fixture := arcade_control.get_parent_node_3d()
+		var x := 0.0 if arcade_control.name == &"Mandarin" else arcade_control.position.x
+		var base := fixture.to_global(Vector3(x,.61,.38))
+		var eye := base+fixture.global_basis*Vector3(-.61,.62,.51)
+		var focus := base.lerp(selected.visual.to_global(Vector3(0,.90,.18)),.30)
+		camera.fov = 80.0
+		camera.look_at_from_position(eye,focus)
+		return
+	if is_instance_valid(meal.sleep_bed) and meal.sleep_bed.is_inside_tree() and (is_equal_approx(selected.visual.rotation.x,-PI/2) or (meal.sleep_step != null and meal.sleep_step.is_running())):
+		var bed: Node3D = meal.sleep_bed
+		var rise := maxf(0.0,meal.bed_pillow.y-bed.global_position.y-.65)
+		var mattress := bed.to_global(Vector3(0,.66+rise,.46))
+		var head := selected.head_joint.global_position
+		var focus := mattress.lerp(head,.43)
+		var best := -INF
+		var eye := focus
+		var angles := [meal.bed_camera_angle] if is_finite(meal.bed_camera_angle) else [1.39,-1.39,1.94,-1.94,2.32,-2.32,2.78,-2.78,.93,-.93,.54,-.54]
+		for angle: float in angles:
+			var side := bed.global_basis*Vector3(sin(angle),0,cos(angle))
+			var lift := .16 if bed.has_node("BunkLadder") and rise < .5 else .59
+			var desired := focus+side*1.90+Vector3.UP*lift
+			var clearance := editor.play_camera_wall_limit(focus,desired,selected.position.y)
+			var distance := clampf(clearance-.08,.22,1.90)
+			var candidate := focus+side*distance+Vector3.UP*lift
+			var score := distance-absf(absf(angle)-1.39)*.16
+			for other: Resident in residents:
+				var a := other.visual.global_position+Vector3.UP*.71
+				if other != selected and Geometry3D.get_closest_point_to_segment(a,focus,candidate).distance_to(a) < .48:
+					score -= 1.6
+			score -= maxf(0.0,.91-candidate.distance_to(head))*2.0
+			if angles.size() > 1:
+				for id: int in RenderingServer.instances_cull_ray(head,candidate,get_world_3d().scenario):
+					var mesh := instance_from_id(id) as MeshInstance3D
+					if mesh != null and mesh.is_visible_in_tree() and not selected.is_ancestor_of(mesh):
+						score -= .70
+			if score > best:
+				best = score
+				meal.bed_camera_angle = angle
+				eye = candidate
+		camera.set_cull_mask_value(Postcard.MARKER_LAYER,false)
+		camera.fov = 84.0
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .15
+		return
+	var manual_chair := is_instance_valid(meal.manual_seat)
+	var school_chair: bool = home.facility_type(meal.visit_id) == Facilities.SCHOOL and meal.slot.has("key")
+	var chair_exit := seat_camera_resident == selected and selected.perch_transition != null and selected.perch_transition.is_running()
+	if manual_chair or school_chair or chair_exit:
+		if seat_camera_resident != selected or not is_finite(seat_camera_angle):
+			seat_camera_resident = selected
+			seat_camera_facing = selected.visual.rotation.y
+			if school_chair:
+				var toward: Vector3 = editor.center(meal.slot.face)-editor.center(meal.slot.at)
+				seat_camera_facing = atan2(toward.x,toward.z)
+			var seat_focus := selected.visual.global_position+Vector3.UP*.61
+			seat_camera_angle = _activity_camera_angle(seat_focus,seat_camera_facing,1.80,.44,.99,selected)
+		if not studying:
+			var focus := selected.visual.global_position+Vector3.UP*.65
+			var offset := Vector3(sin(seat_camera_angle)*1.80,.44,cos(seat_camera_angle)*1.80)
+			var clearance := editor.play_camera_wall_limit(focus,focus+offset,selected.position.y)
+			var eye := focus+offset*clampf((clearance-.04)/1.80,.28,1.0)
+			camera.fov = 76.0
+			camera.look_at_from_position(eye,focus)
+			camera.h_offset = .14
+			return
+	else:
+		seat_camera_resident = null
+		seat_camera_angle = INF
+	if studying:
+		var eye := selected.visual.to_global(Vector3(-.075,1.25,.17))
+		var page: Node3D = meal.food
+		var board: Node3D = editor.nodes[home.duty_slot(meal.visit_id).key].get_node("Blackboard")
+		var elapsed: float = home.game_time-home.school_lessons.get(meal.visit_id,home.game_time)
+		var phase := fposmod(elapsed,3.0)
+		var writing := smoothstep(.78,1.38,phase)*(1.0-smoothstep(2.73,3.0,phase))
+		eye = eye.lerp(page.to_global(Vector3(.25,.39,-.21)),writing)
+		var look := eye.direction_to(board.global_position+Vector3.UP*.23).slerp(eye.direction_to(page.global_position),writing)
+		camera.fov = 73
+		camera.look_at_from_position(eye,eye+look)
+		return
+	if not bread_service.is_empty() and is_instance_valid(bread_service.get("prop")):
+		var loaf: Node3D = bread_service.prop
+		var focus := loaf.global_position
+		var eye: Vector3
+		var phase := "receive_angle" if taking_bread else "pickup_angle"
+		var shelf: Node3D = home.bakery.display(bread_service.id)
+		if not loaf.has_meta(phase):
+			loaf.set_meta(phase,_activity_camera_angle(focus,shelf.global_rotation.y,1.03,.47,1.33,loaf))
+		var angle: float = loaf.get_meta(phase)
+		var offset := Vector3(sin(angle)*1.03,.47,cos(angle)*1.03)
+		if taking_bread:
+			offset = selected.visual.to_global(Vector3(.07,1.43,.09))-focus
+		var clearance := editor.play_camera_wall_limit(focus,focus+offset,selected.position.y)
+		eye = focus+offset if taking_bread else focus+offset*clampf((clearance-.03)/1.03,.30,1.0)
+		camera.fov = 80
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .13
+		return
+	if carrying_bread:
+		var loaf: Node3D = home.bakery.carried[selected]
+		var delivery: Dictionary = home.bakery.deliveries.get(meal,{})
+		var focus := selected.visual.to_global(Vector3(0,.62,1.12))
+		if delivery.get("elapsed",0.0) > 0.0: focus = loaf.global_position
+		camera.fov = 79
+		camera.look_at_from_position(selected.visual.to_global(Vector3(.12,1.35,.14)),focus)
+		return
+	if not meal.sport_id.is_empty() and home.sports.sessions.has(meal.sport_id):
+		var match_game = home.sports.sessions[meal.sport_id].game
+		if match_game != null:
+			var focus := selected.visual.global_position+Vector3.UP*.68
+			var span := 0.0
+			if is_instance_valid(match_game.ball) and match_game.ball.visible:
+				span = focus.distance_to(match_game.ball.global_position)
+				focus = focus.lerp(match_game.ball.global_position,.37)
+			if match_game.type == Facilities.SWIMMING: focus.y = selected.global_position.y+.35
+			var direction := Vector3(.73,.53,.72).normalized()
+			match match_game.type:
+				Facilities.BASEBALL: direction = Vector3(-.84,.64,-.61).normalized()
+				Facilities.TENNIS: direction = Vector3(.72,.57,-.92).normalized()
+				Facilities.SWIMMING: direction = Vector3(-1,.56,.23).normalized()
+				Facilities.SKATING: direction = (selected.visual.global_basis.orthonormalized()*Vector3(.82,.50,.78)).normalized()
+			var distance := clampf(2.45+span*.55,2.45,5.6)
+			camera.fov = 76
+			camera.look_at_from_position(focus+direction*distance,focus)
+			camera.h_offset = .19
+			return
+	if meal.message == "Leaving with a shopping bag" and is_instance_valid(meal.clothes_bag):
+		var focus := selected.visual.to_global(Vector3(0,.70,0))
+		var eye := focus+selected.visual.global_basis.orthonormalized()*Vector3(1.16,.41,.84)
+		var reach := editor.play_camera_wall_limit(focus,eye,selected.position.y)
+		camera.fov = 78
+		camera.look_at_from_position(focus.lerp(eye,clampf(reach/1.43,.55,1.0)),focus)
+		camera.h_offset = .14
+		return
+	if meal.fitting != null:
+		var fitting = meal.fitting
+		var spot: Dictionary = fitting.layout.booth if fitting.stage < fitting.Stage.TO_MIRROR else (fitting.layout.mirror if fitting.stage <= fitting.Stage.REVIEW else fitting.layout.register)
+		var fixture: Node3D = editor.nodes[spot.key]
+		var focus := selected.visual.global_position+Vector3.UP*.72
+		var eye := selected.visual.to_global(Vector3(-.85,1.36,1.12))
+		if fitting.stage == fitting.Stage.CHANGING:
+			focus = fixture.to_global(Vector3(0,.92,.30))
+			eye = fixture.to_global(Vector3(-.54,1.35,1.62))
+		elif fitting.stage == fitting.Stage.REVIEW:
+			focus = selected.visual.to_global(Vector3(0,.86,.0))
+			eye = focus+selected.visual.global_basis.orthonormalized()*Vector3(.68,.17,.94)
+		elif fitting.stage == fitting.Stage.PACKING and is_instance_valid(fitting.packing_bag):
+			focus = fitting.folded_outfit.global_position.lerp(fitting.packing_bag.global_position,.66) if fitting.folded_outfit.visible else fitting.packing_bag.to_global(Vector3(0,.12,0))
+			var toward := focus.direction_to(selected.global_position)
+			toward.y = 0
+			eye = focus+Vector3.UP*.62+toward.normalized()*.16+toward.cross(Vector3.UP)*.16
+		else:
+			var direction := selected.visual.global_position.direction_to(fixture.global_position)
+			focus = focus.lerp(fixture.global_position+Vector3.UP*.66,.24)
+			eye = focus-direction*.74+direction.cross(Vector3.UP)*.73+Vector3.UP*.58
+		var clearance := editor.play_camera_wall_limit(focus,eye,selected.position.y)
+		var planar := Vector2(eye.x-focus.x,eye.z-focus.z).length()
+		eye = focus.lerp(eye,clampf((clearance-.035)/maxf(planar,.1),.45,1.0))
+		camera.fov = 78
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .14
+		return
+	if not meal.gym_activity.is_empty() or (meal.message == "Leaving the workout mat" and not meal.waypoints.is_empty()):
+		var focus := selected.visual.global_position+Vector3.UP*.71
+		if gym_camera_resident != selected:
+			gym_camera_resident = selected
+			gym_camera_angle = _activity_camera_angle(focus,meal.gym_facing,1.62,.66,-.86,selected)
+		var offset := Vector3(sin(gym_camera_angle)*1.62,.66,cos(gym_camera_angle)*1.62)
+		var clearance := editor.play_camera_wall_limit(focus,focus+offset,selected.position.y)
+		var eye := focus+offset*clampf((clearance-.04)/1.62,.42,1.0)
+		camera.fov = 76
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .14
+		return
+	gym_camera_resident = null
+	if is_instance_valid(meal.skin_care) or is_instance_valid(meal.skincare_visit):
+		var face := selected.head_space.to_global(selected.head_point(0.0,1.27))
+		var worker: Resident = meal.skin_care.artist if meal.skin_care != null else meal.skincare_visit.attendant
+		var side := signf(selected.visual.to_local(worker.visual.global_position).x)
+		var offset := Vector3(-side*.28,.40,.77)
+		if meal.skin_care != null and meal.skin_care.brush.visible:
+			face = face.lerp(meal.skin_care.brush.global_position,.70)
+			offset = Vector3(-side*.23,.18,.63)
+		elif meal.skincare_visit != null and is_instance_valid(meal.skincare_visit.tool) and meal.skincare_visit.tool.visible:
+			face = face.lerp(meal.skincare_visit.tool.global_position,.38)
+			offset = Vector3(-side*.20,.25,.75)
+		var eye := face+selected.visual.global_basis.orthonormalized()*offset
+		camera.fov = 72
+		camera.look_at_from_position(eye,face)
+		camera.h_offset = .14
+		return
+	if is_instance_valid(meal.exam):
+		var exam = meal.exam
+		var table: Node3D = editor.nodes[meal.slot.key]
+		var feature: Node3D = exam.syringe if exam.syringe.visible else (exam.hammer if exam.hammer.visible else exam.tongue)
+		var focus := feature.global_position.lerp(selected.head_joint.global_position,.24)
+		var offset := table.global_basis*Vector3(-exam.side*.19,.78,.18)
+		camera.fov = 75
+		camera.look_at_from_position(focus+offset,focus)
+		camera.h_offset = .13
+		return
+	if is_instance_valid(meal.sticker_doctor) and is_instance_valid(meal.sticker_prop):
+		var sticker: Node3D = meal.sticker_prop
+		var focus := sticker.global_position
+		var doctor: Node3D = meal.sticker_doctor
+		var toward := doctor.global_position.direction_to(selected.global_position)
+		var offset := toward.cross(Vector3.UP)*.34+Vector3.UP*.77+toward*.04
+		if meal.sticker_step == meal.StickerStep.APPLY:
+			var wrist: Node3D = selected.clinic_sticker_wrist
+			offset = wrist.global_basis.orthonormalized()*Vector3(-.055,.075,.255)
+		elif meal.sticker_step == meal.StickerStep.DISPENSE:
+			offset = meal.sticker_dispenser.global_basis*Vector3(.40,.46,.64)
+		camera.fov = 75
+		camera.look_at_from_position(focus+offset,focus)
+		camera.h_offset = .025 if meal.sticker_step == meal.StickerStep.APPLY else .11
+		return
+	if meal.pottery != null and is_instance_valid(meal.pottery.prop):
+		var visit = meal.pottery
+		var eye := selected.visual.to_global(Vector3(.10,1.31,.16))
+		var focus: Vector3 = visit.prop.global_position+Vector3.UP*.055
+		if not meal.waypoints.is_empty():
+			focus = selected.visual.to_global(Vector3(0,.64,1.0))
+		elif visit.step == visit.Step.SHAPE:
+			eye = focus+selected.visual.global_basis.orthonormalized()*Vector3(.20,.54,.23)
+		elif visit.step == visit.Step.FIRE:
+			var kiln: Node3D = editor.nodes[meal.slot.key]
+			var shelf: Node3D = kiln.get_node("KilnShelf")
+			eye = shelf.global_position+kiln.global_basis*Vector3(.40,.37,.77)
+			focus = shelf.global_position+Vector3.UP*.17
+			if visit.elapsed > 4.45: focus = focus.lerp(visit.prop.global_position,.65)
+		camera.fov = 81
+		camera.look_at_from_position(eye,focus)
+		return
+	if meal.springs != null:
+		var swim = meal.springs
+		var stage: int = swim.stage
+		if stage in [swim.Stage.ENTER,swim.Stage.SWIM,swim.Stage.EXIT,swim.Stage.DRY]:
+			var focus := selected.visual.global_position+Vector3.UP*(.80*selected.visual.scale.y)
+			if stage == swim.Stage.DRY and is_instance_valid(swim.cloth):
+				focus = focus.lerp(swim.cloth.global_position,.46)
+			if stage == swim.Stage.DRY:
+				var rack: Node3D = editor.nodes[swim.rack.key]
+				var forward: Vector3 = selected.global_position.direction_to(rack.global_position)
+				forward.y = 0
+				var eye := focus+forward.normalized()*1.06-forward.cross(Vector3.UP).normalized()*.32+Vector3.UP*1.04
+				camera.fov = 72
+				camera.look_at_from_position(eye,focus)
+				camera.h_offset = .13
+				return
+			var radius := 2.10
+			var height := .97
+			if swim.camera_stage != stage:
+				swim.camera_angle = _activity_camera_angle(focus,selected.visual.global_rotation.y,radius,height,1.05,selected)
+				swim.camera_stage = stage
+			var angle: float = swim.camera_angle
+			camera.fov = 76
+			camera.look_at_from_position(focus+Vector3(sin(angle)*radius,height,cos(angle)*radius),focus)
+			camera.h_offset = .14
+			return
+	if grilling:
+		var grill: Node3D = meal.picnic_cooking
+		var target := grill.global_position.lerp(meal.picnic_serving.global_position,.38)
+		var eyes := selected.visual.to_global(Vector3(.09,1.45,.18))
+		camera.fov = 78
+		camera.look_at_from_position(eyes,target)
+		return
+	if picnic_carry:
+		var eye := selected.visual.to_global(Vector3(.11,1.37,-.03))
+		camera.look_at_from_position(eye,selected.visual.to_global(Vector3(0,.69,1.06)))
+		camera.fov = 78
+		return
+	if meal != null and selected.sitting and is_instance_valid(meal.food) and home.facility_type(meal.visit_id) == Facilities.PICNIC:
+		var focus: Vector3 = meal.food.global_position.lerp(meal.mouth_position(),.56)
+		var eye := focus+selected.visual.global_basis*Vector3(.62,.22,.70)
+		camera.fov = 75
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .10
+		return
+	if doing_laundry:
+		var eyes := selected.visual.to_global(Vector3(.055,1.20,.23))
+		var focus := selected.visual.to_global(Vector3(0,.48,.72))
+		if meal.timer > 0.0:
+			var fixture: Node3D = editor.nodes.get(meal.slot.get("key"))
+			if meal.queue[0] == meal.PUT_AWAY and meal.slot.has("pickup") and not is_instance_valid(meal.held_shirt):
+				focus = home.laundry_pile_position(meal.slot.pickup)
+			elif is_instance_valid(fixture):
+				if fixture.has_node("LaundryDrum"):
+					focus = fixture.get_node("LaundryDrum").global_position
+					eyes = selected.visual.to_global(Vector3(.04,1.13,.18)) if is_instance_valid(meal.food) and meal.food.visible else fixture.to_global(Vector3(.13,.73,.81))
+				elif fixture.has_node("ClothesDrawer"):
+					eyes = selected.visual.to_global(Vector3(.08,1.28,.10))
+					focus = fixture.to_global(Vector3(0,.86 if is_instance_valid(meal.held_shirt) and meal.held_shirt.visible else .44,.22))
+				elif fixture.has_node("BasketClothes"):
+					focus = fixture.get_node("BasketClothes").global_position
+			if is_instance_valid(meal.food) and meal.food.visible:
+				focus = focus.lerp(meal.food.global_position,.60)
+		camera.fov = 79.0
+		camera.look_at_from_position(eyes,focus)
+		camera.set_cull_mask_value(Postcard.MARKER_LAYER,false)
+		return
+	if stocking_fridge:
+		var fridge: Node3D = editor.nodes[meal.slot.key]
+		var shelf := fridge.to_global(Vector3(.12,.66,.19))
+		var eyes := selected.visual.to_global(Vector3(.16,1.18,-.05))
+		camera.fov = 81
+		camera.look_at_from_position(eyes,shelf.lerp(selected.visual.to_global(Vector3(.34,.88,.44)),.20))
+		return
+	if is_instance_valid(meal.bath_fixture) and (meal.bath_seat >= 0 or (meal.bath_step != null and meal.bath_step.is_running())):
+		camera.set_cull_mask_value(Postcard.MARKER_LAYER,false)
+		var tub: Node3D = meal.bath_fixture
+		var focus := (tub.global_position+Vector3.UP*.52).lerp(selected.head_joint.global_position+Vector3.UP*.27,.60)
+		var eye: Vector3 = focus+tub.global_basis*meal.bath_camera_offset
+		camera.fov = 83.0
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .15
+		return
+	if riding_lift:
+		var center := lift_platform.to_global(Vector3(.22,.82,-.06))
+		var eye := lift_platform.to_global(Vector3(.34,1.07,.34))
+		camera.fov = 81.0
+		camera.look_at_from_position(eye,center)
+		camera.h_offset = 0.0
+		return
+	if watching_tutorial:
+		var tv := framed_handle.get_parent_node_3d()
+		camera.fov = 76.0
+		camera.look_at_from_position(tv.to_global(Vector3(-.15,1.06,.53)),tv.to_global(Vector3(.03,.94,-.06)))
+		return
+	if meal.timer > 0 and not meal.queue.is_empty() and meal.slot.has("key") and editor.nodes.has(meal.slot.key):
+		if meal.queue[0] == Facilities.PICK_ORANGES and is_instance_valid(meal.food):
+			_frame_oranges(meal,true)
+			return
+		if meal.queue[0] == meal.DROP_ORANGES and is_instance_valid(meal.picked_orange_pile):
+			_frame_oranges(meal,false)
+			return
+	if meal.visit_id == Facilities.FISHING and is_instance_valid(meal.food):
+		var bank := editor.center(meal.slot.face)
+		var focus := selected.visual.to_global(Vector3(0,.72,.43)).lerp(bank+Vector3.UP*.32,.35)
+		var eye := focus+selected.visual.global_basis*Vector3(1.35,.54,-.25)
+		camera.fov = 80.0
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .18
+		return
+	if grocery_trip:
+		_frame_grocery_trip(meal)
+		return
+	if is_instance_valid(meal.stand_bag):
+		var cart: Node3D = editor.nodes[home.stands[meal.stand_visit].key]
+		var bag: Vector3 = meal.stand_bag.global_position
+		var focus := cart.to_global(Vector3(-.05,1.04,.13)).lerp(bag,.50)
+		var eye := cart.to_global(Vector3(-.69,1.19,.10))
+		var take := smoothstep(.49,.97,1.0-meal.timer/meal.PACK_BAG_SECONDS)
+		eye = eye.lerp(selected.visual.to_global(Vector3(.74,1.09,.78)),take)
+		focus = focus.lerp(bag-Vector3.UP*.10,take)
+		camera.fov = 83.0
+		camera.look_at_from_position(eye,focus)
+		return
+	if is_instance_valid(meal.stand_departure_bag) and meal.queue.is_empty():
+		var bag: Node3D = meal.stand_departure_bag
+		var focus := bag.to_global(Vector3(0,-.10,0))
+		var eye := focus+selected.visual.global_basis*Vector3(.49,.23,.46)
+		camera.fov = 82.0
+		camera.look_at_from_position(eye,focus)
+		return
+	if is_instance_valid(meal.takeaway_bite) or (meal.visit_id == Facilities.PASTRIES and is_instance_valid(meal.food)):
+		_frame_handheld_meal(meal)
+		return
+	if ticket_exchange:
+		var eye := selected.visual.to_global(Vector3(-.23,1.39,.17))
+		camera.fov = 83.0
+		camera.look_at_from_position(eye,meal.food.global_position)
+		camera.h_offset = .12
+		return
+	if empties:
+		var fixture: Node3D = editor.nodes.get(meal.slot.get("key"))
+		var landing: Vector3 = meal.slot.get("drop",meal.cinema_refreshments.global_position)
+		if fixture != null and fixture.has_node("BinOpening"): landing = fixture.get_node("BinOpening").global_position
+		var focus := landing.lerp(selected.arms[0].global_position,.19)
+		var away := Vector3(landing.x-selected.position.x,0,landing.z-selected.position.z).normalized()
+		var eye := landing+Vector3.UP*1.10
+		var best := -INF
+		var doors: Array[MeshInstance3D] = []
+		for key: Vector4i in editor.cottage_doors:
+			var door: Node3D = editor.nodes[key]
+			if door.global_position.distance_to(landing) < 1.65:
+				for panel in door.get_node("CottageDoorLeaf").find_children("*","MeshInstance3D",true,false):
+					if panel.is_visible_in_tree(): doors.append(panel)
+		for angle: float in [0.0,.60,-.60,1.1,-1.1,1.85,-1.85,2.5,-2.5,PI]:
+			var offset := away.rotated(Vector3.UP,angle)*.52
+			var space := editor.play_camera_wall_limit(landing,landing+offset,selected.position.y)
+			var candidate := landing+offset.normalized()*maxf(.04,space-.07)+Vector3.UP*.74
+			var cell := editor.cell_at(selected.position)
+			candidate.y = minf(candidate.y,float(editor.play_ceiling_heights.get(cell,INF))-.10)
+			var score := space-absf(angle)*.1
+			if home.graph.room_at.get(editor.cell_at(candidate)) != home.graph.room_at.get(meal.slot.at):
+				score -= 3.0
+			for panel in doors:
+				if panel.get_aabb().grow(.04).intersects_segment(panel.to_local(landing),panel.to_local(candidate)) != null:
+					score -= 4.0
+					break
+			var ray := PhysicsRayQueryParameters3D.create(landing+Vector3.UP*.07,candidate,1)
+			if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty(): score -= 1.2
+			for person: Node3D in residents:
+				var torso: Vector3 = person.visual.to_global(Vector3(0,.71,.07))
+				if Geometry3D.get_closest_point_to_segment(torso,landing,candidate).distance_to(torso) < .34: score -= .84
+			if score > best:
+				best = score
+				eye = candidate
+		camera.fov = 83.0
+		camera.look_at_from_position(eye,focus)
+		return
+	if concessions:
+		_frame_concessions(meal)
+		return
+	if is_instance_valid(selected.cinema_chair):
+		var chair := selected.cinema_chair
+		var focus := chair.to_global(Vector3(0,.94,.23))
+		var left := chair.global_basis.x.normalized()*1.20
+		var front := chair.global_basis.z.normalized()*.09
+		var eye := focus+left+front
+		var other_eye := eye-left*2.0
+		var space := editor.play_camera_wall_limit(focus,eye,selected.sit_anchor.y)
+		if editor.play_camera_wall_limit(focus,other_eye,selected.sit_anchor.y) > space+.08:
+			eye = other_eye
+			space = editor.play_camera_wall_limit(focus,eye,selected.sit_anchor.y)
+		eye = focus+focus.direction_to(eye)*maxf(.15,space-.09)+Vector3.UP*.54
+		if selected.sitting and meal.slot.has("group"):
+			var key := Vector4i(0,meal.slot.group.x,meal.slot.group.y,1)
+			var screen: Node3D = editor.nodes.get(key)
+			var picture := screen.get_node_or_null("CinemaPicture") as Node3D if screen != null else null
+			if watching_movie and is_instance_valid(picture):
+				var viewer := selected.visual.to_global(Vector3(0,1.14,.18))
+				camera.fov = 78.0
+				camera.look_at_from_position(viewer,picture.global_position)
+				return
+		camera.fov = 76.0
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .14
+		return
+	if shared_table:
+		var tabletop := editor.center(meal.slot.face)+Vector3.UP*.87
+		var partner: Node3D = meal.outing_partner
+		var face: Vector3 = partner.visual.to_global(Vector3(0,.99,.37))
+		var eye := selected.visual.to_global(Vector3(.025,1.40,-.12))
+		camera.fov = 80.0
+		camera.look_at_from_position(eye,tabletop.lerp(face,.38))
+		camera.h_offset = .07
+		return
+	if selected.sitting and meal != null and is_instance_valid(meal.food) and home.facility_type(meal.visit_id) in [Facilities.CAFE,Facilities.RESTAURANT,Facilities.SUSHI] and editor.nodes.has(meal.slot.get("chair",meal.slot.key)):
+		_frame_diner(meal)
+		return
+	if meal != null and meal.visit_id == Facilities.DRINK_WATER and is_instance_valid(meal.food):
+		var fixture: Node3D = meal.food.get_parent_node_3d()
+		var focus := fixture.to_global(Vector3(.04,.77,.25))
+		camera.look_at_from_position(focus+fixture.global_basis*Vector3(1.45,.67,.39),focus)
+		return
+	if placing_slime:
+		var toward := selected.visual.global_basis.z.normalized()
+		var across := selected.visual.global_basis.x.normalized()
+		var table := framed_handle.get_parent_node_3d().global_position+Vector3.UP*.55
+		var focus := table.lerp(selected.visual.to_global(Vector3(-.31,.54,.05)),.48)
+		var eye := focus+Vector3.UP*.85
+		for offset: Vector3 in [toward*.85+across*.18,toward*.82-across*.24,toward*.55+across*.50,across*.85]:
+			if editor.play_camera_wall_limit(focus,focus+offset,selected.position.y) >= offset.length()-.02:
+				eye += offset
+				break
+		if Vector2(eye.x-focus.x,eye.z-focus.z).length() < .05: eye += toward*.10
+		camera.fov = 76.0
+		camera.look_at_from_position(eye,focus)
+		camera.h_offset = .16
+		return
+	if carrying_meal:
+		var eyes := selected.visual.to_global(Vector3(-.12,1.32,.16))
+		var focus := selected.visual.to_global(Vector3(.19,.64,.81))
+		camera.set_cull_mask_value(Postcard.MARKER_LAYER,false)
+		camera.fov = 79.0
+		camera.look_at_from_position(eyes,focus)
+		return
+	if preparing:
+		var fixture: Node3D = meal.kitchen.appliance if meal.kitchen != null else editor.nodes.get(meal.slot.get("key"))
+		if is_instance_valid(fixture):
+			var worktop: Vector3 = meal.kitchen.prop.global_position if meal.kitchen != null else fixture.to_global(Vector3(.04,.65,.24))
+			var eyes := selected.visual.to_global(Vector3(.08,1.37,-.04))
+			var grip := selected.visual.to_global(meal.MEAL_CARRY_GRIP)
+			camera.fov = 79.0
+			camera.set_cull_mask_value(Postcard.MARKER_LAYER,false)
+			camera.look_at_from_position(eyes,worktop.lerp(grip,.23))
+			return
+	if toy_view:
+		var routine = home.routines[selected]
+		var tabletop: Vector3 = routine.playing_toy.get_parent_node_3d().global_position
+		var eyes := selected.visual.to_global(Vector3(0,1.43,.10))
+		camera.look_at_from_position(eyes,tabletop+Vector3.UP*.23)
+		play_camera_reach = 0.0
+		return
+	var at := selected.position
+	var snap := delta <= 0.0 or absf(play_camera_anchor.y-at.y) > .70 or play_camera_anchor.distance_squared_to(at) > 1.0
+	var follow_weight := 1.0 if snap else 1.0-exp(-26.0*delta)
+	play_camera_anchor = play_camera_anchor.lerp(at,follow_weight)
+	# Keep the interpolated follow point on the player's side of doorways.
+	if editor.play_camera_wall_limit(at,play_camera_anchor,at.y) < Vector2(at.x-play_camera_anchor.x,at.z-play_camera_anchor.z).length():
+		play_camera_anchor = at
+	var target := play_camera_anchor + Vector3.UP * 1.20
 	var distance := 4.20
+	var floor_y := selected.sit_anchor.y if selected.sitting else at.y
+	var cell := editor.cell_at(Vector3(at.x,floor_y,at.z))
+	var indoors := editor.roof_for_cell.has(cell)
+	var camera_top := INF
+	if indoors:
+		camera_top = editor.ceiling_y(cell)-editor.CEILING_BEAM_DEPTH-.16
+	var eating: bool = selected.sitting and is_instance_valid(meal.food) and not meal.meal_seat.is_empty()
+	if eating:
+		meal_camera_diner = selected
+		meal_camera_ladder = selected.bunk_ladder
+	var leaving_meal := not selected.sitting and meal_camera_diner == selected and selected.perch_transition != null and selected.perch_transition.is_running()
+	if not eating and not leaving_meal:
+		meal_camera_diner = null
+		meal_camera_ladder = null
+	var staged_fixture: bool = meal.timer > 0.0 and meal.slot.get("activity","") in ["Bookshelf","Reading chair","Story rug","Prize counter","Raised bed"]
+	var dining_visit: bool = selected.sitting and meal.timer > 0.0 and is_instance_valid(meal.food) and home.facility_type(meal.visit_id) in [Facilities.HOME_MEAL,Facilities.MOVIE_NIGHT,Facilities.RESTAURANT,Facilities.SUSHI,Facilities.PASTRIES]
+	var on_ride: bool = meal.timer > 0.0 and home.facility_type(meal.visit_id) == Facilities.PLAYGROUND
+	var home_exercise: bool = meal.timer > 0.0 and not meal.queue.is_empty() and meal.queue[0] == "Exercise"
+	var fern: bool = meal.timer > 0.0 and not meal.queue.is_empty() and meal.queue[0] == "Water plant"
+	var chatting: bool = meal.nearby_chat or (meal.timer > 0.0 and not meal.queue.is_empty() and meal.queue[0] == "Chat")
+	var tree_pose: bool = meal.visit_id == Facilities.TREE_POSE and meal.timer > 0.0
+	if not is_instance_valid(framed_handle) or selected.reach_gesture == null or not selected.reach_gesture.is_running():
+		framed_handle = null
+	var at_cabinet := framed_handle != null and framed_handle.name in [&"Control0",&"Control1",&"Mandarin"]
+	var gift_open := is_instance_valid(opening_parcel)
+	var partner: Node3D = meal.chat_partner if chatting else (meal.outing_partner if tree_pose or dining_visit or (on_ride and meal.slot.get("activity") == "Seesaw") else null)
+	if tasting or eating or leaving_meal or dining_visit:
+		camera.set_cull_mask_value(Postcard.MARKER_LAYER,false)
+	if leaving_meal and is_instance_valid(meal_camera_ladder):
+		var focus := meal_camera_ladder.to_global(Vector3(0,.98,.22))
+		var eye := focus
+		var best := -INF
+		for angle: float in [.67,-.67,0.0,1.32,-1.32]:
+			var direction := meal_camera_ladder.global_basis.z.normalized().rotated(Vector3.UP,angle)
+			var desired := focus+direction*2.10+Vector3.UP*1.16
+			var clearance := editor.play_camera_wall_limit(focus,desired,floor_y)
+			var ray := PhysicsRayQueryParameters3D.create(focus,desired,1,[selected.get_rid()])
+			var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+			if not hit.is_empty():
+				clearance = minf(clearance,focus.distance_to(hit.position)-.10)
+			var score := clearance-.10*absf(absf(angle)-.67)
+			if score > best:
+				best = score
+				eye = focus.lerp(desired,clampf((clearance-.08)/2.10,.10,1.0))
+		camera.fov = 84.0
+		camera.look_at_from_position(eye,focus)
+		return
+	if meal.timer > 0.0 and meal.slot.get("activity") == "Reading chair" and is_instance_valid(meal.food):
+		var focus: Vector3 = meal.food.global_position
+		var companion: Resident = meal.outing_partner
+		if is_instance_valid(companion) and is_instance_valid(home.routines[companion].food):
+			focus = focus.lerp(home.routines[companion].food.global_position,.42)
+		var face := selected.visual.global_basis.z.normalized()
+		var eye := focus+face*.65+Vector3.UP*.82
+		var clearance := editor.play_camera_wall_limit(focus,eye,floor_y)
+		eye = focus.lerp(eye,clampf((clearance-.07)/.65,.25,1.0))
+		camera.fov = 82.0
+		camera.look_at_from_position(eye,focus)
+		return
+	if meal.timer > 0.0 and meal.slot.get("activity") == "Story rug":
+		var teller: Resident = home.facility_worker(meal.visit_id)
+		if is_instance_valid(teller) and is_instance_valid(home.routines[teller].food) and home.routines[teller].food.visible:
+			var page: Vector3 = home.routines[teller].food.global_position
+			var eyes := selected.visual.to_global(Vector3(0,1.05,.12))
+			var side: Vector3 = teller.visual.global_basis.x.normalized()*signf(home.routines[teller].food.position.x)
+			var focus := page.lerp(eyes,.12)
+			var front := teller.visual.global_basis.z.normalized()
+			var eye := focus+side*.87+front*.49+Vector3.UP*.60
+			var space := editor.play_camera_wall_limit(focus,eye,floor_y)
+			eye = focus.lerp(eye,clampf((space-.05)/1.0,.25,1.0))
+			camera.fov = 76.0
+			camera.look_at_from_position(eye,focus)
+			return
+	var close_action := tasting or framed_handle != null or gift_open or tree_pose or leaving_meal or eating or staged_fixture or dining_visit or on_ride or chatting or home_exercise or fern
+	if close_action:
+		target = selected.visual.to_global(Vector3(.05,.87,.22))
+		distance = 2.05 if eating or leaving_meal or tasting else 2.90
+		if eating:
+			last_meal_camera_target = target
+		elif leaving_meal:
+			target = last_meal_camera_target.lerp(selected.position+Vector3.UP*.80,.42)
+			distance = 2.70
+		if is_instance_valid(partner):
+			var companion: Vector3 = partner.visual.to_global(Vector3(0,.85,.20))
+			if target.distance_to(companion) < 2.40:
+				target = target.lerp(companion,.36)
+				distance = 3.0
+		if on_ride:
+			target = selected.visual.to_global(Vector3(0,.66,.09))
+			distance = 3.65
+		if on_ride and meal.slot.activity in ["Swings","Seesaw","Capybara spring rider","Merry-go-round","Flying fox"]:
+			var ride: Node3D = editor.nodes[meal.slot.key]
+			var center := Vector3(0,.98,0)
+			match meal.slot.activity:
+				"Flying fox": center = Vector3(0,1.46,.80)
+				"Swings": center.x = 0.0 if ride.to_local(selected.sit_anchor).x < .4 else .8
+				"Seesaw": center = Vector3(.4,.82,0)
+				"Merry-go-round": center = Vector3(.4,.84,.4)
+			target = ride.to_global(center)
+			distance = 4.1 if meal.slot.activity == "Flying fox" else 3.35
+		if staged_fixture or fern:
+			target = selected.visual.to_global(Vector3(0,.76,.41))
+		var subject: Node3D = meal.food if is_instance_valid(meal.food) else editor.nodes.get(meal.slot.get("key"))
+		if tree_pose:
+			target = target.lerp(subject.global_position+Vector3.UP*1.05,.28)
+			distance = 3.5
+		if framed_handle != null:
+			subject = framed_handle
+			target = target.lerp(framed_handle.get_parent_node_3d().global_position+Vector3.UP*.45,.50)
+			distance = 2.70
+			if at_cabinet:
+				target = selected.global_position+Vector3.UP*1.03
+				distance = 2.45
+		if gift_open:
+			subject = opening_parcel
+			target = target.lerp(opening_parcel.global_position+Vector3.UP*.60,.65)
+			distance = 2.65
+		if chatting: subject = partner
+		if home_exercise:
+			target = selected.visual.to_global(Vector3(0,.68,.05))
+			distance = 2.8
+		var settled := selected.seat_motion.position.length_squared() < .0005
+		if not leaving_meal and (framed_activity != subject or (settled and not framed_after_settling)):
+			framed_activity = subject
+			framed_after_settling = settled
+			var pair_axis := Vector3.ZERO
+			if is_instance_valid(partner):
+				pair_axis = selected.global_position.direction_to(partner.global_position)
+			var foliage: Array[AABB] = []
+			var radius := ceili(distance/editor.STEP)+1
+			var focus_cell := editor.cell_at(Vector3(target.x,0.0,target.z))
+			for x in range(-radius,radius+1):
+				for z in range(-radius,radius+1):
+					var tile := focus_cell+Vector2i(x,z)
+					if neighborhood.forest_bounds.has(tile):
+						foliage.append(neighborhood.forest_bounds[tile])
+			var muzzle_direction := Vector3.ZERO
+			if eating or tasting:
+				muzzle_direction = selected.head_joint.global_position.direction_to(meal.mouth_position())
+			var best := -INF
+			var angles := [.72,-.72,1.2,-1.2,0.0,1.56,-1.56,2.0,-2.0]
+			if tree_pose: angles = [0.0,.34,-.34,.68,-.68,1.20,-1.20]
+			if at_cabinet: angles = [-1.0,1.0,-.74,.74,-1.24,1.24]
+			for angle: float in angles:
+				var candidate: float = (meal.tree_pose_yaw if tree_pose else selected.visual.rotation.y)+angle
+				if at_cabinet: candidate = framed_handle.get_parent_node_3d().global_rotation.y+angle
+				for elevation: float in [.24,.52,.80]:
+					var camera_offset := Vector3(0,sin(elevation),cos(elevation)).rotated(Vector3.UP,candidate)
+					var desired_eye := target+camera_offset*distance
+					desired_eye.y = minf(desired_eye.y,camera_top)
+					var clearance := editor.play_camera_wall_limit(target,desired_eye,floor_y)/cos(elevation)
+					var ray := PhysicsRayQueryParameters3D.create(target,desired_eye,1)
+					var obstruction := get_world_3d().direct_space_state.intersect_ray(ray)
+					if not obstruction.is_empty():
+						clearance = minf(clearance,target.distance_to(obstruction.position)-.20)
+					var score := minf(clearance,distance)-absf(angle-(.75 if eating else 1.12))*.085-elevation*.10
+					if eating or tasting:
+						score += 2.1*camera_offset.dot(muzzle_direction) + .5*camera_offset.dot(selected.visual.global_basis.x.normalized())
+					if tree_pose: score -= absf(angle)*.7
+					if at_cabinet: score -= absf(elevation-.48)*.90+absf(angle-1.15)*.85
+					score -= absf(camera_offset.dot(pair_axis))*2.6
+					var eye := target+camera_offset*minf(distance,maxf(.04,clearance))
+					for canopy in foliage:
+						if canopy.intersects_segment(target,eye) != null:
+							score -= 2.0
+						if is_instance_valid(partner) and canopy.intersects_segment(partner.visual.to_global(Vector3(0,.85,0)),eye) != null:
+							score -= 1.5
+					for other: Node3D in residents:
+						if other == selected or other == partner: continue
+						var head: Vector3 = other.visual.to_global(Vector3(0,.90,.05))
+						var nearest := Geometry3D.get_closest_point_to_segment(head,target,desired_eye)
+						if nearest.distance_to(head) < .46:
+							score -= 1.15
+					if score > best:
+						best = score
+						yaw = candidate
+						pitch = elevation
+	else:
+		framed_activity = null
 	var order = home.routines[selected].boba_order
 	if is_instance_valid(order):
 		if framed_boba_order != order:
@@ -4969,15 +6515,46 @@ func _update_camera() -> void:
 		var close_up := 1.0-smoothstep(order.SECONDS-.42,order.SECONDS,order.elapsed)
 		target = target.lerp(order.to_global(Vector3(0,.90,0)),close_up)
 		distance = lerpf(distance,2.70,close_up)
-	if is_equal_approx(selected.visual.rotation.x,-PI/2):
+	var lying_down := is_equal_approx(selected.visual.rotation.x,-PI/2)
+	if lying_down:
 		target = selected.visual.global_position + Vector3.UP * .58
 	var offset := Vector3(0, sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
 	var desired := target + offset * distance
+	var high_ceiling := indoors and editor.ceiling_y(cell)-at.y > editor.STORY_HEIGHT
+	var room_view := high_ceiling and not close_action and not lying_down and not is_instance_valid(order)
+	var recovery := 1.0 if snap else 1.0-exp(-10.0*delta)
+	play_camera_room_mix = lerpf(play_camera_room_mix,1.0 if room_view else 0.0,recovery)
+	var horizontal := Vector3(offset.x,0,offset.z).normalized()
+	var indoor_mix := 0.0 if close_action else (1.0 if indoors and not high_ceiling else play_camera_room_mix)
+	target.y = minf(target.y-.24*indoor_mix,camera_top)
+	desired.y = minf(lerpf(desired.y,lerpf(target.y,desired.y,.45),indoor_mix),camera_top)
+	var full_reach := distance*cos(pitch)
+	var allowed := editor.play_camera_wall_limit(target,desired,floor_y)
+	if not indoors and not on_ride:
+		# Start retracting on the approach so crossing the threshold doesn't snap the camera forward.
+		var doorway := editor.play_camera_wall_limit(at,at-horizontal*2.0,at.y,true)
+		allowed = minf(allowed,lerpf(.04,full_reach,smoothstep(.02,1.80,doorway)))
 	var ray := PhysicsRayQueryParameters3D.create(target, desired, 1)
+	var room_camera_height := at.y+1.73
+	ray.from.y = minf(lerpf(target.y,maxf(target.y,room_camera_height),play_camera_room_mix),camera_top)
+	ray.to.y = minf(lerpf(desired.y,maxf(desired.y,room_camera_height),play_camera_room_mix),camera_top)
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	if not hit.is_empty():
 		var point: Vector3 = hit.position
-		desired = target + offset * maxf(0.24, point.distance_to(target) - 0.19)
+		var clearance := maxf(.04,Vector2(point.x-target.x,point.z-target.z).length()-.19)
+		allowed = minf(allowed,clearance)
+	# Retract immediately at walls and ease back out after clearing an obstruction.
+	play_camera_reach = minf(allowed,lerpf(play_camera_reach,allowed,recovery))
+	if close_action:
+		camera.fov = lerpf(83.0,61.0,smoothstep(.55,1.80,play_camera_reach))
+	desired = target.lerp(desired,play_camera_reach/full_reach)
+	desired.y = lerpf(desired.y,maxf(desired.y,room_camera_height),play_camera_room_mix)
+	desired.y = minf(desired.y,camera_top)
+	target -= horizontal*.90*play_camera_room_mix
+	target.y = lerpf(target.y,lerpf(desired.y+.10,target.y,smoothstep(.30,.95,pitch)),play_camera_room_mix)
+	if is_instance_valid(meal.home_plate):
+		var right := desired.direction_to(target).cross(Vector3.UP).normalized()
+		target += right*desired.distance_to(target)*.21
 	camera.look_at_from_position(desired, target)
 
 func _open_bed_picker(key: Vector4i) -> bool:
@@ -5039,7 +6616,7 @@ func _bunk_name(bed: String) -> String:
 
 func _switch_bunk() -> void:
 	var item: Array = editor.pieces.get(bed_picker_key,[""])
-	if bed_resident != null or item[0] != Facilities.BUNK_BED:
+	if bed_resident != null or item[0] not in Facilities.BUNK_BEDS:
 		return
 	var beds := Facilities.bed_ids(item)
 	bed_picker_id = beds[1] if bed_picker_id == beds[0] else beds[0]
@@ -5051,7 +6628,7 @@ func _update_bed_picker() -> void:
 	var owner: Resident
 	var status := ""
 	var item: Array = editor.pieces.get(bed_picker_key,[""])
-	var bunk: bool = bed_resident == null and item[0] == Facilities.BUNK_BED
+	var bunk: bool = bed_resident == null and item[0] in Facilities.BUNK_BEDS
 	hud.bunk_switch.visible = bunk
 	if bunk:
 		var beds := Facilities.bed_ids(item)
@@ -5062,7 +6639,7 @@ func _update_bed_picker() -> void:
 		hud.bed_owner_label.text = "Choose a bed for " + bed_resident.resident_name
 		for bed: String in home.free_beds():
 			var key: Vector4i = home.bed_plot(bed).bed_locations[bed]
-			var label := _bunk_name(bed) if editor.pieces[key][0] == Facilities.BUNK_BED else "Bed"
+			var label := _bunk_name(bed) if editor.pieces[key][0] in Facilities.BUNK_BEDS else "Bed"
 			entries.append(hud.picker_entry(bed,"Home · %s at %s" % [label,_tile_label(Vector2i(key.y,key.z))]))
 		if entries.is_empty():
 			status = "Build a reachable home with a free bed."
@@ -5462,7 +7039,63 @@ func _look(change: Vector2) -> void:
 	yaw = wrapf(yaw - change.x * 0.009, -PI, PI)
 	pitch = clampf(pitch + change.y * 0.006, 0.04, 1.03)
 
+func _manual_toy_kind() -> String:
+	if view != View.PLAY or selected == null:
+		return ""
+	var routine = home.routines[selected]
+	return str(editor.pieces.get(routine.slot.get("key"),[""])[0]) if routine.manual_toy else ""
+
+func _add_toy_mix_in(kind: String) -> void:
+	if _manual_toy_kind() == editor.Toys.SLIME and kind in editor.Toys.MIX_INS:
+		var routine = home.routines[selected]
+		if not routine.toy_contact:
+			return
+		if editor.add_slime_mix_in(routine.slot.key,kind):
+			routine.toy_used = true
+		else:
+			routine.activity_error = "Could not save the slime mix-in."
+
+func _end_manual_toy() -> void:
+	if not _manual_toy_kind().is_empty():
+		var routine = home.routines[selected]
+		routine.finish(routine.toy_used)
+		hud.show_toy_controls(false,false,false,view == View.PLAY)
+	toy_pointer = -2
+
+func _toy_pointer_input(event: InputEvent) -> bool:
+	var routine = home.routines[selected]
+	var pointer := -2
+	var pressed := false
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		pointer = -1
+		pressed = event.pressed
+	elif event is InputEventScreenTouch:
+		pointer = event.index
+		pressed = event.pressed and not event.canceled
+	if pointer != -2:
+		var walking_zone: bool = pointer >= 0 and event.position.x < get_viewport().get_visible_rect().size.x*.34
+		if pressed and routine.toy_contact and not walking_zone and toy_pointer == -2 and not hud.over_panel(event.position):
+			toy_pointer = pointer
+			toy_start = event.position
+			routine.toy_pull = Vector2(0,.32)
+			routine.toy_shape.y = maxf(.22,routine.toy_shape.y)
+			routine.toy_used = true
+			return true
+		if not pressed and toy_pointer == pointer:
+			toy_pointer = -2
+			routine.toy_pull = Vector2.ZERO
+			return true
+		return false
+	if (event is InputEventMouseMotion and toy_pointer == -1) or (event is InputEventScreenDrag and toy_pointer == event.index):
+		var travel: Vector2 = (event.position-toy_start)/maxf(40.0,get_viewport().get_visible_rect().size.y*.12)
+		routine.toy_pull = travel.limit_length()
+		return true
+	return false
+
 func _clear_pointers() -> void:
+	if not _manual_toy_kind().is_empty():
+		home.routines[selected].toy_pull = Vector2.ZERO
+	toy_pointer = -2
 	_hide_loose_item_hint()
 	if building:
 		_cancel_build_gesture()
@@ -5489,6 +7122,7 @@ func _notification(what: int) -> void:
 func _release_controls() -> void:
 	if hud == null or not is_node_ready():
 		return
+	slime_controls.reset_input()
 	postcard.release_input()
 	_clear_pointers()
 	if arcade_games.visible:
@@ -5499,6 +7133,10 @@ func _release_controls() -> void:
 		custom_sign_editor.release_input()
 
 func _input(event: InputEvent) -> void:
+	if slime_controls.visible and is_instance_valid(slime_controls.bench):
+		slime_controls.handle(event,camera)
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(movie_studio): return
 	if hud != null and ((event is InputEventMouseButton and event.pressed)
 			or (event is InputEventScreenTouch and event.pressed)
@@ -5625,6 +7263,9 @@ func _input(event: InputEvent) -> void:
 			hud.close_camera_menu()
 			get_viewport().set_input_as_handled()
 			return
+	if not _manual_toy_kind().is_empty() and _toy_pointer_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		get_viewport().set_input_as_handled()
 		_touch(event)
@@ -5704,11 +7345,14 @@ func _input(event: InputEvent) -> void:
 					_build_action("Build")
 			KEY_E: interact()
 			KEY_T:
-				if view == View.PLAY and not hud.chat_panel.visible and _nearby_chat_guest() != null:
+				if view == View.PLAY and _manual_toy_kind().is_empty() and not hud.chat_panel.visible and _nearby_chat_guest() != null:
 					_open_chat()
 			KEY_ESCAPE:
 				if hud.camera_menu.visible:
 					hud.close_camera_menu()
+					get_viewport().set_input_as_handled()
+				elif not _manual_toy_kind().is_empty():
+					_end_manual_toy()
 					get_viewport().set_input_as_handled()
 				elif carried != null:
 					_end_pickup()
@@ -5871,7 +7515,7 @@ func _aim_build(at: Vector2) -> void:
 			hud.build_status.text = editor.status
 			return
 		editor.highlight(selected_build_piece)
-	if editor.tool in Facilities.COUNTERTOP_FIXTURES + [Facilities.FERN] + Facilities.LIGHTS:
+	if editor.tool in Facilities.COUNTERTOP_FIXTURES + [Facilities.FERN] + Facilities.LIGHTS + editor.Toys.ITEMS:
 		_aim_countertop(at)
 	elif editor.is_wall_decoration(editor.tool):
 		var key := editor.pick(camera,at,build_story,editor.moving)
@@ -6027,6 +7671,8 @@ func _sample_build_tool(at: Vector2) -> void:
 	var is_piece: bool = key.w in [1,4,5,editor.COUNTERTOP_LAYER,editor.RUG_LAYER,editor.CEILING_LAYER] and (
 		item[0] in editor.TOOLS or editor.EntranceSigns.designs.has(item[0]) or editor.EntranceSigns.placards.has(item[0]))
 	var tool: String = item[0] if is_piece else editor.sample_finish(key,-camera.project_ray_normal(at))
+	if tool == editor.LONG_SCOOTER_RAMP:
+		tool = editor.SCOOTER_RAMP
 	if tool.is_empty():
 		hud.build_status.text = "Choose a finish, furnishing or decoration"
 		return
@@ -6155,7 +7801,8 @@ func _finish_placement(at: Vector2, dragged: bool, by_touch := false) -> void:
 			return
 	if category == "Pan":
 		return
-	if (category == "Street" and editor.tool == "Road") or (category == "Outdoors" and editor.tool == "Water") \
+	if (category == "Street" and editor.tool == "Road") or (category == "Outdoors" and (
+			editor.tool == "Water" or (dragged and editor.tool in editor.Landscape.WILDFLOWERS))) \
 			or (category in ["Required","Facilities"] and editor.tool == Facilities.WARM_POOL):
 		if editor.tool == "Road":
 			editor.extend_road(_ground(at))
@@ -6251,7 +7898,8 @@ func _build_drag(start: Vector2, end: Vector2) -> void:
 		return
 	elif category == "Street" and editor.tool == "Road":
 		editor.extend_road(_ground(end))
-	elif (category == "Outdoors" and editor.tool == "Water") or (category in ["Required","Facilities"] and editor.tool == Facilities.WARM_POOL):
+	elif (category == "Outdoors" and editor.tool in ["Water"] + editor.Landscape.WILDFLOWERS) \
+			or (category in ["Required","Facilities"] and editor.tool == Facilities.WARM_POOL):
 		editor.paint_area(_ground(start),_ground(end))
 	elif _placing_rug():
 		editor.highlight(editor.NONE)
@@ -6414,7 +8062,9 @@ func _touch(event: InputEventScreenTouch) -> void:
 		if view == View.DRESS or mouse_button != MOUSE_BUTTON_NONE or touches.size() >= 2:
 			return
 		if view == View.PLAY:
-			if event.position.x < get_viewport().get_visible_rect().size.x * 0.5:
+			var toy_contact: bool = not _manual_toy_kind().is_empty() and home.routines[selected].toy_contact
+			var walk_width := .34 if toy_contact else .5
+			if event.position.x < get_viewport().get_visible_rect().size.x * walk_width:
 				if stick_pointer != -1:
 					return
 				stick_pointer = event.index
@@ -6574,20 +8224,32 @@ func _claim_christmas() -> void:
 		return
 	editor.christmas_unlocked = true
 	hud.unlock_christmas()
-	christmas_notice = 6.0
+	opening_parcel = christmas_parcel.duplicate() as Node3D
+	opening_parcel.name = "OpeningChristmasParcel"
+	add_child(opening_parcel)
+	var lid := opening_parcel.get_node("Lid") as Node3D
+	if view == View.PLAY and selected != null:
+		selected.reach_for_handle(lid,.59)
+	var lift := opening_parcel.create_tween().set_parallel()
+	lift.tween_property(lid,"position",Vector3(.14,.89,0),.35).set_delay(.14)
+	lift.tween_property(lid,"rotation:z",-.57,.35).set_delay(.14)
+	lift.tween_callback(func(): christmas_notice = 6.0).set_delay(.48)
 	var ribbons := Node3D.new()
-	add_child(ribbons)
-	ribbons.position = christmas_parcel.position + Vector3.UP*.54
-	var opening := ribbons.create_tween().set_parallel()
+	opening_parcel.add_child(ribbons)
+	ribbons.position.y = .52
+	var opening := opening_parcel.create_tween().set_parallel()
 	for i in range(10):
 		var angle := TAU*i/10.0
 		var color: String = ["f4c96e","bf4355","fce7b4"][i%3]
 		var ribbon := Art.box(ribbons,Vector3.ZERO,Vector3(.10,.024,.054),color)
+		ribbon.hide()
+		opening.tween_callback(ribbon.show).set_delay(.47)
 		var end := Vector3(cos(angle)*.62,.31 + .30*sin(i*1.7),sin(angle)*.62)
-		opening.tween_property(ribbon,"position",end,.52).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		opening.tween_property(ribbon,"rotation",end*6,.52)
-		opening.tween_property(ribbon,"scale",Vector3.ZERO,.27).set_delay(.35)
-	opening.chain().tween_callback(ribbons.queue_free)
+		opening.tween_property(ribbon,"position",end,.52).set_delay(.47).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		opening.tween_property(ribbon,"rotation",end*6,.52).set_delay(.47)
+		opening.tween_property(ribbon,"scale",Vector3.ZERO,.27).set_delay(.78)
+	opening.chain().tween_property(opening_parcel,"scale",Vector3.ONE*.001,.18)
+	opening.chain().tween_callback(opening_parcel.queue_free)
 	_refresh_christmas_parcel()
 
 func _update_christmas_prompt(delta: float) -> void:
@@ -6619,4 +8281,11 @@ func _update_resident_clipping(delta: float) -> void:
 			contacts.append(routine.manual_seat)
 		if is_instance_valid(resident.cinema_chair):
 			contacts.append(resident.cinema_chair)
-		resident_clipping.update_resident(resident,editor,delta,contacts)
+		var waterline := -INF
+		if is_instance_valid(routine.bath_water) and routine.bath_water.is_inside_tree() and (routine.bath_seat >= 0 or (routine.bath_step != null and routine.bath_step.is_running())):
+			var tub: Node3D = routine.bath_fixture
+			var local := tub.to_local(resident.visual.global_position)
+			var spa := tub.has_node("BathSteam0")
+			if Vector2(local.x,local.z).length() < (.69 if spa else .36):
+				waterline = routine.bath_water.global_position.y
+		resident_clipping.update_resident(resident,editor,delta,contacts,waterline)

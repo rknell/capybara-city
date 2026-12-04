@@ -60,6 +60,13 @@ func play_at(id: String, fixture: String, label: String) -> bool:
 	key(KEY_E,false)
 	return town.arcade_games.visible
 
+func check_control(fixture: String) -> void:
+	var target := town.arcade_control
+	var paw: Node3D = town.selected.arms[1]
+	for frame in 11: await physics_frame
+	check(paw.to_global(Vector3(.105,-.39,.065)).distance_to(target.global_position) < .045,
+		fixture+" starts with the paw touching the physical control")
+
 func run() -> void:
 	open_town()
 	var home := town.home
@@ -87,6 +94,7 @@ func run() -> void:
 		check(false,"Pong opens from the cabinet interaction")
 		quit(1)
 		return
+	await check_control("Pong")
 	var start := resident.position
 	var clock := home.game_time
 	var before := game.paddles.x
@@ -129,6 +137,7 @@ func run() -> void:
 		return
 	await process_frame
 	await process_frame
+	await check_control("Mandarin Roll")
 	var roll := game.roll
 	var power := (193.0-Games.MandarinRoll.BASKETS[0].y)/155.0
 	roll.clock = power/1.35
@@ -159,6 +168,7 @@ func run() -> void:
 		return
 	await process_frame
 	await process_frame
+	await check_control("Claw")
 	check(game.claw_view.toys.size() == Games.Plush.PRIZES.size() and game.claw_view.toys.size() >= 20,
 		"the prize bed starts with at least twice as many plushies")
 	check(Games.Plush.grab(Games.CLAW_START) == -1,"the claw starts away from the plushes")
@@ -229,6 +239,15 @@ func run() -> void:
 		and Games.Plush.grab(near_chute,game.claw_view.moved_toys) == 0
 		and game.head == Games.CLAW_START and home.leisure.count(resident,"prizes") == 0,
 		"the near-miss plush stays beside the chute where it can be grabbed again")
+	game.close()
+	var min_yaw := INF
+	var max_yaw := -INF
+	for frame in 58:
+		await physics_frame
+		min_yaw = minf(min_yaw,resident.head_joint.rotation.y)
+		max_yaw = maxf(max_yaw,resident.head_joint.rotation.y)
+	check(max_yaw-min_yaw > .30 and home.leisure.count(resident,"prizes") == 0,"a near miss prompts a head shake and leaves both paws empty")
+	check(play_at(venue,"Claw machine","Play the claw machine"),"can play again after the near miss")
 	var win_seed := 0
 	game.claw_rng.seed = win_seed
 	while game.claw_rng.randf() >= grip_chance:
@@ -258,6 +277,10 @@ func run() -> void:
 		check(home.leisure.count(resident,"prizes") == kind+1,"the same win cannot award another plush")
 	check(home.leisure.count(resident,"tokens") == 0,"grabbed plushes are awarded directly")
 	game.close()
+	var won_plush: Node3D = home.leisure.held_plush[resident]
+	for frame in 29: await physics_frame
+	var paw := resident.arms[1].to_global(Vector3(.105,-.39,.065))
+	check(won_plush.position.y > .77 and paw.distance_to(won_plush.global_position) < .18,"the resident lifts the awarded plush in both paws")
 	check(home.save_state(),"save the held prize")
 	town.free()
 	open_town()
@@ -301,6 +324,8 @@ func run() -> void:
 		town.zoom = 6.0
 		town.town_orbit_tilt = deg_to_rad(45.0)
 		town.hud.town_story_picked.emit(1)
+		await physics_frame
+		await physics_frame
 		await process_frame
 		var toy: Node3D = pile.get_child(0)
 		var pile_at := town.camera.unproject_position(toy.global_position)

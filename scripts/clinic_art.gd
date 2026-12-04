@@ -2,7 +2,11 @@ extends RefCounted
 
 const Art = preload("res://scripts/toy_art.gd")
 const Facilities = preload("res://scripts/facilities.gd")
-const STICKERS := ["Orange","Star","I was brave!"]
+const STICKERS := ["Orange","Star","I was brave!","Love heart","Apple",
+	"Rainbow","Daisy","Butterfly","Ladybug","Strawberry","Moon",
+	"Cloud","Bumblebee","Duckling","Bandage"]
+const STICKER_ART = preload("res://assets/plot/clinic-stickers.svg")
+const STICKER_CELL := 48
 const INK := "3f686d"
 const MINT := "91c8b5"
 const CREAM := "fff1d4"
@@ -61,8 +65,9 @@ static func draw(parent: Node3D, item: String) -> void:
 			Art.box(parent,Vector3(0,.69,0),Vector3(.46,.075,.35),MINT)
 			Art.box(parent,Vector3(0,.50,.154),Vector3(.37,.26,.021),CREAM)
 			label(parent,"STICKERS",Vector3(0,.575,.172),40,.0014,INK)
-			for i in STICKERS.size():
-				sticker(parent,Vector3(-.105+i*.105,.475,.175),.085,i+1)
+			sticker(parent,Vector3(-.105,.475,.175),.085,4)
+			sticker(parent,Vector3(0,.475,.175),.085,2)
+			sticker(parent,Vector3(.105,.475,.175),.085,5)
 			Art.box(parent,Vector3(0,.25,.155),Vector3(.23,.067,.028),INK)
 			Art.box(parent,Vector3(0,.237,.199),Vector3(.17,.013,.093),CREAM)
 		"Frosted privacy screen":
@@ -179,15 +184,25 @@ static func duck(parent: Node3D, at: Vector3, size: float) -> void:
 	Art.oval(parent,at+Vector3(.26,.26,.177)*size,Vector3.ONE*size*.083,INK)
 
 static func sticker(parent: Node3D, at: Vector3, size: float, index: int) -> void:
-	var paint: String = ["ed9b55","f1ca61","a4cfc0"][index-1]
 	Art.oval(parent,at,Vector3(size,size,.026),CREAM)
 	if index == 1:
-		Art.oval(parent,at+Vector3(0,-size*.035,.014),Vector3(size*.65,size*.65,.02),paint)
+		Art.oval(parent,at+Vector3(0,-size*.035,.014),Vector3(size*.65,size*.65,.02),"ed9b55")
 		Art.oval(parent,at+Vector3(size*.10,size*.28,.020),Vector3(size*.34,size*.13,.014),"739d6a").rotation.z = .53
 	elif index == 2:
-		label(parent,"★",at+Vector3.BACK*.019,52,size*.018,paint)
-	else:
+		label(parent,"★",at+Vector3.BACK*.019,52,size*.018,"f1ca61")
+	elif index == 3:
 		label(parent,"I WAS\nBRAVE!",at+Vector3.BACK*.019,40,size*.0045,INK)
+	else:
+		var cell := index-4
+		var icon := Sprite3D.new()
+		icon.texture = STICKER_ART
+		icon.region_enabled = true
+		var column := cell%4
+		var row := floori(cell/4.0)
+		icon.region_rect = Rect2(column*STICKER_CELL,row*STICKER_CELL,STICKER_CELL,STICKER_CELL)
+		icon.pixel_size = size*.88/STICKER_CELL
+		icon.position = at+Vector3.BACK*.019
+		parent.add_child(icon)
 
 static func paw(parent: Node3D, at: Vector3, size: float, paint: String, flat := false) -> void:
 	var rotation := Basis(Vector3.RIGHT,-PI/2 if flat else 0.0)

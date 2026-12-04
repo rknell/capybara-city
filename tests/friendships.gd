@@ -67,6 +67,13 @@ func check_home_access() -> void:
 	var inside := editor.center(Vector2i(3,3))
 	check(inside in home.graph.route(south,north),"the house provides a physical shortcut")
 	check(routine.route_between(south,inside).is_empty(),"a vacant house is private")
+	town.select_index(2)
+	guest.position = south
+	town.set_view(Town.View.PLAY)
+	await physics_frame
+	await physics_frame
+	check(town.hud.home_entry_notice.visible and town.hud.home_entry_message.text == "Nobody lives in this home yet.",
+		"Play as explains a vacant house at its door")
 	var beds: Array = room.beds.keys()
 	check(home.assign_bed(pip.resident,beds[0]) and home.assign_bed(clover.resident,beds[1]),"two residents move into the house")
 	check(not pip.route_between(south,inside).is_empty(),"residents can enter their own home without befriending roommates")
@@ -76,11 +83,18 @@ func check_home_access() -> void:
 	check(not detour.is_empty() and not detour.any(func(point): return room.cells.has(editor.cell_at(point))),
 		"a guest takes the outdoor detour when one roommate is below three hearts")
 	check(routine.route_between(south,inside).is_empty(),"being friends with one roommate does not grant entry")
-	town.select_index(2)
 	check(town.constrain_street_step(south,inside) == south,"direct control stops outside the door")
+	await physics_frame
+	await physics_frame
+	check(town.hud.home_entry_notice.visible and town.hud.home_entry_message.text == "Befriend %s to visit this home." % clover.resident.resident_name,
+		"Play as names the roommate who still needs to be befriended")
 	home.change_friendship(guest,clover.resident,1)
 	check(inside in routine.route_between(south,north) and town.constrain_street_step(south,inside) == inside,
 		"three hearts with every roommate opens the shortcut and the door")
+	await physics_frame
+	await physics_frame
+	check(not town.hud.home_entry_notice.visible,"the door prompt clears when entry is allowed")
+	town.set_view(Town.View.TOWN)
 	guest.position = south
 	check(routine.route_to(north,"Taking a walk"),"a friend starts walking through the house")
 	home.change_friendship(guest,clover.resident,-1)
@@ -372,7 +386,7 @@ func run() -> void:
 	await check_friend_list()
 	save_prefix = save_prefix.trim_suffix("-friend-list")
 	save_prefix += "-home-access"
-	check_home_access()
+	await check_home_access()
 	save_prefix = save_prefix.trim_suffix("-home-access")
 	for suffix in [".home",".plots",".wardrobe"]:
 		DirAccess.remove_absolute(save_prefix+suffix)

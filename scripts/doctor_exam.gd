@@ -16,6 +16,8 @@ var patient_scale: Vector3
 var patient_proportions: Vector3
 var doctor_offset := Vector3.ZERO
 var side := 1.0
+var exam_sites: Array[MeshInstance3D] = []
+var skin_points: Array[Vector3] = []
 
 func begin(guest: CharacterBody3D, worker: CharacterBody3D, table: Node3D, full_size: bool) -> void:
 	patient = guest
@@ -35,6 +37,14 @@ func begin(guest: CharacterBody3D, worker: CharacterBody3D, table: Node3D, full_
 	away.y = 0.0
 	doctor_offset = away.normalized() * .33
 	paw = doctor.arms[0]
+	var limb_index := 0 if side < 0.0 else 1
+	for limb: Node3D in [patient.arms[limb_index],patient.legs[limb_index]]:
+		var mesh := limb.get_child(0).get_child(0) as MeshInstance3D
+		var bounds := mesh.get_aabb()
+		var sample := bounds.get_center()+Vector3.UP*bounds.size.y*.07
+		var hit := mesh.mesh.generate_triangle_mesh().intersect_ray(sample+Vector3.BACK*bounds.size.z,Vector3.FORWARD)
+		exam_sites.append(mesh)
+		skin_points.append(hit.get("position",sample))
 
 	tongue = Node3D.new()
 	tongue.name = "ExamTongue"
@@ -94,11 +104,13 @@ func pose() -> void:
 	caption = "A little poke!" if needle_beat else ("Testing reflexes" if reflex_beat else "Say aaah!")
 	syringe.visible = needle_beat
 	hammer.visible = reflex_beat
-	var contact: Vector3 = patient.visual.to_global(Vector3(side*(.19 if reflex_beat else .30),.29 if reflex_beat else .66,.16))
+	var site := 1 if reflex_beat else 0
+	var contact := exam_sites[site].to_global(skin_points[site])
 	var reach := prick if needle_beat else (tap if reflex_beat else .45*say_ah)
-	var lifted := Vector3.DOWN.lerp(Vector3(.38,-.67,.63).normalized(),.34)
-	doctor.visual.position.x = doctor_offset.x
-	doctor.visual.position.z = doctor_offset.z
+
+	var lean := doctor.global_position.direction_to(contact)*(.17*tap+.05*prick)
+	doctor.visual.position.x = doctor_offset.x+lean.x
+	doctor.visual.position.z = doctor_offset.z+lean.z
 	if not needle_beat and not reflex_beat:
 		contact = tongue.global_position
 	var glance: Vector3 = doctor.visual.to_local(contact)
@@ -109,11 +121,17 @@ func pose() -> void:
 		paw = reaching_paw
 	doctor.head_joint.rotation.x = -.18*prick + .22*say_ah + .16*tap
 	doctor.head_joint.rotation.y = clampf(atan2(glance.x,glance.z),-.55,.55)
-	var toward := paw.get_parent_node_3d().to_local(contact)-paw.position
-	paw.basis = Basis(Quaternion(Vector3.DOWN,lifted.lerp(toward.normalized(),reach).normalized()))
-	paw.scale.y = lerpf(1.0,clampf(toward.length()/.55,.84,1.65),reach)
-	var tool := syringe if needle_beat else hammer
-	tool.global_transform = paw.global_transform * Transform3D(Basis.IDENTITY,Vector3(0,-.30,.012))
+	if needle_beat or reflex_beat:
+		var tool := syringe if needle_beat else hammer
+		var tip := Vector3(0,-.250 if needle_beat else -.266,0)
+		var away := contact.direction_to(paw.global_position)
+		var direction := (Vector3.DOWN-away*.47).normalized()
+		tool.global_basis = Basis(Quaternion(Vector3.DOWN,direction))
+		var raised := contact-direction*(.18 if needle_beat else .24)
+		tool.global_position = raised.lerp(contact,reach)-tool.global_basis*tip
+		doctor.pose_reaching_paw(paw,tool.to_global(Vector3(0,-.052,0)),1.0,3.25)
+	else:
+		doctor.pose_reaching_paw(paw,contact+Vector3.UP*.15,reach,2.3)
 
 	var flash := pulse(t,.89,.99,1.17) + pulse(t,3.24,3.34,3.51)
 	burst.visible = flash > .03

@@ -240,6 +240,11 @@ func _cast_panel(box: Control) -> void:
 	var key := actor_key()
 	var pose := options(box,"Pose",Film.POSES,key.pose,func(value): actor_change("pose",value))
 	pose.tooltip_text = "Pose at this frame"
+	if key.pose == Film.Format.Watering.POSE:
+		if studio.project.set.rain:
+			studio.label(box,"Watering is skipped on rainy sets.")
+		else:
+			studio.label(box,"Face the actor toward a window planter from a step back. The clip runs for five seconds.")
 	options(box,"Expression",Resident.EXPRESSIONS,Resident.EXPRESSIONS[clampi(key.expression,0,Resident.EXPRESSIONS.size()-1)],func(value):
 		actor_change("expression",Resident.EXPRESSIONS.find(value)))
 	options(box,"Held prop",Film.PROPS,key.prop,func(value): actor_change("prop",value))
@@ -847,6 +852,9 @@ func preview_take(recording: Dictionary,at: int) -> void:
 	var shot: Dictionary = studio.shot()
 	var target: String = recording.target
 	var temporary: Array = [recording.value]
+	if target != "camera" and recording.value.pose == Film.Format.Watering.POSE:
+		temporary = recording.keys.duplicate()
+		Film.put_key(temporary,recording.value)
 	var original := take_lane(target,shot)
 	replace_lane(target,shot,temporary)
 	studio.seek(studio.shot_index,at)
@@ -951,7 +959,7 @@ func receive_take(payload: Dictionary) -> void:
 			if payload.get("stopped",false):
 				studio.status.text = "Your collaborator is reviewing their take."
 			if studio.take.is_empty() and not studio.playing and studio.shot_index==shot_index:
-				preview_take({"target":target,"value":key},at)
+				preview_take({"target":target,"value":key,"keys":received.keys},at)
 		"take_end":
 			var received: Dictionary = studio.remote_takes.get(id,{})
 			if received.is_empty() or received.target!=target or received.shot!=shot.id: return

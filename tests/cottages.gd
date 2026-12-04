@@ -80,6 +80,10 @@ func run() -> void:
 	editor.commit()
 	check(editor.pieces.get(path_lantern,[""])[0] == editor.GARDEN_LANTERN,
 		"the selected building's Exterior allows a garden lantern beside it")
+	var passage_a := Vector2i(2,2)
+	var passage_b := Vector2i(3,2)
+	var passage_edge := editor.edge_key(passage_a,passage_b)
+	check_passageways(town,passage_edge,passage_a,passage_b,door)
 	town._build_action("Done")
 
 	var wall_lantern := wall+Vector4i(0,0,0,2)
@@ -152,17 +156,52 @@ func run() -> void:
 	home.schedule_planter_watering()
 	check(routine.queue == [Routine.WATER_PLANTER] and routine.slot.key == planter,
 		"an available resident routes to one due planter")
+	var box: Node3D = editor.planter_cells[planter].target
+	var stance: Vector3 = routine.waypoints.back()
+	check(Vector2(stance.x,stance.z).distance_to(Vector2(box.global_position.x,box.global_position.z)) >= .79,
+		"the route leaves room between the resident and the window box")
+	var before: float = home.planter_due[planter]
+	home.game_time = 4*home.DAY+11.5*home.HOUR
 	await physics_frame
 	routine.tick(1.0/60,Vector3.ZERO)
-	check(is_equal_approx(routine.timer,5.0) and routine.food != null,"arrival starts a five-second watering animation")
-	var before: float = home.planter_due[planter]
-	for i in 4:
+	home.schedule_planter_watering()
+	check(routine.queue.is_empty() and routine.waypoints.is_empty() and routine.food == null and home.planter_due[planter] == before,
+		"rain cancels the walk and prevents a new watering trip")
+	home.game_time = 4*home.DAY+13*home.HOUR
+	home.schedule_planter_watering()
+	for i in 90:
 		await physics_frame
-		routine.tick(1.0,Vector3.ZERO)
-	check(home.planter_due[planter] == before and routine.food.get_node("Drop0").visible,
-		"animated water flows before the timer completes")
+		routine.tick(1.0/60,Vector3.ZERO)
+		if routine.timer > 0.0:
+			break
+	check(is_equal_approx(routine.timer,5.0) and resident.position.distance_to(stance) < .07,
+		"the resident walks to the stand-off point before watering")
+	var can: Node3D = routine.food.get_node("Can")
+	var drop: Node3D = routine.food.get_node("Drop0")
+	check(not can.visible and not drop.visible,"the can starts tucked away and dry")
 	await physics_frame
 	routine.tick(1.0,Vector3.ZERO)
+	check(can.visible and not drop.visible,"the resident pulls out the can before pouring")
+	await physics_frame
+	routine.tick(1.1,Vector3.ZERO)
+	check(home.planter_due[planter] == before and drop.visible,"the can pours while the planter is still due")
+	home.game_time = 4*home.DAY+12.99*home.HOUR
+	await physics_frame
+	routine.tick(1.0/60,Vector3.ZERO)
+	check(routine.queue.is_empty() and routine.food == null and home.planter_due[planter] == before,
+		"rain stops a pour and the interrupted planter stays due")
+	home.game_time = 4*home.DAY+13*home.HOUR
+	home.schedule_planter_watering()
+	for i in 90:
+		await physics_frame
+		routine.tick(1.0/60,Vector3.ZERO)
+		if routine.timer > 0.0:
+			break
+	await physics_frame
+	routine.tick(4.5,Vector3.ZERO)
+	check(not routine.food.get_node("Drop0").visible,"the flow stops before the can is put away")
+	await physics_frame
+	routine.tick(.5,Vector3.ZERO)
 	check(routine.queue.is_empty() and routine.food == null and is_equal_approx(home.planter_due[planter],home.game_time+2*home.DAY),
 		"completion clears the animation and schedules the next watering")
 	var due: float = home.planter_due[planter]
@@ -171,6 +210,8 @@ func run() -> void:
 	town.free()
 	var reloaded := setup_town(prefix)
 	check(reloaded.editor.pieces[door][0] == "Blue glazed door","the doorway variant survives reload")
+	check(reloaded.editor.pieces.get(passage_edge,[""])[0] == reloaded.editor.Cottage.PETAL_DOOR
+		and reloaded.home.graph.connected(passage_a,passage_b),"the passageway and its indoor route survive reload")
 	check(is_equal_approx(reloaded.home.planter_due[planter],due),"the per-planter schedule survives reload")
 	var saved_glow := reloaded.editor.fixture_light(wall_lantern)
 	var saved_garden := reloaded.editor.fixture_light(path_lantern)
@@ -198,7 +239,46 @@ func check_exterior_catalogues(town: Town) -> void:
 			"façade items match the building type · "+type)
 		check((Town.Facilities.ROLLER_DOOR in exterior) == (type == Town.Facilities.RECYCLING),
 			"the roller door stays scoped to recycling · "+type)
+		check(not editor.PASSAGEWAYS.any(func(item): return item in exterior)
+			and editor.PASSAGEWAYS.all(func(item): return (item in options.Walls) == not outside),
+			"passageways are listed for indoor buildings · "+type)
 	town.structure_type = current
+
+func check_passageways(town: Town, key: Vector4i, a: Vector2i, b: Vector2i, front: Vector4i) -> void:
+	var editor := town.editor
+	var hud := town.hud
+	hud.catalog_area_buttons["All rooms"].pressed.emit()
+	town._build_action("Walls")
+	hud.palette_filter_buttons["Doors"].pressed.emit()
+	check(hud.palette_options == editor.Cottage.DOORS + editor.PASSAGEWAYS,
+		"the Doors filter offers cottage doors and indoor passageways together")
+	var partition := editor.pieces.duplicate()
+	for z in range(1,4):
+		partition[Vector4i(0,key.y,z,2)] = ["Wall",0]
+	editor.apply(partition)
+	check(not town.home.graph.connected(a,b),"the partition blocks this route before a passageway is placed")
+	for style: String in editor.PASSAGEWAYS:
+		hud.choices[style].pressed.emit()
+		check(editor.tool == style and editor.can_place_opening(key) and not editor.can_place_opening(front),
+			"the catalogue tool fits the partition and rejects the front door · "+style)
+		editor.aim_opening(key)
+		editor.commit()
+		var model: Node3D = editor.nodes[key]
+		check(editor.pieces[key][0] == style and town.home.graph.connected(a,b)
+			and model.find_children("*","StaticBody3D",true,false).is_empty() and not model.has_node("EntryStairs"),
+			"the placed passageway is traversable and flush with the room · "+style)
+		if style == editor.Cottage.PETAL_DOOR:
+			var person := Node3D.new()
+			person.position = model.position
+			editor.animate_cottage_doors([person],1.0)
+			check(not is_zero_approx(model.get_node("CottageDoorLeaf").rotation.y),"the panel door opens for an approaching resident")
+			person.free()
+	editor.undo()
+	check(editor.pieces[key][0] == editor.Cottage.LINEN_PASSAGE and town.home.graph.connected(a,b),
+		"Undo restores the previous passageway")
+	editor.tool = editor.Cottage.PETAL_DOOR
+	editor.aim_opening(key)
+	editor.commit()
 
 func setup_town(prefix: String) -> Town:
 	var town := Town.new()

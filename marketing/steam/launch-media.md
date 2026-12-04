@@ -19,3 +19,7 @@ Both complete videos decoded successfully using the bundled FFmpeg from imageio-
 The gameplay candidate shows makeup painting, furnishing tools, laundry, playground interaction and riding the town bus. The cinematic candidate illustrates the town's atmosphere and venues. Keep any marketing text in these trailers separate from the screenshot gallery; screenshot uploads should be direct gameplay captures without added captions. [Valve trailer guidance](https://partner.steamgames.com/doc/store/trailer)
 
 Suggested media order for review: gameplay video, cinematic video; then full landscaped city in daylight and evening, building and catalogue shots, customisation, bus and activity close-ups. Select final screenshots after checking their dimensions and correspondence to actual release gameplay.
+
+## Thimblewick scooter short
+
+[Pretzel’s town jump](assets/clips/pretzel-town-jump.mp4) is a 9.2-second, 1280 × 720 in-engine capture at 30 fps with stereo sound. The shoot uses Pretzel’s saved costume, the coral basket e-scooter and the joined ramp in Thimblewick. A rear-quarter tracking shot follows the floppy ears and cherry cape on the run-up, cuts to the ramp, slows at the lip and follows the landing into an overhead ride-away. The music and scooter effects were synthesized for this clip.

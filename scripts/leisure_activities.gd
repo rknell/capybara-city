@@ -5,6 +5,8 @@ const Art = preload("res://scripts/toy_art.gd")
 const PotteryVisit = preload("res://scripts/pottery_visit.gd")
 const Plush = preload("res://scripts/arcade_plush.gd")
 const Editor = preload("res://scripts/plot_editor.gd")
+const Slimes = preload("res://scripts/slime_collection.gd")
+var slimes: Slimes
 const COUNTS := ["pastries","produce","pots","tokens","prizes","oranges"]
 const GARDEN_ACTIONS := ["Planting seeds","Watering seedlings","Harvesting vegetables"]
 const PILE_LAYER := 9
@@ -26,6 +28,7 @@ var plush_piles: Dictionary[Vector4i, Node3D] = {}
 
 func _init(world: Node) -> void:
 	home = world
+	slimes = Slimes.new(self)
 
 func inventory(member: CharacterBody3D) -> Dictionary:
 	return people.get_or_add(member.resident_id,{})
@@ -49,6 +52,7 @@ func details(member: CharacterBody3D) -> String:
 				items.append("Baguette" if quantity == 2 else "Half a baguette")
 			else:
 				items.append("%d %s" % [quantity,labels[i]])
+	if not slimes.held(member).is_empty(): items.append("Carrying a slime bucket")
 	if inventory(member).get("book",false):
 		items.append("Library book")
 	var plush: int = inventory(member).get("plush",-1)
@@ -68,6 +72,13 @@ func restore(saved) -> void:
 			for item in COUNTS:
 				if entry.get(item) is int and entry[item] > 0:
 					inventory(home.residents_by_id[id])[item] = entry[item]
+			if entry.get("slimes") is Dictionary:
+				var batches := {}
+				for id_ in entry.slimes:
+					var record = entry.slimes[id_]
+					if Slimes.valid_record(record) and id_ == record.recipe.id:
+						batches[id_] = record
+				if not batches.is_empty(): inventory(home.residents_by_id[id])["slimes"] = batches
 			var plush = entry.get("plush")
 			var won_day = entry.get("plush_day")
 			if valid_plush(plush) and won_day is int and won_day >= 0:
@@ -403,6 +414,7 @@ func top_score(id: String, mandarin := false) -> int:
 	return result
 
 func sync_art() -> void:
+	slimes.refresh()
 	sync_plush_art()
 	sync_pottery()
 	for key: Vector4i in home.editor.pieces:
@@ -425,7 +437,7 @@ func sync_art() -> void:
 				for z in [-.16,.16]:
 					Art.oval(items,Vector3(x,.37,z),Vector3(.11,.12,.13),"81a771")
 					if stage == 2:
-						Art.oval(items,Vector3(x,.43,z),Vector3(.10,.14,.10),"d98d60")
+						Art.oval(items,Vector3(x,.43,z),Vector3(.10,.14,.10),"d98d60").add_to_group("HarvestableVegetable")
 			continue
 		var room = home.graph.fixture_rooms.get(key)
 		var pots := 0

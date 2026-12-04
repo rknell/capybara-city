@@ -24,8 +24,11 @@ func check_build(town: Town, id: String, anchor: Vector2i) -> void:
 	var editor := town.editor
 	town._build_action("Build")
 	town.use_structure(Facilities.FARM,id)
-	check(editor.tool.is_empty() and town.hud.palette_options == town.build_options("Floor") and not town.hud.palette_filters.visible,
-		"the farm opens with outdoor ground finishes")
+	check(editor.tool.is_empty() and town.hud.palette_options == town.build_options("Floor") and town.hud.palette_filters.visible,
+		"the farm opens with all outdoor finishes and ground filters")
+	town.hud.palette_filter_buttons["Ground"].pressed.emit()
+	check(town.hud.palette_options.size() == editor.TERRAIN.size()
+		and editor.TERRAIN.all(func(surface): return surface in town.hud.palette_options),"the ground filter offers all six terrain finishes")
 	check(town.hud.category_buttons["Floor"].text.contains("Ground")
 		and not town.hud.category_buttons["Furniture"].visible and town.hud.story_up.disabled,
 		"the farm hides furniture and uses the ground story")
@@ -122,7 +125,12 @@ func check_gate_controls(town: Town, entrance: Vector2i) -> void:
 	check(not editor.gate_is_open(editor.pieces[key]) and not town.home.graph.connected(entrance,outside)
 		and not editor.nodes[key].find_children("*","StaticBody3D",true,false).is_empty(),
 		"closing the gate blocks routing and direct movement")
-	await create_timer(.30).timeout
+	var latch: Node3D = editor.nodes[key].get_node("Latch")
+	for frame in 20:
+		await physics_frame
+		if frame in [7,11,14]:
+			var paw := town.selected.arms[1].to_global(Vector3(.105,-.39,.065))
+			check(paw.distance_to(latch.global_position) < .045,"the paw follows the latch as the gate closes")
 	check(is_zero_approx(editor.nodes[key].get_meta("gate_angle")),"the gate swings shut")
 	check(town.interaction_label() == "Open gate","Play as offers Open gate beside a closed gate")
 	town.interact()

@@ -3,9 +3,10 @@ extends RefCounted
 
 const Resident = preload("res://scripts/resident.gd")
 const Editor = preload("res://scripts/plot_editor.gd")
+const Watering = preload("res://scripts/planter_watering.gd")
 const MAX_MEDIA := 128 * 1024 * 1024 # Ten minutes of 48 kHz stereo PCM fits in one take.
 const MAX_FRAMES := 30 * 60 * 60 * 8
-const POSES := ["Stand","Walk","Sit","Wave","Point","Talk","Hold camera"]
+const POSES := ["Stand","Walk","Sit","Wave","Point","Talk","Hold camera",Watering.POSE]
 const PROPS := ["None","Mandarin","Cup","Letter","Camera"]
 
 static func _text(value: Variant, limit: int) -> bool:
@@ -34,6 +35,8 @@ static func _piece(item: Variant) -> bool:
 		return false
 	if item.size() == 2:
 		return true
+	if name_ == Editor.Toys.SLIME and item.size() == 3:
+		return Editor.Toys.valid_recipe(item[2])
 	if name_ in Editor.SCOOTERS:
 		return item.size() == 3 and Editor.valid_scooter_pose(item[2])
 	if name_ in Editor.Signs.CUSTOM:
@@ -83,6 +86,8 @@ static func _appearance(a: Variant, decode_image: bool) -> bool:
 	for key in ["child","casual","blush","swimsuit"]:
 		if not a.get(key) is bool:
 			return false
+	if not _integer(a.get("cape",0),0,Resident.CAPE_CHOICES.size()-1):
+		return false
 	var picks := {"clothes":[0,Resident.CLOTHES.size()-1],"extra":[0,Resident.extra_choices().size()-1],
 		"uniform":[-1,Resident.CLOTHES.size()-1],"uniform_extra":[-1,Resident.extra_choices().size()-1],
 		"expression":[0,Resident.EXPRESSIONS.size()-1],"fur":[0,Resident.FUR_PATTERNS.size()-1],

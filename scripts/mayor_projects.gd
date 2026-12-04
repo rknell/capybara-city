@@ -119,7 +119,15 @@ static func scan(home) -> Array[Dictionary]:
 		if a.count != b.count:
 			return a.count < b.count
 		return a.type < b.type)
-	var priorities: Array[Dictionary] = blockers + ranked.filter(func(project): return project.type in [Facilities.HOME,Facilities.SHARED_LOBBY])
+	var priorities: Array[Dictionary] = blockers.duplicate()
+	var has_food_outlet := sites.has(Facilities.GROCERY) or sites.has(Facilities.BAKERY) or sites.has(Facilities.SUSHI) or sites.has(Facilities.RESTAURANT)
+	var cafes: Array = sites.get(Facilities.CAFE,[])
+	has_food_outlet = has_food_outlet or cafes.any(func(id): return not home.cafe_serves_coffee_only(id))
+	var has_food_stand: bool = home.stands.values().any(func(stand): return stand.name in ["Grocery stand","Fast food cart"])
+	if pending.is_empty() and not has_food_outlet and not has_food_stand:
+		ranked = ranked.filter(func(project): return project.type != Facilities.GROCERY)
+		priorities.append({"type":Facilities.GROCERY,"message":"Build a grocery store so households can buy food for their fridges."})
+	priorities.append_array(ranked.filter(func(project): return project.type in [Facilities.HOME,Facilities.SHARED_LOBBY]))
 	priorities.append_array(household_projects.values())
 	if not pending.is_empty() and blockers.all(func(project): return project.type != "blocked:" + pending):
 		priorities.append(pending_project(home,pending))
@@ -185,7 +193,7 @@ static func dining_supply_issue(home,id: String,name_: String) -> String:
 			if not reaches(home,worker,worker.position,source.at):
 				continue
 			if not home.services_open():
-				return lead + "Grocers reopen at 08:00. Staff can refill the fridge then."
+				return lead + "Grocers reopen at 09:00. Staff can refill the fridge then."
 			if not home.closed_fridge_shop(room.fridges.keys()[0]).is_empty() or not home.grocery_sources(worker).any(
 					func(open_source): return reaches(home,worker,worker.position,open_source.at)):
 				return lead + "Waiting for staff to open the venue or grocer."

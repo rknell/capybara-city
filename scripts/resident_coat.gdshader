@@ -52,6 +52,70 @@ float spot_distance(vec3 p, vec2 tiles) {
 	return length(spot) + 0.035 * sin(3.0 * atan(spot.x, spot.y)) + jitter.y * 0.14;
 }
 
+// Two overlapping tapered points make the stepped silhouette of a bolt.
+float bolt_point(vec2 p) {
+	float left = dot(p - vec2(-0.22, -0.07), normalize(vec2(0.47, -0.39)));
+	float right = dot(p - vec2(0.04, -0.07), normalize(vec2(-0.47, 0.13)));
+	return min(p.y + 0.07, min(left, right));
+}
+
+vec3 electric_fur(vec3 p, out vec3 emission) {
+	vec2 tile = vec2((atan(p.x, p.z) / TAU + 0.5) * 7.0, p.y * 3.1);
+	// Measure in sculpt space so neither the angle seam nor row changes widen the edges.
+	float angular_pixel = length(fwidth(p.xz)) * (7.0 / TAU) / max(length(p.xz), 0.01);
+	float feather = clamp(max(angular_pixel, fwidth(tile.y)) * 0.65, 0.005, 0.08);
+	tile.x += mod(floor(tile.y), 2.0) * 0.5;
+	float seed = fur_hash(vec3(mod(floor(tile.x), 7.0), floor(tile.y), 5.0));
+	vec2 bolt = fract(tile) - 0.5;
+	bolt.x *= seed < 0.5 ? -1.0 : 1.0;
+	bolt.x += (seed - 0.5) * 0.12;
+	float shape = max(bolt_point(bolt), bolt_point(-bolt));
+	float outline = smoothstep(-feather, feather, shape + 0.032);
+	float core = smoothstep(-feather, feather, shape);
+
+	// A charge runs from tip to tip and lights a fine fork on its way past.
+	float phase = fract(TIME * 0.63 + seed) * 2.0;
+	float charge = 1.0 - smoothstep(0.0, 0.21, abs(phase - (0.48 - bolt.y)));
+	float t = clamp((bolt.x + 0.36) / 0.30, 0.0, 1.0);
+	float fork_y = mix(0.19, 0.01, t) - 0.07 * max(0.0, 1.0 - abs(t - 0.36) * 5.0);
+	float fork = smoothstep(-feather, feather, 0.014 - length(vec2(bolt.x - mix(-0.36, -0.06, t), bolt.y - fork_y)));
+	vec3 spark = mix(fur_accent, vec3(1.0), 0.40);
+	emission = spark * (core * 0.10 + charge * (core * 0.85 + fork));
+	vec3 fur = mix(mix(coat_color, fur_markings, outline), fur_accent, core);
+	return mix(fur, spark, charge * fork);
+}
+
+vec3 neon_sun_fur(vec3 p, out vec3 emission) {
+	vec2 tile = vec2(atan(p.x, p.z) * (5.0 / TAU) + 0.34, p.y * 2.25 + 0.13);
+	tile.x += mod(floor(tile.y), 2.0) * 0.5;
+	vec2 sun = fract(tile) - 0.5;
+	float radius = length(sun);
+	float feather = clamp(fwidth(radius) * 0.65, 0.005, 0.04);
+	float seed = fur_hash(vec3(mod(floor(tile.x), 5.0), floor(tile.y), 3.0));
+	float phase = TAU * (TIME * 0.5 + seed);
+	float pulse = 0.5 + 0.5 * sin(phase - radius * 8.0);
+
+	// Fold the circle into eight sectors to draw one tapered ray in each.
+	float sector = TAU / 8.0;
+	float angle = atan(sun.y, sun.x + 0.00001) + seed * sector;
+	float axis = mod(angle + sector * 0.5, sector) - sector * 0.5;
+	vec2 ray = radius * vec2(cos(axis), abs(sin(axis)));
+	float tip = 0.35 + 0.045 * pulse;
+	float ray_width = 0.042 * clamp((tip - ray.x) / (tip - 0.195), 0.0, 1.0);
+	float ray_edge = min(min(ray.x - 0.195, tip - ray.x), ray_width - ray.y);
+	float rays = smoothstep(-feather, feather, ray_edge);
+	float disc = 1.0 - smoothstep(0.15 - feather, 0.15 + feather, radius);
+	float halo = 1.0 - smoothstep(0.11, 0.46, radius);
+	float center = 1.0 - smoothstep(0.055, 0.155, length(sun - vec2(-0.018, 0.025)));
+	vec3 sunlight = mix(fur_markings, fur_accent, 0.36 + 0.64 * center);
+	vec3 ray_color = mix(fur_markings, fur_accent, 0.20 + 0.40 * pulse);
+	vec3 fur = mix(coat_color, fur_markings, 0.42 * halo);
+	float snout = smoothstep(0.38, 0.53, p.z) * (1.0 - smoothstep(1.24, 1.43, p.y));
+	emission = (fur_markings * halo * (0.16 + 0.12 * pulse)
+		+ sunlight * disc * 0.32 + ray_color * rays * (0.22 + 0.42 * pulse)) * (1.0 - snout);
+	return mix(mix(mix(fur, ray_color, rays), sunlight, disc), coat_color, snout);
+}
+
 vec3 patterned_fur(vec3 p) {
 	float x = abs(p.x);
 	float markings = 0.0;
@@ -130,15 +194,27 @@ void fragment() {
 	float shade = dot(COLOR.rgb, vec3(0.2126, 0.7152, 0.0722));
 	float base = dot(baked_coat, vec3(0.2126, 0.7152, 0.0722));
 	vec3 fur = coat_color;
-	if (fur_pattern != 0) {
+	vec3 emission = vec3(0.0);
+	if (fur_pattern == 15) {
+		fur = electric_fur(clay_position / 3.5, emission);
+	} else if (fur_pattern == 16) {
+		fur = neon_sun_fur(clay_position / 3.5, emission);
+		// One shared pulse runs across every piece of the sculpt, including bare fur.
+		float body_pulse = 0.5 - 0.5 * cos(TAU * TIME * 0.5);
+		float rim = 1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+		vec3 glow_tint = mix(fur_markings, fur_accent, 0.42);
+		emission += glow_tint * (0.05 + 0.69 * body_pulse) * (0.65 + rim * rim)
+			* clamp(shade / base, 0.35, 1.1);
+	} else if (fur_pattern != 0) {
 		fur = patterned_fur(clay_position / 3.5);
 	}
 	ALBEDO = clamp(fur * COLOR.rgb / baked_coat, vec3(0.0), vec3(1.0));
 	if (has_makeup) {
 		vec2 uv = (face_position - makeup_top_left) * vec2(1.0, -1.0) / makeup_width;
 		vec4 paint = texture(makeup, uv);
-		ALBEDO = mix(ALBEDO, paint.rgb * clamp(shade / base, 0.6, 1.25),
-			paint.a * smoothstep(0.0, 0.35, forward_normal));
+		float coverage = paint.a * smoothstep(0.0, 0.35, forward_normal);
+		ALBEDO = mix(ALBEDO, paint.rgb * clamp(shade / base, 0.6, 1.25), coverage);
+		emission *= 1.0 - coverage;
 	}
 	// Fine, matte grain on the clay fades naturally into the mipmaps at town scale.
 	float grain = dot(grain_weights, vec3(texture(clay_grain, clay_position.yz).r,
@@ -154,7 +230,6 @@ void fragment() {
 		float forehead = exp(-dot((face_position - vec2(-0.10, 1.47)) / vec2(0.24, 0.14),
 			(face_position - vec2(-0.10, 1.47)) / vec2(0.24, 0.14)));
 		float glow = skin_glow * front * max(cheek, forehead * 0.78) * (1.0 - face_mask);
-		EMISSION = glow * vec3(0.18, 0.117, 0.071);
 		ROUGHNESS -= glow * 0.25;
 		SPECULAR += glow * 0.26;
 		float outline = length((face_position - vec2(0.0, 1.31)) / vec2(0.415, 0.27));
@@ -162,7 +237,9 @@ void fragment() {
 		float muzzle = length((face_position - vec2(0.0, 1.20)) / vec2(0.251, 0.22));
 		float spread = smoothstep(face.x - 0.09, face.x + 0.04, face_mask * 0.50 - 0.06);
 		float mask = (1.0 - smoothstep(0.93, 1.0, outline)) * smoothstep(0.93, 1.02, min(eye, muzzle));
-		ALBEDO = mix(ALBEDO, vec3(0.29, 0.68, 0.44) * clamp(shade / base, 0.7, 1.16),
-			mask * front * spread * smoothstep(0.0, 0.16, face_mask));
+		float coverage = mask * front * spread * smoothstep(0.0, 0.16, face_mask);
+		ALBEDO = mix(ALBEDO, vec3(0.29, 0.68, 0.44) * clamp(shade / base, 0.7, 1.16), coverage);
+		emission = emission * (1.0 - coverage) + glow * vec3(0.18, 0.117, 0.071);
 	}
+	EMISSION = emission;
 }

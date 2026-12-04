@@ -23,6 +23,7 @@ func run() -> void:
 	var home := town.home
 	var editor := town.editor
 	var anchor := Vector2i(-12,1)
+	home.game_time = home.SCHOOL_BELL - 1.0
 	var entrance := editor.center(anchor+Vector2i(2,5))
 	var teacher := town.residents[0]
 	var pupils := [town.residents[2]]
@@ -75,6 +76,7 @@ func run() -> void:
 		var diagrams := {}
 		var nodded := false
 		var wrote := false
+		var pencil_contacts := {}
 		var pointed := false
 		var stayed_at_board := true
 		var teacher_station := home.service_target(school)
@@ -95,6 +97,10 @@ func run() -> void:
 						var book: Node3D = child.food
 						var pencil := book.get_node("Pencil") as Node3D
 						wrote = wrote or (book.name == &"SchoolBook" and pencil.rotation.z < .5 and child.resident.head_joint.rotation.x > .15)
+						var paw: Node3D = child.resident.arms[0]
+						var palm := paw.to_global(Vector3(signf(paw.position.x)*.105,-.39,.065))
+						if book.get_node("Notes").get_child(0).visible and absf(pencil.position.y-.027) < .001 and palm.distance_to(pencil.to_global(Vector3.UP*.105)) < .045:
+							pencil_contacts[child] = true
 						nodded = nodded or child.resident.head_joint.rotation.x < -.075
 				for i in 3:
 					if board.get_node("Diagram%d" % i).visible:
@@ -108,6 +114,7 @@ func run() -> void:
 		check(children.all(func(child): return child.last_class_day == day) and home.visitors_today(school) == 3,
 			"all three children attend once on day %d" % day)
 		check(diagrams.size() == 3 and pointed and nodded and wrote,"teacher points at three diagrams and pupils nod and write")
+		check(pencil_contacts.size() == children.size(),"each pupil grips the pencil as it makes marks on the page")
 		check(stayed_at_board,"the teacher stays beside the board while pointing throughout class")
 	var legacy_layout := editor.pieces.duplicate()
 	legacy_layout[desk_key] = ["Student desk",0]

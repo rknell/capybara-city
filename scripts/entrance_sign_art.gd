@@ -28,6 +28,7 @@ const OPTIONS := {
 	F.FARM: [["Red Barn","roof","e74b46","ffd760"],["Harvest Basket","basket","f48a30","f8eb69","carrot"],["Orchard Gate","arch","59af52","f4f684","apple"]],
 	F.ARCADE: [["Player One","controller","7253e6","84f4ed"],["Bonus Round","burst","ec459f","ffeb5c","bolt"],["Prize Portal","ticket","306de8","82f472","gift"]],
 	F.PICNIC: [["Picnic Basket","basket","e96054","ffeb83"],["Sunny Blanket","flower","42b994","fceb71","sun"],["Grill Spot","round","f77b3b","fff295","grill"]],
+	F.SLIME: [["Jelly Drop","drop","87c5aa","fcdfb2","sparkles"],["Bubble Batch","round","c09acc","f5d5a1","heart"],["Sprinkle Scoop","basket","f290ab","f9e799","sparkles"]],
 	F.POTTERY: [["Clay Vase","vase","e17959","ffe093"],["Kiln House","arch","b661d5","fbe978","flame"],["Spinning Wheel","round","4baea1","ffe68d","wheel"]],
 	F.SPRINGS: [["Steam & Soak","cloud","27b4c5","cff8ac"],["Spa Drop","drop","6775e5","aef4f8","droplet"],["Sunset Baths","oval","ef8073","ffe183","sun"]],
 	F.PLAYGROUND: [["Swing Set","arch","319ae6","ffdf56"],["Playtime Pop","burst","f4609b","f7ee75","sparkles"],["Sunny Slide","cloud","61bb4b","ffee73","slide"]],

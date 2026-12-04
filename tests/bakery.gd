@@ -102,6 +102,17 @@ func run() -> void:
 		routine.relocate(outside)
 		check(routine.visit_facility(bakery),"walk in and order at the bakery")
 		check(await wait_for(func(): return worker.message == "Handing over a fresh baguette"),"baker hands over the loaf")
+		var shared_grip := await wait_for(func():
+			var state: Dictionary = home.bakery.work.get(worker,{})
+			if not state.has("handoff") or state.handoff < .42 or state.handoff > .60: return false
+			var loaf: Node3D = state.prop
+			for actor: CharacterBody3D in [baker,customer]:
+				for paw: Node3D in actor.arms:
+					var palm := paw.to_global(Vector3(signf(paw.position.x)*.105,-.39,.065))
+					var local := loaf.to_local(palm)
+					if absf(local.x) > .24 or Vector2(local.y,local.z).length() > .083: return false
+			return true,72)
+		check(shared_grip,"baker and customer hold the same loaf at the counter before release")
 		check(await wait_for(func():
 			return home.bakery.carried.has(customer) and home.location_at(customer.position) != bakery_room),
 			"customer walks out holding a baguette")

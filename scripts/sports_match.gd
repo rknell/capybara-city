@@ -18,8 +18,12 @@ var root := Node3D.new()
 var label: Label3D
 var ball: Node3D
 var previous_ball := Vector3.ZERO
+var launch_point := Vector3.ZERO
+var contact_point := Vector3.ZERO
+var departure := -1.0
 var gear: Array[Node3D] = []
 var bat: Node3D
+var dropped_bat := Transform3D.IDENTITY
 var tongue: Node3D
 var held_jersey: Node3D
 var ripple: Node3D
@@ -47,6 +51,9 @@ func begin(parent: Node) -> void:
 		entries.append(member.position-origin)
 		previous_positions.append(member.position-origin)
 		expressions[member] = member.expression
+	if type != Facilities.SWIMMING:
+		for member: Resident in players:
+			member.wear_scenario("Sport")
 	var label_at := Vector3(0,1.82,-3.18)
 	match type:
 		Facilities.BASEBALL:
@@ -69,8 +76,8 @@ func begin(parent: Node) -> void:
 			ball = Art.oval(root,Vector3.ZERO,Vector3.ONE*.145,"e4e77b")
 			for member: Resident in players:
 				var racket := Model.racket(member.arms[1])
-				racket.position = Vector3(.036,-.34,.10)
 				racket.rotation = Vector3(.32,0,1.18)
+				racket.position = Vector3(.105,-.39,.065)-racket.basis*Vector3.UP*.045
 				gear.append(racket)
 		Facilities.SWIMMING:
 			label_at = Vector3(0,1.42,-4.46)
@@ -120,6 +127,15 @@ func place(member: Resident, at: Vector3, look: Vector3, delta: float) -> void:
 		limb.rotation.z = 0.0
 
 func tick(delta: float) -> bool:
+	if departure >= 0.0:
+		departure += delta
+		var walk := smoothstep(.15,1.70,departure)
+		var group := participants()
+		for i in group.size():
+			var destination := entries[i]
+			var at := previous_positions[i].lerp(destination,walk)
+			place(group[i],at,destination-previous_positions[i],delta)
+		return departure >= 1.76
 	if setup_time < 2.5:
 		setup_time += delta
 		var progress := smoothstep(0.0,1.0,setup_time/2.5)
@@ -142,13 +158,19 @@ func tick(delta: float) -> bool:
 				previous_positions[i] = players[i].position-origin
 		return false
 	elapsed += delta
+	var complete := false
 	match type:
-		Facilities.BASEBALL: return baseball(delta)
-		Facilities.SOCCER: return soccer(delta)
-		Facilities.TENNIS: return tennis(delta)
-		Facilities.SWIMMING: return swim(delta)
+		Facilities.BASEBALL: complete = baseball(delta)
+		Facilities.SOCCER: complete = soccer(delta)
+		Facilities.TENNIS: complete = tennis(delta)
+		Facilities.SWIMMING: complete = swim(delta)
 		Facilities.SKATING: return skate(delta)
-	return true
+	if complete:
+		departure = 0.0
+		if is_instance_valid(ball): ball.hide()
+		var group := participants()
+		for i in group.size(): previous_positions[i] = group[i].position-origin
+	return false
 
 func starting_position(i: int) -> Vector3:
 	match type:
@@ -168,8 +190,8 @@ func prepare_batter() -> void:
 	var batter := players[turn]
 	var catcher := players[(turn+1)%4]
 	bat.reparent(batter.arms[1])
-	bat.position = Vector3(.07,-.35,.11)
 	bat.rotation = Vector3(-.36,0,-.29)
+	bat.position = Vector3(.105,-.39,.065)-bat.basis*Vector3.UP*.018
 	bat.show()
 	if tongue != null:
 		gear.erase(tongue)
@@ -220,7 +242,7 @@ func baseball(delta: float) -> bool:
 		receiving += Vector3(.39,.32,0)
 	if pitch_index == 3 and not out:
 		receiving = Model.HOME+Vector3(.04,.79,.02)
-	var release := Model.MOUND+Vector3(.29,1.04,.33)
+
 	catcher.visual.position.y = -.19
 	catcher.body.rotation.x = .25
 	for leg: Node3D in catcher.legs:
@@ -233,9 +255,26 @@ func baseball(delta: float) -> bool:
 	pitcher.arms[1].rotation.x = -2.8*throwing
 	pitcher.body.rotation.z = -.24*throwing
 	var swing := pitch_index != 1 and beat >= .69 and beat <= .99
-	batter.arms[1].rotation = Vector3(-1.60 if swing else -.73,1.11 if swing else -.31,-.48)
+	var swing_arc := smoothstep(.68,.89,beat)*(1.0-smoothstep(.90,1.15,beat)) if pitch_index != 1 else 0.0
+	batter.arms[1].rotation = Vector3(-.73-.87*swing_arc,-.31+1.42*swing_arc,-.48)
 	batter.arms[0].rotation.x = -.75 if swing else -.30
-	bat.visible = not running or out
+	var pitcher_palm := pitcher.arms[1].to_global(Vector3(.105,-.39,.065))-origin
+	if beat <= .49: launch_point = pitcher_palm
+	var release := launch_point if beat > .49 else pitcher_palm
+	if pitch_index == 3 and not out:
+		if not running or angle < .070: contact_point = bat.to_global(Vector3.UP*.36)-origin
+		receiving = contact_point
+	else:
+		catcher.pose_reaching_paw(catcher.arms[0],origin+receiving,smoothstep(.51,.80,beat),2.2)
+		receiving = catcher.arms[0].to_global(Vector3(-.105,-.39,.065))-origin
+	if running and not out and angle > .13:
+		if bat.get_parent() != root:
+			bat.reparent(root)
+			dropped_bat = bat.transform
+		var fall := smoothstep(.13,.50,angle)
+		bat.position = dropped_bat.origin.lerp(Model.HOME+Vector3(-.55,.055,.16),fall)
+		bat.basis = dropped_bat.basis.orthonormalized().slerp(Basis.from_euler(Vector3(.04,.26,PI/2)),fall)
+	bat.show()
 	if not running or out:
 		ball.position = release.lerp(receiving,pitch_progress)+Vector3.UP*sin(pitch_progress*PI)*.17
 		if beat > .99 and not running:
@@ -243,7 +282,7 @@ func baseball(delta: float) -> bool:
 		var call: String = ["Strike one","Ball one","Strike two","Strike three!"][pitch_index]
 		set_status(call if beat >= .89 else "%s at bat" % batter.resident_name if pitch_index == 0 else ["","0–1 count","1–1 count","1–2 count"][pitch_index])
 	else:
-		var hit := clampf(angle/1.7,0.0,1.0)
+		var hit := clampf((angle-.070)/1.63,0.0,1.0)
 		var grass := baseball_spot((turn+3)%4)+Vector3(-.35,.085,-.64)
 		ball.position = receiving.lerp(grass,hit)+Vector3.UP*sin(hit*PI)*2.10
 		if angle < 1.06:
@@ -274,6 +313,7 @@ func baseball(delta: float) -> bool:
 	turn += 1
 	elapsed = 0.0
 	if turn == 4:
+		turn = 3
 		return true
 	prepare_batter()
 	return false
@@ -323,7 +363,10 @@ func soccer(delta: float) -> bool:
 	var kick := sin(clampf((elapsed-.41)/.38,0.0,1.0)*PI)
 	scorer.legs[1].rotation.x = -1.36*kick
 	scorer.body.rotation.x = -.28*kick
-	var launch := kicks_from+Vector3(side*.34,.16,0)
+	var toe := scorer.legs[1].to_global(Vector3(0,-.23,.12))-origin
+	if elapsed <= KICK or launch_point.is_zero_approx():
+		launch_point = toe+scorer.visual.global_basis.z*.10
+	var launch := launch_point
 	var progress := clampf(inverse_lerp(KICK,ARRIVAL,elapsed),0.0,1.0)
 	ball.position = previous_ball.lerp(launch,before_kick) if elapsed < KICK else launch.lerp(kicks_to,progress)
 	ball.position.y += sin(progress*PI)*(.43 if shot else .10)
@@ -397,10 +440,13 @@ func tennis(delta: float) -> bool:
 		diver.visual.position.y += .21*sin(lunging*PI)-.16*lunging
 		diver.arms[1].rotation = Vector3(-1.2*lunging,0,-.96*lunging)
 		diver.arms[0].rotation.x = -.88*lunging
+	if elapsed <= CONTACT or contact_point.is_zero_approx():
+		contact_point = gear[striker].to_global(Vector3.UP*.38)-origin
+	from = contact_point
 	var flight := clampf(inverse_lerp(CONTACT,LANDING,elapsed),0.0,1.0)
 	ball.position = from.lerp(target,flight)+Vector3.UP*sin(flight*PI)*.97
 	if elapsed < CONTACT:
-		ball.position.y += .44*sin(clampf(elapsed/CONTACT,0.0,1.0)*PI)
+		ball.position.y += (.26 if shot == 0 else .10)*sin(clampf(elapsed/CONTACT,0.0,1.0)*PI)
 	elif elapsed > LANDING:
 		ball.position.y += .34*sin(clampf((elapsed-LANDING)/.32,0.0,1.0)*PI)
 	var calling := ends_point and elapsed >= LANDING
@@ -507,6 +553,7 @@ func close() -> void:
 	for member: Resident in expressions:
 		member.clothing_mesh.show()
 		member.wear_jersey("")
+		member.wear_scenario("")
 		if type == Facilities.SWIMMING:
 			member.wear_swimsuit(false)
 		if type == Facilities.SKATING:
@@ -518,7 +565,7 @@ func close() -> void:
 		member.visual.rotation.z = 0.0
 		member.animate_walk(false,0.0)
 		for arm: Node3D in member.arms:
-			arm.rotation = Vector3.ZERO
+			arm.basis = Basis.IDENTITY
 		for leg: Node3D in member.legs:
 			leg.rotation.z = 0.0
 	for prop: Node3D in gear:

@@ -29,6 +29,21 @@ static func parcel(parent: Node3D, at: Vector3, size: Vector3, paper: String, ri
 		var bow := Art.oval(parent,at+Vector3(side*size.x*.14,size.y*.53,0),size*Vector3(.34,.24,.27),ribbon)
 		bow.rotation.z = side*.38
 
+static func reward_box(parent: Node3D) -> void:
+	var paper := "b6334d"
+	var ribbon := "f4c96e"
+	Art.box(parent,Vector3(0,.035,0),Vector3(.57,.05,.51),paper)
+	for side in [-1,1]:
+		Art.box(parent,Vector3(side*.277,.25,0),Vector3(.024,.48,.51),paper)
+		Art.box(parent,Vector3(side*.29,.25,0),Vector3(.006,.48,.08),ribbon)
+		Art.box(parent,Vector3(0,.25,side*.247),Vector3(.56,.48,.024),paper)
+		Art.box(parent,Vector3(0,.25,side*.26),Vector3(.09,.48,.006),ribbon)
+	var lid := Node3D.new()
+	lid.name = "Lid"
+	parent.add_child(lid)
+	lid.position.y = .53
+	parcel(lid,Vector3.ZERO,Vector3(.60,.08,.54),paper,ribbon)
+
 static func valid_lights(value: Variant) -> bool:
 	return value is Vector2i and value.x >= 0 and value.x < PATTERNS.size() and value.y >= 0 and value.y < PALETTES.size()
 

@@ -3,6 +3,7 @@ extends RefCounted
 const Facilities = preload("res://scripts/facilities.gd")
 const Match = preload("res://scripts/sports_match.gd")
 const Resident = Match.Resident
+const ClothesVisit = preload("res://scripts/clothes_visit.gd")
 const GROUP_SIZE := {Facilities.BASEBALL:4,Facilities.SOCCER:4,Facilities.TENNIS:2,Facilities.SWIMMING:1,Facilities.SKATING:1}
 const PLAYING := {Facilities.BASEBALL:"Playing baseball",Facilities.SOCCER:"Playing soccer",
 	Facilities.TENNIS:"Playing tennis",Facilities.SWIMMING:"Swimming laps",Facilities.SKATING:"Roller skating"}
@@ -76,8 +77,21 @@ func start(id: String, leader: Resident, available: Array = []) -> String:
 				if other.resident not in team and add_route(other.resident,site,type,4,stops,routes):
 					official = other.resident
 					break
-	var session := {"type":type,"site":site,"team":team,"official":official,
-		"stops":stops,"remaining":37.0,"game":null}
+	var booth := {}
+	var room = home.graph.structure_rooms[id]
+	for option: Dictionary in room.service_slots.get(Facilities.FITTING_BOOTH,[]):
+		var at: Vector3 = home.editor.center(option.at)
+		if team.all(func(member): return (not home.town_route(member.position,at,member).is_empty()
+				and not home.town_route(at,stops[member],member).is_empty())):
+			booth = option
+			break
+	var session := {"type":type,"site":site,"team":team,"official":official,"stops":stops,"remaining":37.0,"game":null,
+		"booth":booth,"changing":team.duplicate() if not booth.is_empty() else [],"change_time":0.0,"fixture":null}
+	if not booth.is_empty():
+		session.fixture = home.editor.nodes[booth.key]
+		var at: Vector3 = home.editor.center(booth.at)
+		for member: Resident in team:
+			routes[member] = home.town_route(member.position,at,member)
 	sessions[id] = session
 	for member: Resident in stops:
 		var participant = home.routines[member]
@@ -146,11 +160,13 @@ func saved_position(id: String, member: Resident) -> Vector3:
 func refresh() -> void:
 	for id: String in sessions.keys():
 		var session: Dictionary = sessions[id]
-		if home.editor.sports_sites.get(id) != session.site or not home.facility_configured(id):
+		if home.editor.sports_sites.get(id) != session.site or not home.facility_configured(id) or (
+				not session.changing.is_empty() and session.fixture != home.editor.nodes.get(session.booth.key)):
 			finish(id,false,"The venue changed.")
 		elif session.game == null:
 			for member: Resident in session.stops:
-				var route: Array[Vector3] = home.town_route(member.position,session.stops[member],member)
+				var target: Vector3 = home.editor.center(session.booth.at) if member in session.changing else session.stops[member]
+				var route: Array[Vector3] = home.town_route(member.position,target,member)
 				if route.is_empty():
 					finish(id,false,"The venue can’t be reached.")
 					break
@@ -167,6 +183,9 @@ func tick(delta: float) -> void:
 			if session.remaining <= 0.0:
 				finish(id,false,"The group couldn’t get together.")
 				continue
+			if not session.changing.is_empty():
+				tick_changing(id,session,delta)
+				continue
 			if not session.stops.keys().all(func(member): return member.position.distance_to(session.stops[member]) < .11):
 				continue
 			session.game = Match.new(session.type,home.editor.sports_origin(session.site),session.team,session.official)
@@ -180,11 +199,45 @@ func tick(delta: float) -> void:
 		for member: Resident in session.stops:
 			home.routines[member].message = "Umpiring tennis" if member == session.official else PLAYING[session.type]
 
+func tick_changing(id: String, session: Dictionary, delta: float) -> void:
+	var member: Resident = session.changing.front()
+	var fixture: Node3D = session.fixture
+	var at: Vector3 = home.editor.center(session.booth.at)
+	if member.position.distance_to(at) >= .11:
+		return
+	var routine = home.routines[member]
+	routine.waypoints.clear()
+	routine.message = "Changing in the fitting booth"
+	session.change_time += delta
+	var progress := clampf(session.change_time/ClothesVisit.BOOTH_SECONDS,0,1)
+	ClothesVisit.pose_booth(member,fixture,progress,delta)
+	if progress >= .52:
+		if session.type == Facilities.SWIMMING:
+			member.wear_swimsuit(true)
+		else:
+			member.wear_scenario("Sport")
+			if session.type == Facilities.SOCCER:
+				member.wear_jersey(Match.Model.SHIRTS[session.team.find(member)/2])
+	if progress >= 1.0:
+		ClothesVisit.leave_booth(member,fixture)
+		session.change_time = 0.0
+		session.changing.pop_front()
+		routine.waypoints = home.town_route(member.position,session.stops[member],member)
+		routine.message = "Heading to the "+session.type.to_lower()
+		if routine.waypoints.is_empty():
+			finish(id,false,"The playing area can’t be reached.")
+
 func finish(id: String, completed := false, reason := "") -> void:
 	if not sessions.has(id):
 		return
 	var session: Dictionary = sessions[id]
+	if session.change_time > 0.0 and not session.changing.is_empty():
+		ClothesVisit.leave_booth(session.changing.front(),session.fixture)
 	for member: Resident in session.stops:
+		if session.game == null:
+			member.wear_swimsuit(false)
+			member.wear_jersey("")
+			member.wear_scenario("")
 		var routine = home.routines[member]
 		member.position = saved_position(id,member)
 		routine.sport_id = ""

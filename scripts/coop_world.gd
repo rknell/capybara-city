@@ -18,7 +18,7 @@ const HOME_PROPERTIES := {
 }
 
 static func layout(editor) -> Dictionary:
-	return {"world":{"pieces":editor.base_layout(editor.pieces),"building_shapes":true,"christmas":editor.christmas_placements,
+	return {"world":{"pieces":editor.base_layout(editor.pieces),"building_shapes":true,"slime_furnishings":true,"gym_instructor_mats":true,"christmas":editor.christmas_placements,
 		"structures":editor.structures,"venue_boundaries":editor.venue_boundaries},"lighting":{"unpowered_fixtures":editor.unpowered_fixtures.keys()}}
 
 static func capture(town) -> Dictionary:
@@ -101,7 +101,9 @@ static func _apply_wardrobe(town, before: Dictionary, after: Dictionary) -> bool
 				member.resident_name = look.name
 			if look.has("coat"):
 				member.set_coat_color(coat)
-			member.wear(false,town._wardrobe_choice(town.wardrobe,id,"clothes",member.clothes,Resident.CLOTHES.size()))
+			var clothes: int = town._wardrobe_choice(town.wardrobe,id,"clothes",member.clothes,Resident.CLOTHES.size())
+			member.wear(false,clothes)
+			member.wear_cape(town._wardrobe_choice(town.wardrobe,id,"cape",Resident.legacy_cape(clothes),Resident.CAPE_CHOICES.size()))
 			member.wear(true,town._wardrobe_choice(town.wardrobe,id,"extra",member.extra,Resident.extra_choices().size()))
 			member.set_expression(town._wardrobe_choice(town.wardrobe,id,"expression",member.expression,Resident.EXPRESSIONS.size()))
 			if look.get("body_shape") is Vector2:
@@ -110,6 +112,7 @@ static func _apply_wardrobe(town, before: Dictionary, after: Dictionary) -> bool
 				member.set_fur_pattern(look.fur_pattern,look.fur_accents)
 			if look.get("croc_charms") is Vector3i and look.get("shoes") is int:
 				member.wear_shoes(look.shoes,look.croc_charms)
+			member.set_scenario_outfits(look.get("scenario_outfits",{}))
 			if look.get("workwear") is Dictionary:
 				member.workwear_preferences = look.workwear
 			if look.get("makeup") is PackedByteArray and not look.makeup.is_empty():

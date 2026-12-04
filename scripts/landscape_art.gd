@@ -4,7 +4,11 @@ const Art = preload("res://scripts/toy_art.gd")
 const Facilities = preload("res://scripts/facilities.gd")
 const ORANGE_TREE := "Orange tree"
 const TREES := ["Tree","Cherry blossom","Pine tree",ORANGE_TREE]
-const BEDS := ["Daisy border","Lavender bed","Tulip planter","Wildflower patch"]
+const WILDFLOWER_PATCH := "Wildflower patch"
+const BEDS := ["Daisy border","Lavender bed","Tulip planter",WILDFLOWER_PATCH]
+const JOINED_BEDS := ["Daisy border","Lavender bed","Tulip planter","Raised bed"]
+const PATH_EDGING := ["Rock edging","Flower edging","Grass edging"]
+const LILY_PADS := "Lily pads"
 const FOUNTAINS := ["Tiered fountain","Mosaic fountain","Lily fountain","Bamboo fountain"]
 const HEDGE := "Clipped hedge"
 const DECORATIONS := [HEDGE,"Birdhouse","Garden lantern","Capybara statue",Facilities.FERN]
@@ -15,10 +19,17 @@ const SHRUBS := ["Olive shrub","Sage shrub","Juniper mound","Blueberry bush",
 const WILDFLOWERS := ["Meadow daisies","Buttercups","Wild violets","Woodland anemones",
 	"Pink cosmos","Bluebells","Wild lavender","White clover"]
 const GRASSES := ["Meadow grass","Amber tussock","Blue fescue","Broadleaf fern","Maidenhair fern","Cattail clump"]
-const NATURAL := ROCKS + SHRUBS + WILDFLOWERS + GRASSES
+const MEADOW := WILDFLOWERS + [WILDFLOWER_PATCH]
+const NATURAL := ROCKS + SHRUBS + WILDFLOWERS + GRASSES + PATH_EDGING + [LILY_PADS]
 const ITEMS := TREES + BEDS + FOUNTAINS + DECORATIONS + NATURAL
 const WATER := "78c5ce"
 const SPLASH := "c5eef0"
+static var meadow_meshes: Dictionary[Vector2i, ArrayMesh] = {}
+static var flagstone_meshes: Dictionary[Vector2i, ArrayMesh] = {}
+static var small_plant_parts: Array
+static var meadow_paint := StandardMaterial3D.new()
+static var meadow_preview := StandardMaterial3D.new()
+static var turf_paint: StandardMaterial3D
 static var foliage: ArrayMesh
 static var pine_tier: ArrayMesh
 static var blossom: ArrayMesh
@@ -36,6 +47,18 @@ static func _static_init() -> void:
 	foliage = crown_mesh(false)
 	pine_tier = crown_mesh(true)
 	blossom = blossom_mesh()
+	var seed := SphereMesh.new()
+	seed.radial_segments = 6
+	seed.rings = 2
+	small_plant_parts = seed.get_mesh_arrays()
+	meadow_paint.vertex_color_use_as_albedo = true
+	meadow_preview.vertex_color_use_as_albedo = true
+	meadow_preview.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	meadow_preview.albedo_color.a = .65
+	turf_paint = Art.clay_material("ffffff").duplicate()
+	turf_paint.vertex_color_use_as_albedo = true
+	turf_paint.vertex_color_is_srgb = true
+	turf_paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	wood.height = 1.0
 	wood.top_radius = .29
 	wood.radial_segments = 10
@@ -157,6 +180,113 @@ static func build_shore_rock() -> ArrayMesh:
 	mesh.generate_normals()
 	return mesh.commit()
 
+static func flagstone_mesh(profile: int, rounded_corner: int) -> ArrayMesh:
+	var rim := PackedVector2Array()
+	for corner in 4:
+		var start := corner*PI/2
+		var radius := .48 if corner == rounded_corner else .23+.04*posmod(corner+profile,3)
+		var center := Vector2.from_angle(start+PI/4).sign()*(.5-radius)
+		for segment in 6:
+			var point := center+Vector2.from_angle(start+segment*PI/10)*radius
+			rim.append(point.rotated(.026*sin(corner*1.8+segment*.35+profile)))
+	var stone := SurfaceTool.new()
+	stone.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var heights := [-.5,-.28,.13,.5]
+	var widths := [.86,1.0,1.0,.83]
+	for tier in 3:
+		for i in rim.size():
+			var j := (i+1)%rim.size()
+			var a: Vector3 = Vector3(rim[i].x,0,rim[i].y)*widths[tier]+Vector3.UP*heights[tier]
+			var b: Vector3 = Vector3(rim[j].x,0,rim[j].y)*widths[tier]+Vector3.UP*heights[tier]
+			var c: Vector3 = Vector3(rim[j].x,0,rim[j].y)*widths[tier+1]+Vector3.UP*heights[tier+1]
+			var d: Vector3 = Vector3(rim[i].x,0,rim[i].y)*widths[tier+1]+Vector3.UP*heights[tier+1]
+			for point: Vector3 in [a,b,c,a,c,d]:
+				stone.add_vertex(point)
+			if tier == 2:
+				for point: Vector3 in [Vector3.UP*.5,d,c]:
+					stone.add_vertex(point)
+	stone.generate_normals()
+	return stone.commit()
+
+static func draw_flagstone(n: Node3D, at: Vector3, size: Vector3, color: String, profile: int, turn: float, corner: int) -> void:
+	var key := Vector2i(profile,corner)
+	if not flagstone_meshes.has(key):
+		flagstone_meshes[key] = flagstone_mesh(profile,corner)
+	var stone := Art.piece(n,flagstone_meshes[key],at,size,color)
+	stone.material_override = Art.clay_material(color)
+	stone.rotation.y = turn
+
+static func soft_path_edge(n: Node3D, tile: Vector2i, sides: Dictionary, ghost: bool, rim := PackedVector3Array()) -> void:
+	if rim.is_empty():
+		for i in 24:
+			var point := Vector2.from_angle(i*TAU/24)*.213
+			rim.append(Vector3(point.x,0,point.y))
+	var normals := PackedVector3Array()
+	var grass_sides: Array[Vector2i] = []
+	for i in rim.size():
+		var next := rim[(i+1)%rim.size()]
+		var segment := next-rim[i]
+		var tangent := next-rim[posmod(i-1,rim.size())]
+		normals.append(Vector3(tangent.z,0,-tangent.x).normalized())
+		var side := Vector2i(int(signf(segment.z)),0) if absf(segment.z) > absf(segment.x) else Vector2i(0,-int(signf(segment.x)))
+		grass_sides.append(side)
+	var random := RandomNumberGenerator.new()
+	random.seed = hash(Vector3i(tile.x,tile.y,937))
+	var verge := SurfaceTool.new()
+	verge.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sites := PackedVector3Array()
+	for i in rim.size():
+		var side := grass_sides[i]
+		if not sides.has(side):
+			continue
+		var next := (i+1)%rim.size()
+		var height: float = sides[side]
+		for band in 2:
+			for index: int in [0,3,1,0,2,3]:
+				var end := i if index%2 == 0 else next
+				var stripe := band+index/2
+				var point := rim[end]
+				var wave := sin(tile.x*2.37+tile.y*1.81+point.x*19.0+point.z*13.0)
+				var offset: float = [-.023,.023,.105+wave*.024][stripe]
+				point += normals[end]*offset
+				point.y = height+[.038,.020,.003][stripe]
+				var color := Color("879462").lerp(Color("6e7e52"),.5+wave*.33)
+				var neighbor := posmod(i-1,rim.size()) if end == i else next
+				color.a = (.57+wave*.12) if stripe == 1 and sides.has(grass_sides[neighbor]) else 0.0
+				verge.set_color(color)
+				verge.set_normal(Vector3.UP)
+				verge.add_vertex(point)
+		var site := rim[i].lerp(rim[next],.5)+(normals[i]+normals[next]).normalized()*.070
+		site.y = height+.014
+		sites.append(site)
+	if sites.is_empty():
+		return
+	var edge := Node3D.new()
+	edge.name = "TurfEdge"
+	n.add_child(edge)
+	var grass := Art.piece(edge,verge.commit(),Vector3.ZERO,Vector3.ONE,"ffffff")
+	grass.name = "Grass"
+	grass.material_override = turf_paint
+	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if random.randf() > .57:
+		return
+	var flowers := SurfaceTool.new()
+	flowers.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var at := sites[random.randi_range(0,sites.size()-1)]
+	var palette := [Color("efe1bb"),Color("d995a7"),Color("cdaec9")]
+	var paint: Color = palette[random.randi_range(0,palette.size()-1)]
+	var twist := random.randf_range(0,TAU)
+	for i in random.randi_range(2,3):
+		var angle := twist+i*TAU/3
+		var bloom := at+Vector3(.036,0,0).rotated(Vector3.UP,angle)
+		meadow_part(flowers,small_plant_parts,bloom-Vector3.UP*.008,Vector3(.064,.018,.035),angle,Color("788a51"))
+		meadow_bloom(flowers,bloom,paint.lightened(i*.045),random.randf_range(.36,.55),angle,5)
+	flowers.index()
+	var blossoms := Art.piece(edge,flowers.commit(),Vector3.ZERO,Vector3.ONE,"ffffff")
+	blossoms.name = "Blossoms"
+	blossoms.material_override = meadow_preview if ghost else meadow_paint
+	blossoms.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 static func meadow_steps(parent: Node3D, connections: Array, tile: Vector2i) -> void:
 	var colors := ["cfb69b","dcc6a8","bfa98e","e2c7a7"]
 	var shift := .043 if posmod(tile.x+tile.y,2) == 0 else -.043
@@ -174,26 +304,24 @@ static func meadow_steps(parent: Node3D, connections: Array, tile: Vector2i) -> 
 		Art.piece(parent,shore_rock,tail*.35+Vector3(shift,-.039,0),Vector3(.124,.054,.101),"bba58b")
 
 static func flower_verge(parent: Node3D, connections: Array, tile: Vector2i) -> void:
-	var across := Vector3.FORWARD if Vector2i.UP in connections or Vector2i.DOWN in connections else Vector3.RIGHT
-	if connections.is_empty():
-		across = Vector3.FORWARD
+	var across := Vector3.FORWARD if connections.is_empty() or Vector2i.UP in connections or Vector2i.DOWN in connections else Vector3.RIGHT
 	var along := Vector3(across.z,0,-across.x)
-	var bed := Art.clay_block(parent,Vector3(0,-.048,0),Vector3(.75,.060,.31) if across.z != 0 else Vector3(.31,.060,.75),"7c905d")
-	bed.name = "VergePlanting"
-	var pink := posmod(tile.x*7+tile.y,3)
+	var random := RandomNumberGenerator.new()
+	random.seed = hash(tile)
+	var flowers := SurfaceTool.new()
+	flowers.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in 6:
-		var offset := along*((i-2.5)*.112) + across*(.041 if i%2 == 0 else -.043)
-		var leaf := Art.piece(parent,foliage,offset+Vector3.UP*.017,Vector3(.16,.070,.146),["71834f","899660"][i%2])
-		leaf.rotation.y = i*.40
-		if i%3 == 1:
-			continue
-		var bloom := MeshInstance3D.new()
-		bloom.mesh = blossom
-		bloom.position = offset+Vector3.UP*(.064+i%3*.016)
-		bloom.rotation.x = -1.10
-		bloom.rotation.z = -.20+i*.078
-		bloom.scale = Vector3.ONE*(.087+pink*.012)
-		parent.add_child(bloom)
+		var offset := along*((i-2.5)*.119+random.randf_range(-.033,.033))+across*random.randf_range(-.083,.083)
+		var leaves := Vector3(random.randf_range(.16,.24),random.randf_range(.10,.15),.16)
+		meadow_part(flowers,small_plant_parts,offset-Vector3.UP*.030,leaves,random.randf_range(0,TAU),Color("859859"))
+		if random.randf() < .70:
+			var palette := ["f2c4a5","e3a8b1","f4e4c6","d8b6d1"]
+			var bloom := offset+Vector3.UP*random.randf_range(.020,.052)
+			meadow_bloom(flowers,bloom,Color(palette[random.randi_range(0,3)]),random.randf_range(.58,.88),random.randf_range(0,TAU),5)
+	flowers.index()
+	var bed := Art.piece(parent,flowers.commit(),Vector3.ZERO,Vector3.ONE,"ffffff")
+	bed.name = "VergePlanting"
+	bed.material_override = meadow_paint
 
 static func draw_shore_rocks(n: Node3D, side: Vector2i, step: float, tile: Vector2i, warm: bool) -> void:
 	var normal := Vector3(side.x,0,side.y)
@@ -215,19 +343,26 @@ static func draw_shore_rocks(n: Node3D, side: Vector2i, step: float, tile: Vecto
 		rock.rotation = Vector3(.06,(PI*.5 if side.x != 0 else 0.0)+(variation-5)*.09,(variation-5)*.025)
 		distance += width
 
-static func pond_plants(n: Node3D, tile: Vector2i, shores: Array, height: float) -> void:
-	var variety := posmod(tile.x+tile.y*2,4)
-	if variety%2 == 0:
-		var at := Vector3(.07,height+.010,-.05)
-		Art.piece(n,lily_pad,at,Vector3(.34,.35,.34),"7f9051").rotation.y = variety*1.23
-		Art.piece(n,lily_pad,at+Vector3(-.16,.003,.19),Vector3(.23,.35,.24),"8f9c59").rotation.y = 1.25
-		if variety == 2:
-			var flower := MeshInstance3D.new()
-			flower.mesh = blossom
-			flower.position = at+Vector3.UP*.028
-			flower.rotation.x = -PI/2
-			flower.scale = Vector3.ONE*.19
-			n.add_child(flower)
+static func draw_lilies(n: Node3D, at: Vector3, variety: int) -> void:
+	var pad := Art.piece(n,lily_pad,at,Vector3(.34,.35,.34),"709457")
+	pad.name = "LilyPad"
+	pad.rotation.y = variety*1.23
+	if variety != 1:
+		Art.piece(n,lily_pad,at+Vector3(-.16,.003,.19),Vector3(.23,.35,.24),"8ba360").rotation.y = 1.25
+	if variety == 3:
+		Art.piece(n,lily_pad,at+Vector3(.17,.003,.16),Vector3(.26,.35,.25),"81a468").rotation.y = .7
+	if variety >= 2:
+		var flower := MeshInstance3D.new()
+		flower.mesh = blossom
+		flower.position = at+Vector3.UP*.028
+		flower.rotation.x = -PI/2
+		flower.scale = Vector3.ONE*.19
+		n.add_child(flower)
+
+static func pond_plants(n: Node3D, tile: Vector2i, shores: Array, height: float, automatic_pads: bool) -> void:
+	var variety := posmod(tile.x+tile.y*3,5)
+	if automatic_pads and (variety < 3 or shores.size() >= 3):
+		draw_lilies(n,Vector3(.07,height+.010,-.05),variety%3)
 	for side: Vector2i in shores:
 		if posmod(tile.x+tile.y+side.x-side.y,3) != 0:
 			continue
@@ -334,6 +469,141 @@ static func natural_flower(n: Node3D, at: Vector3, width: float, angle: float, p
 		flower.rotation.y = -pose
 	Art.piece(n,foliage,at+Vector3.UP*width*.13,Vector3(width*.26,width*.20,width*.26),"e5bc75")
 
+static func meadow(n: Node3D, tile: Vector2i, style: int, open: Array, ghost: bool) -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = hash(tile)
+	var transforms: Array[Transform3D] = []
+	var colors := PackedColorArray()
+	var variant := random.randi_range(0,2) if style >= 0 else 0
+	var corners := [Vector2i(1,1),Vector2i(1,-1),Vector2i(-1,1),Vector2i(-1,-1)]
+	for x in 5:
+		for z in 5:
+			var point := Vector2(x-2,z-2)*.16 + Vector2(random.randf_range(-.065,.065),random.randf_range(-.065,.065))
+			var edge := .4
+			for offset: Vector2i in open:
+				var nearest := point.clamp(Vector2(offset)*.8-Vector2.ONE*.4,Vector2(offset)*.8+Vector2.ONE*.4)
+				edge = minf(edge,point.distance_to(nearest))
+			for side: Vector2i in corners:
+				if Vector2i(side.x,0) in open and Vector2i(0,side.y) in open:
+					var radius := .69 if -side not in open else .38
+					var corner := (point*Vector2(side)-Vector2.ONE*(.4-radius)).max(Vector2.ZERO)
+					edge = minf(edge,radius-corner.length())
+			var thickness := smoothstep(.025,.275,edge)
+			var chance := random.randf()
+			var width := random.randf_range(.68,1.31)*lerpf(.51,1.0,thickness)
+			var height := width*random.randf_range(.57,1.24)
+			var turn := random.randf_range(0,TAU)
+			var tilt := random.randf_range(-.26,.26)
+			var tint := Color(random.randf_range(.86,1.0),random.randf_range(.85,1.0),random.randf_range(.82,1.0))
+			if edge < .0 or chance > lerpf(.16,1.0,thickness):
+				continue
+			var basis := (Basis(Vector3.UP,turn)*Basis(Vector3.BACK,tilt)).scaled_local(Vector3(width,height,width))
+			transforms.append(Transform3D(basis,Vector3(point.x,.018 if style < 0 else 0.0,point.y)))
+			colors.append(tint)
+	if transforms.is_empty():
+		return
+	var key := Vector2i(style,variant)
+	if not meadow_meshes.has(key):
+		meadow_meshes[key] = meadow_plant(style,variant)
+	var plants := MultiMesh.new()
+	plants.transform_format = MultiMesh.TRANSFORM_3D
+	plants.use_colors = true
+	plants.mesh = meadow_meshes[key]
+	plants.instance_count = transforms.size()
+	for index in transforms.size():
+		plants.set_instance_transform(index,transforms[index])
+		plants.set_instance_color(index,colors[index])
+	var group := MultiMeshInstance3D.new()
+	group.name = "MeadowPlants"
+	group.multimesh = plants
+	group.material_override = meadow_preview if ghost else meadow_paint
+	group.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(group)
+
+static func meadow_plant(style: int, variant: int) -> ArrayMesh:
+	var height: float = [.21,.17,.14,.22,.29,.26,.33,.16,.23][style] if style >= 0 else .23
+	var arrays := small_plant_parts
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if style < 0:
+		for blade in 5:
+			var angle := blade*2.4
+			var at := Vector3(.041,height*(.31+blade%3*.09),0).rotated(Vector3.UP,angle)
+			meadow_part(surface,arrays,at,Vector3(.029,at.y*2.1,.015),angle,Color(["91a95a","728b4d","a3ae61"][blade%3]),-.44)
+		surface.index()
+		return surface.commit()
+	var paint := Color(["fff1d5","f1ca58","ab9ad5","f4dfd7","e49bac","8ca9dc","b7a2d6","eee9d7","df9caf"][style])
+	if style == MEADOW.size()-1:
+		paint = Color(["e7a2ad","e9cf91","c9aece"][variant])
+	else:
+		paint = paint.lerp(Color(["ebbaa8","fff0d7","ceb9d9"][variant]),.16)
+	meadow_part(surface,arrays,Vector3.UP*height*.46,Vector3(.024,height,.023),0,Color("668348"))
+	for leaf in 4:
+		var angle := leaf*2.4+variant*.34
+		var blade := Vector3(.043,.025+height*(leaf%3)*.14,0).rotated(Vector3.UP,angle)
+		var size := Vector3(.128-leaf*.010,.053,.063)*(1.0+.08*variant)
+		meadow_part(surface,arrays,blade,size,angle,Color(["8eaa59","719648","a0ac5f","859953"][leaf]),.30)
+	if style in [5,6]:
+		for bud in 4:
+			var angle := bud*2.4
+			meadow_part(surface,arrays,Vector3(.021,height-bud*.031,0).rotated(Vector3.UP,angle),
+				Vector3(.073,.069,.064),angle,paint.lightened(bud*.065))
+	else:
+		var petals := 6 if variant == 1 and style in [0,3,4,7,8] else 5
+		meadow_bloom(surface,Vector3.UP*height,paint,1.0+variant*.075,variant*.65,petals)
+		if variant == 2 and style in [0,2,4,8]:
+			var bud := Vector3(-.058,height*.54,.009)
+			meadow_part(surface,arrays,bud*.5,Vector3(.018,bud.length(),.018),PI,Color("75894d"),.30)
+			meadow_bloom(surface,bud,paint.lightened(.10),.56,1.5,5)
+	surface.index()
+	return surface.commit()
+
+static func meadow_bloom(surface: SurfaceTool, at: Vector3, paint: Color, size: float, twist: float, petals: int) -> void:
+	for petal in petals:
+		var angle := twist+petal*TAU/petals
+		var offset := Vector3(.043+sin(angle*3)*.006,.004*cos(angle),0).rotated(Vector3.UP,angle)*size
+		meadow_part(surface,small_plant_parts,at+offset,Vector3(.100,.045,.064)*size,angle,paint.lightened(petal*.023),-.15)
+	meadow_part(surface,small_plant_parts,at+Vector3.UP*.012*size,Vector3(.057,.042,.060)*size,twist,Color("e5b971"))
+
+static func meadow_part(surface: SurfaceTool, arrays: Array, at: Vector3, size: Vector3, angle: float, paint: Color, lean := 0.0) -> void:
+	var pose := Basis(Vector3.UP,angle)*Basis(Vector3.BACK,lean)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for index: int in arrays[Mesh.ARRAY_INDEX]:
+		surface.set_color(paint)
+		surface.set_normal((pose*(normals[index]/size)).normalized())
+		surface.add_vertex(at+pose*(points[index]*size))
+
+static func draw_path_edging(n: Node3D, style: String, cell: Vector2i, sides: Array) -> void:
+	var random := RandomNumberGenerator.new()
+	for side: Vector2i in sides:
+		random.seed = hash(Vector3i(cell.x,cell.y,side.x+2*side.y))
+		var along := Vector3(side.y,0,-side.x)
+		var normal := Vector3(side.x,0,side.y)
+		for i in 6:
+			var variation := posmod(hash(Vector4i(cell.x,cell.y,i,side.x+2*side.y)),11)
+			var at := normal*(.335+(variation-5)*.006)+along*((i-2.5)*.132)
+			match style:
+				"Rock edging":
+					var stone := Art.piece(n,shore_rock,at+Vector3.UP*.025,Vector3(.139,.075+variation*.005,.114),
+						["ada18e","b6aa98","a09585"][variation%3])
+					stone.rotation.y = (PI/2 if side.x != 0 else 0.0)+variation*.045
+				"Flower edging":
+					at += along*random.randf_range(-.036,.036)+normal*random.randf_range(-.026,.035)
+					var leaves := Vector3(random.randf_range(.13,.21),random.randf_range(.068,.101),.125)
+					Art.piece(n,foliage,at+Vector3.UP*.035,leaves,"809757").rotation.y = random.randf_range(0,TAU)
+					if random.randf() < .78 or i == 2:
+						var color: String = ["f2c8a4","e4a2ad","f5debc","d9b9d3"][random.randi_range(0,3)]
+						natural_flower(n,at+Vector3.UP*random.randf_range(.084,.134),random.randf_range(.089,.149),
+							random.randf_range(0,TAU),color)
+				"Grass edging":
+					for blade in 3:
+						var base := at+along*(blade-1)*.027
+						var tip := base+Vector3.UP*(.065+variation*.007)+normal*(blade-1)*.030
+						var leaf := Art.piece(n,foliage,(base+tip)*.5,Vector3(.029,base.distance_to(tip),.023),
+							["809550","91a563","728c4e"][blade])
+						leaf.quaternion = Quaternion(Vector3.UP,(tip-base).normalized())
+
 static func draw_wildflowers(n: Node3D, style: int) -> void:
 	var paint: String = ["fae7cf","edc660","aaa0c8","f0ddd0","df9aa6","859cc8","a794bc","e8ded0"][style]
 	var height: float = [.22,.17,.13,.20,.32,.29,.37,.15][style]
@@ -430,29 +700,66 @@ static func draw_tree(n: Node3D, item: String) -> void:
 				Vector3(.50,1.32,-.11),Vector3(.10,1.52,.14),Vector3(-.22,1.28,-.49)]:
 			Art.oval(n,fruit,Vector3(.15,.145,.15),"eea052")
 
-static func draw_bed(n: Node3D, item: String) -> void:
+static func joined_planter(n: Node3D, connections: Array, height: float, wall: String, trim: String,
+		span := .4, origin := Vector3.ZERO) -> void:
+	var inset := span-.06
+	var north := -span if connections[0] else -inset
+	var east := span if connections[1] else inset
+	var south := span if connections[2] else inset
+	var west := -span if connections[3] else -inset
+	var middle := origin+Vector3((west+east)*.5,0,(north+south)*.5)
+	var width := east-west
+	var depth := south-north
+	Art.box(n,middle+Vector3.UP*(height*.5-.018),Vector3(width,height+.036,depth),wall)
+	var rim := .066
+	var soil_west := rim if not connections[3] else 0.0
+	var soil_east := rim if not connections[1] else 0.0
+	var soil_north := rim if not connections[0] else 0.0
+	var soil_south := rim if not connections[2] else 0.0
+	var soil := middle+Vector3((soil_west-soil_east)*.5,height+.007,(soil_north-soil_south)*.5)
+	Art.box(n,soil,Vector3(width-soil_west-soil_east,.016,depth-soil_north-soil_south),"725648")
+	for side in 4:
+		if connections[side]:
+			continue
+		var at: Vector3 = [Vector3(middle.x,height,origin.z+north+rim*.5),Vector3(origin.x+east-rim*.5,height,middle.z),
+			Vector3(middle.x,height,origin.z+south-rim*.5),Vector3(origin.x+west+rim*.5,height,middle.z)][side]
+		var size := Vector3(width,.064,rim) if side%2 == 0 else Vector3(rim,.063,depth)
+		Art.box(n,at,size,trim)
+
+static func draw_bed(n: Node3D, item: String, connections := []) -> void:
 	var height := .09
-	match item:
-		"Daisy border":
-			Art.box(n,Vector3(0,.025,0),Vector3(.69,.075,.46),"77604f")
-			for side in [-1,1]:
-				for index in range(-2,3):
-					Art.oval(n,Vector3(index*.135,.055,side*.23),Vector3(.15,.12,.13),"d4c5b2")
-		"Lavender bed":
-			height = .18
-			disc(n,Vector3(0,.063,0),Vector3(.68,.18,.65),"c68568")
-			disc(n,Vector3(0,.155,0),Vector3(.70,.055,.67),"de9e7d")
-			disc(n,Vector3(0,.183,0),Vector3(.62,.012,.59),"725648")
-		"Tulip planter":
-			height = .20
-			Art.box(n,Vector3(0,.085,0),Vector3(.72,.22,.57),"bd8965")
-			Art.box(n,Vector3(0,.198,0),Vector3(.63,.012,.48),"725648")
-			for side in [-1,1]:
-				Art.box(n,Vector3(0,.19,side*.26),Vector3(.74,.048,.06),"dea775")
-		"Wildflower patch":
-			Art.oval(n,Vector3(-.12,.005,.02),Vector3(.49,.11,.51),"7fa570")
-			Art.oval(n,Vector3(.12,.015,-.05),Vector3(.50,.13,.47),"8fb477")
+	if item == "Raised bed":
+		joined_planter(n,connections if not connections.is_empty() else [false,false,false,false],.30,"ac7e61","c69673")
+		return
+	if connections.has(true):
+		var style := BEDS.find(item)
+		height = [.095,.18,.20][style]
+		var wall: String = ["8c7362","c68568","bd8965"][style]
+		var trim: String = ["d4c5b2","de9e7d","dea775"][style]
+		joined_planter(n,connections,height,wall,trim)
+	else:
+		match item:
+			"Daisy border":
+				Art.box(n,Vector3(0,.025,0),Vector3(.69,.075,.46),"77604f")
+				for side in [-1,1]:
+					for index in range(-2,3):
+						Art.oval(n,Vector3(index*.135,.055,side*.23),Vector3(.15,.12,.13),"d4c5b2")
+			"Lavender bed":
+				height = .18
+				disc(n,Vector3(0,.063,0),Vector3(.68,.18,.65),"c68568")
+				disc(n,Vector3(0,.155,0),Vector3(.70,.055,.67),"de9e7d")
+				disc(n,Vector3(0,.183,0),Vector3(.62,.012,.59),"725648")
+			"Tulip planter":
+				height = .20
+				Art.box(n,Vector3(0,.085,0),Vector3(.72,.22,.57),"bd8965")
+				Art.box(n,Vector3(0,.198,0),Vector3(.63,.012,.48),"725648")
+				for side in [-1,1]:
+					Art.box(n,Vector3(0,.19,side*.26),Vector3(.74,.048,.06),"dea775")
 	var spots := [Vector2(-.23,.10),Vector2(-.14,-.13),Vector2(.02,.13),Vector2(.07,-.16),Vector2(.22,.06)]
+	for side in connections.size():
+		if connections[side]:
+			var angle := side*PI/2
+			spots.append(Vector2(0,-.32).rotated(angle))
 	for i in spots.size():
 		var base := Vector3(spots[i].x,height,spots[i].y)
 		var stem := .11+(i%3)*.04
@@ -634,3 +941,5 @@ static func draw_fern(n: Node3D) -> void:
 				var tip: Vector3 = (across*side+outward*.56).normalized()
 				var leaf := Art.oval(n,point+tip*width*.40,Vector3(width,.022,.047),["477d51","6fa660","83b76a"][(i+segment)%3])
 				leaf.rotation.y = -atan2(tip.z,tip.x)
+				if i == 0 and segment == 4 and side == 1:
+					leaf.name = "WateredLeaf"

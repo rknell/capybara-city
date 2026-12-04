@@ -587,6 +587,16 @@ func run() -> void:
 				seed(snack_seed)
 				first.begin_use()
 				check(first.food != null and first.food.name == &"CinemaTicket","the guest receives a ticket before refreshments")
+				var ticket: Node3D = first.food
+				if ticket != null:
+					var offer_end := ticket.to_global(Vector3(-.14,-.09,-.056))
+					var worker_paw := chef.arms[0].to_global(Vector3(-.105,-.39,.065))
+					check(worker_paw.distance_to(offer_end) < .10,"the attendant offers the ticket by its edge")
+					check(await wait_for(func():
+						return first.collecting_ticket and first.timer < .12 and first.timer > .04,55),
+						"the same ticket crosses the counter before the guest walks away")
+					var hand: Vector3 = first.resident.arms[1].to_global(Vector3(.105,-.39,.065))
+					check(hand.distance_to(ticket.to_global(Vector3(.14,-.09,-.056))) < .07,"the guest grips the other edge")
 				if snack_seed != 2:
 					check(not first.cinema_snack_stop.is_empty(),"the guest chooses the reachable self-serve stand")
 					if first.cinema_snack_stop.is_empty():
@@ -736,7 +746,22 @@ func run() -> void:
 	check(town.interaction_label() == "Fish from the shore","offer fishing in Play as")
 	town.interact()
 	check(await wait_for(func(): return first.message == "Fishing"),"Play as begins free solo fishing")
-	check(await wait_for(func(): return first.visit_id.is_empty()),"solo fishing finishes")
+	for caught in [false,true]:
+		if caught:
+			town.interact()
+			check(await wait_for(func(): return first.message == "Fishing"),"repeat the shore visit")
+		var rod: Node3D = first.food
+		rod.set_meta("caught",caught)
+		var bob := rod.get_node("Float") as Node3D
+		var fish := rod.get_node("Fish") as Node3D
+		check(await wait_for(func(): return first.timer < 4.5),"the float settles after casting")
+		var bank: Vector3 = editor.center(first.slot.face)
+		check(Vector2(bob.global_position.x-bank.x,bob.global_position.z-bank.z).length() < .42
+			and absf(bob.global_position.y-bank.y) < .25,"the float settles on the water near the bank")
+		check(await wait_for(func(): return first.timer < 1.10),"the resident reels in")
+		check(fish.visible == caught and (not caught or fish.global_position.distance_to(bob.global_position) < .22),
+			"the hook returns with the chosen catch")
+		check(await wait_for(func(): return first.visit_id.is_empty()),"solo fishing finishes")
 	editor.demolish(cinema_bin)
 	home.leave_cinema_rubbish(cinema_exit,"popcorn")
 	var rubbish_floor: Node3D = editor.nodes[Vector4i(0,cinema_exit.x,cinema_exit.y,0)]

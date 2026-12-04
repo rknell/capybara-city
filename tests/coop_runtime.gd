@@ -131,6 +131,11 @@ func run() -> void:
 	check(a.home.sports.sessions.has(pool) and visitor.sport_drives(guest_buyer),"host accepts guest swimming and hands over the guest actor")
 	if a.home.sports.sessions.has(pool):
 		var swim: Dictionary = a.home.sports.sessions[pool]
+		check(not swim.booth.is_empty(),"the pool reserves a reachable fitting booth")
+		if not swim.booth.is_empty():
+			a_buyer.position = editor.center(swim.booth.at)
+			a.home.sports.tick(a.home.Routine.ClothesVisit.BOOTH_SECONDS)
+			check(a_buyer.wearing_swimsuit and swim.game == null,"the guest changes at the booth before reaching the pool")
 		a_buyer.position = swim.stops[a_buyer]
 		a.home.sports.tick(.05)
 		owner.tick(.15)

@@ -49,6 +49,36 @@ func run() -> void:
 		town.hud.choices[style].pressed.emit()
 		place_scooter(town,Vector2i(columns[index],8))
 	check(scooter_keys(town).size() == styles.size(),"all four designs can be placed")
+	var ramp_tile := Vector2i(22,8)
+	var ramp_key := Vector4i(0,ramp_tile.x,ramp_tile.y,1)
+	check(town.hud.choices.has(town.editor.SCOOTER_RAMP),"Transport offers the scooter ramp")
+	town.hud.choices[town.editor.SCOOTER_RAMP].pressed.emit()
+	town.editor.rotate_piece()
+	place_scooter(town,ramp_tile)
+	check(town.editor.pieces.get(ramp_key,[]) == [town.editor.SCOOTER_RAMP,1],"the ramp can be placed facing east")
+	var long_tile := Vector2i(22,12)
+	var long_key := Vector4i(0,long_tile.x,long_tile.y,1)
+	var high_tile := long_tile+Vector2i.RIGHT
+	var high_key := Vector4i(0,high_tile.x,high_tile.y,1)
+	var long_style := town.editor.LONG_SCOOTER_RAMP
+	check(town.editor.SCOOTER_RAMP in town.hud.palette_options and long_style not in town.hud.palette_options,
+		"the catalogue offers one ramp tool")
+	place_scooter(town,high_tile)
+	town.editor.aim(town.editor.center(long_tile))
+	check(town.editor.status == "Preview · Join into a long scooter ramp","the second ramp previews a join")
+	town.editor.commit()
+	check(town.editor.pieces.get(long_key,[]) == [long_style,1] and not town.editor.pieces.has(high_key)
+		and town.editor.occupied_cells.get(high_tile) == long_key,"two ramps in line join from either placement order")
+	town.editor.undo()
+	check(town.editor.pieces.get(high_key,[]) == [town.editor.SCOOTER_RAMP,1]
+		and not town.editor.pieces.has(long_key),"undo restores the first short ramp")
+	place_scooter(town,long_tile)
+	var side_ramp := Vector2i(25,13)
+	var side_ramp_key := Vector4i(0,side_ramp.x,side_ramp.y,1)
+	place_scooter(town,side_ramp)
+	place_scooter(town,side_ramp+Vector2i.DOWN)
+	check(town.editor.pieces.get(side_ramp_key,[]) == [long_style,0]
+		and town.editor.occupied_cells.get(side_ramp+Vector2i.DOWN) == side_ramp_key,"side-by-side ramps extend toward the second piece")
 	town._build_action("Done")
 	var origin_key := Vector4i(0,7,8,1)
 	var origin: Vector3 = town.editor.nodes[origin_key].position
@@ -56,6 +86,7 @@ func run() -> void:
 	town.residents[1].position = Vector3(-12,0,3)
 	town.residents[2].position = Vector3(-10,0,3)
 	rider.position = origin
+	rider.wear_cape(Town.Resident.CAPE_CHOICES.find("Cherry cape"))
 	town.pick_resident(rider)
 	town.set_view(Town.View.PLAY)
 	town.yaw = 0.0
@@ -67,10 +98,18 @@ func run() -> void:
 		await physics_frame
 	town.stick = Vector2.ZERO
 	check(rider.position.x-origin.x > 2.5,"riding moves faster than walking")
+	var cape = rider.clothing_mesh.get_node("CapeFabric")
+	check(cape.speed > 5.0,"the moving scooter lifts the rider’s cape")
+	var bar: Node3D = town.scooter_rides[rider].model.get_node("Handlebar")
+	for paw: Node3D in rider.arms:
+		var side := signf(paw.position.x)
+		check(paw.to_global(Vector3(side*.105,-.39,.065)).distance_to(bar.to_global(Vector3(side*.41,0,0))) < .05,
+			"both paws hold the moving handlebar")
 	var parked := rider.position
 	check(is_instance_valid(town.scooter_rides[rider].model) and town.scooter_rides[rider].model.position.is_equal_approx(parked),
 		"the scooter travels with its rider")
 	town.hud.interacted.emit()
+	check(rider.position.distance_to(parked) > .38,"the rider plants their feet beside the deck")
 	var parking_tile := town.editor.cell_at(parked)
 	var parking_key := Vector4i(0,parking_tile.x,parking_tile.y,1)
 	check(not rider.riding_scooter and origin_key not in scooter_keys(town) and parking_key in scooter_keys(town),
@@ -223,12 +262,16 @@ func run() -> void:
 	town.stick = Vector2.ZERO
 	check(rider.position.z > town.editor.center(path_tile).z+.5 and not rider.riding_scooter,
 		"a walking capybara can pass straight through a parked scooter")
-	check(World.valid_document(World.capture(town)),"a city with parked scooters still validates for sharing")
+	check(World.valid_document(World.capture(town)),"a city with parked scooters and a ramp validates for sharing")
 	town.queue_free()
 	await process_frame
 
 	var reopened := new_town(path)
 	var editor := reopened.editor
+	check(editor.pieces.get(ramp_key,[]) == [editor.SCOOTER_RAMP,1] and not reopened.home.graph.blocked(ramp_tile),
+		"the ramp retains its direction on reload and leaves the route open")
+	check(editor.pieces.get(long_key,[]) == [long_style,1] and not reopened.home.graph.blocked(long_tile+Vector2i.RIGHT),
+		"the long ramp retains its footprint and leaves the route open")
 	check(editor.nodes.has(parking_key) and editor.nodes[parking_key].position.is_equal_approx(parked),
 		"the scooter stays parked after reopening the city")
 	rider = reopened.residents[0]
@@ -334,6 +377,82 @@ func run() -> void:
 		check(remounted and not rider.riding_scooter,"the adjacent scooter is reused after building visit %d" % visit)
 		check(rider.position.distance_to(editor.center(Vector2i(12,4))) < .1,"the front-door pickup preserves the original destination")
 
+	var ramp_center := editor.center(ramp_tile)
+	var approach := ramp_tile+Vector2i.LEFT
+	var run_up := editor.center(approach)
+	editor.tool = scooter_tool
+	place_scooter(reopened,approach)
+	rider.position = run_up
+	reopened.pick_resident(rider)
+	reopened.set_view(Town.View.PLAY)
+	reopened.yaw = 0.0
+	reopened.stick = Vector2.RIGHT
+	var lift := 0.0
+	for frame in 46:
+		await physics_frame
+		lift = maxf(lift,rider.visual_base.position.y)
+	check(is_zero_approx(lift) and rider.position.x > ramp_center.x+.4,"walking across the ramp leaves the resident grounded")
+
+	rider.position = run_up
+	reopened.hud.interacted.emit()
+	check(rider.riding_scooter,"the rider mounts at the base of the ramp")
+	var ramp_scooter: Node3D = reopened.scooter_rides.get(rider,{}).get("model")
+	var climbed := false
+	var peak := 0.0
+	var short_hop_frames := 0
+	for frame in 44:
+		await physics_frame
+		climbed = climbed or (rider.position.x < ramp_center.x+.4 and rider.visual_base.position.y > .15)
+		peak = maxf(peak,rider.visual_base.position.y)
+		short_hop_frames += int(reopened.scooter_rides.get(rider,{}).get("hop_left",0.0) > 0.0)
+		if is_instance_valid(ramp_scooter):
+			check(is_equal_approx(ramp_scooter.position.y,rider.visual_base.position.y),"the scooter and rider rise together")
+	check(climbed and peak > .42 and peak < .70,"riding up the ramp launches a small hop")
+	var short_peak := peak
+	check(rider.riding_scooter and is_zero_approx(rider.visual_base.position.y),"the rider lands smoothly and stays mounted")
+	reopened.stick = Vector2.LEFT
+	peak = 0.0
+	for frame in 44:
+		await physics_frame
+		peak = maxf(peak,rider.visual_base.position.y)
+	check(is_zero_approx(peak) and rider.position.x < ramp_center.x-.4,"approaching the raised edge does not trigger a hop")
+	reopened.stick = Vector2.ZERO
+	reopened.set_view(Town.View.TOWN)
+	rider.position = run_up
+	var destination := editor.center(approach+Vector2i.RIGHT*6)
+	check(routine.route_to(destination,"Ride across the ramp"),"the ramp is on a reachable scooter route")
+	peak = 0.0
+	for frame in 90:
+		await physics_frame
+		peak = maxf(peak,rider.visual_base.position.y)
+	check(peak > .42 and not rider.riding_scooter and rider.position.distance_to(destination) < .1,
+		"an autonomous rider can hop off the ramp and park at their destination")
+
+	var long_approach := long_tile+Vector2i.LEFT
+	editor.tool = scooter_tool
+	place_scooter(reopened,long_approach)
+	rider.position = editor.center(long_approach)
+	reopened.set_view(Town.View.PLAY)
+	reopened.yaw = 0.0
+	reopened.hud.interacted.emit()
+	check(rider.riding_scooter,"the rider mounts at the base of the long ramp")
+	reopened.stick = Vector2.RIGHT
+	var long_lip := editor.center(long_tile+Vector2i.RIGHT).x+editor.STEP/2.0
+	var launched := false
+	var long_hop_frames := 0
+	peak = 0.0
+	for frame in 60:
+		await physics_frame
+		if reopened.scooter_rides.get(rider,{}).get("hop_left",0.0) > 0.0:
+			long_hop_frames += 1
+			if not launched:
+				launched = true
+				check(rider.position.x >= long_lip-.001,"the long ramp launches from the end of its second tile")
+		peak = maxf(peak,rider.visual_base.position.y)
+	check(launched and peak > short_peak+.18 and peak < .80,"the long ramp gives a higher, modest hop")
+	check(long_hop_frames-short_hop_frames in range(8,12),"the long hop adds a little airtime")
+	check(rider.riding_scooter and is_zero_approx(rider.visual_base.position.y),"the long hop ends with the rider grounded")
+	reopened.stick = Vector2.ZERO
 	reopened.queue_free()
 	await process_frame
 	for suffix in [".home",".plots",".wardrobe"]:

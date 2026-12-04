@@ -71,6 +71,7 @@ func begin_pickup(routine) -> bool:
 
 func tick(routine, delta: float) -> void:
 	var home = routine.home
+	routine.resident.visual_base.position.y = home.editor.walking_rise(routine.resident.position)
 	if not destination_site.is_empty() and not home.leisure.pottery_counter_open(destination_site):
 		if orders.is_empty():
 			carry(routine.resident)
@@ -80,7 +81,7 @@ func tick(routine, delta: float) -> void:
 		return
 	if not routine.waypoints.is_empty() and routine.walk_route(delta):
 		if is_instance_valid(prop):
-			pose_paws(routine.resident,-.84)
+			hold_pottery(routine.resident)
 		return
 	var resident: CharacterBody3D = routine.resident
 	resident.walk(Vector3.ZERO,delta)
@@ -102,7 +103,7 @@ func tick(routine, delta: float) -> void:
 			var lift := smoothstep(.18,.78,elapsed)
 			prop.position = resident.visual.to_local(clay_stock.global_position).lerp(HOLD,lift)
 			prop.scale = Vector3.ONE * lerpf(.65,1.0,lift)
-			pose_paws(resident,-.85)
+			hold_pottery(resident)
 			if elapsed >= .85:
 				clay_stock.show()
 				clay_stock = null
@@ -111,20 +112,20 @@ func tick(routine, delta: float) -> void:
 		Step.SHAPE:
 			shape_clay(routine,fixture,delta)
 		Step.WAIT_KILN:
-			pose_paws(resident,-.84)
+			hold_pottery(resident)
 			if not go_to_fixture(routine,room,"Kiln",Step.FIRE,"Carrying the %s to the kiln" % shape):
 				routine.message = "Waiting for the kiln"
 		Step.FIRE:
 			fire(routine,fixture)
 		Step.WAIT_BIN:
-			pose_paws(resident,-.84)
+			hold_pottery(resident)
 			if not go_to_fixture(routine,room,F.CINEMA_BIN,Step.DISCARD,"Carrying the shards to the bin"):
 				if room.service_slots.get(F.CINEMA_BIN,[]).is_empty():
 					go_to_fixture(routine,room,"Pottery worktable",Step.DISCARD,"Carrying the shards to the bin")
 				else:
 					routine.message = "Waiting to use the bin"
 		Step.WAIT_DELIVERY:
-			pose_paws(resident,-.84)
+			hold_pottery(resident)
 			start_delivery(routine)
 		Step.DISCARD, Step.DELIVER:
 			drop(routine,fixture)
@@ -147,6 +148,13 @@ func go_to_fixture(routine, room, kind: String, next: Step, message: String) -> 
 			return true
 	return false
 
+func hold_pottery(resident: CharacterBody3D, height := .015) -> void:
+	if not is_instance_valid(prop): return
+	var width := .24 if orders.size() > 1 else (.16 if shape == "plate" else .12)
+	for paw: Node3D in resident.arms:
+		var edge: Vector3 = resident.visual.global_basis.x*signf(paw.position.x)*width
+		resident.pose_reaching_paw(paw,prop.global_position+edge+Vector3.UP*height,1.0,2.65)
+
 func pose_paws(resident: CharacterBody3D, pitch: float) -> void:
 	for arm: Node3D in resident.arms:
 		arm.rotation.x = pitch
@@ -154,13 +162,23 @@ func pose_paws(resident: CharacterBody3D, pitch: float) -> void:
 func shape_clay(routine, fixture: Node3D, delta: float) -> void:
 	var wheel_top: Node3D = fixture.get_node("Turntable")
 	var resident: CharacterBody3D = routine.resident
-	var attempt := floori(elapsed/ATTEMPT_SECONDS)
-	var phase := fposmod(elapsed,ATTEMPT_SECONDS)/ATTEMPT_SECONDS
+	var clay_at := wheel_top.to_global(Vector3.UP*.046)
+	if elapsed < .47:
+		prop.global_position = resident.visual.to_global(HOLD).lerp(clay_at,smoothstep(.03,.46,elapsed))
+		hold_pottery(resident)
+		return
+	var shaping := elapsed-.47
+	var attempt := floori(shaping/ATTEMPT_SECONDS)
+	var phase := fposmod(shaping,ATTEMPT_SECONDS)/ATTEMPT_SECONDS
 	if attempt >= failures and prop.name != &"FinishedShape":
 		make_prop(wheel_top,shape)
 		prop.name = "FinishedShape"
 		prop.position = Vector3.UP*.046
 	if attempt > failures:
+		var lift := smoothstep(0.0,.48,shaping-(failures+1)*ATTEMPT_SECONDS)
+		prop.global_position = clay_at.lerp(resident.visual.to_global(HOLD),lift)
+		hold_pottery(resident)
+		if lift < 1.0: return
 		carry(resident)
 		step = Step.WAIT_KILN
 		return
@@ -169,7 +187,7 @@ func shape_clay(routine, fixture: Node3D, delta: float) -> void:
 		prop.position = Vector3.UP*.046
 	wheel_top.rotation.y += delta*6.0
 	resident.head_joint.rotation.x += .22
-	pose_paws(resident,-.89+.21*sin(phase*TAU))
+	hold_pottery(resident,.015+.027*sin(phase*PI))
 	if attempt < failures:
 		var rise := smoothstep(.02,.57,phase)
 		var slump := smoothstep(.57,.83,phase)
@@ -186,12 +204,12 @@ func fire(routine, kiln: Node3D) -> void:
 	var dishes := shape in ["cup","plate"]
 	door = kiln.get_node("KilnDoor")
 	var glow: Node3D = door.get_node("KilnGlow")
-	door.rotation.y = -1.4*maxf(1.0-smoothstep(.78,1.14,elapsed),smoothstep(3.45,3.79,elapsed))
+	door.rotation.y = -1.4*maxf(smoothstep(.0,.18,elapsed)*(1.0-smoothstep(.78,1.14,elapsed)),smoothstep(3.45,3.79,elapsed))
 	glow.visible = elapsed >= 1.08 and elapsed < 3.55
 	if elapsed < .77:
 		routine.message = "Loading the %s into the kiln" % shape
 		prop.position = HOLD.lerp(resident.visual.to_local(shelf.global_position),smoothstep(.13,.77,elapsed))
-		pose_paws(resident,-1.05)
+		hold_pottery(resident)
 		return
 	if prop.get_parent() == resident.visual:
 		prop.reparent(shelf,false)
@@ -199,6 +217,9 @@ func fire(routine, kiln: Node3D) -> void:
 		prop.rotation = Vector3.ZERO
 		prop.scale = Vector3.ONE
 	if elapsed < 3.79:
+		for arm: Node3D in resident.arms:
+			arm.basis = Basis.IDENTITY
+		pose_paws(resident,-.15)
 		routine.message = "Firing the " + shape
 		return
 	if prop.name != &"FiredPottery":
@@ -215,8 +236,12 @@ func fire(routine, kiln: Node3D) -> void:
 			var angle := i*TAU/prop.get_child_count()
 			shard.position = Vector3(cos(angle)*burst*.34,flinch*.34,.07+sin(angle)*burst*.15)
 			shard.rotation.z = angle+burst*3.0
-	if elapsed < 4.48:
-		return
+	if elapsed < 4.48: return
+	var withdraw := smoothstep(4.48,5.04,elapsed)
+	prop.global_position = shelf.global_position.lerp(resident.visual.to_global(HOLD),withdraw)
+	hold_pottery(resident)
+	door.rotation.y = -1.4*(1.0-smoothstep(4.94,5.18,elapsed))
+	if elapsed < 5.18: return
 	close_kiln()
 	if dishes:
 		carry(resident)
@@ -313,7 +338,7 @@ func collect_shelved(routine, fixture: Node3D) -> void:
 	var lift := smoothstep(.14,.85,elapsed)
 	var source := Vector3(0,.52,.12) if orders.size() > 1 else shelf_position(shape)
 	prop.position = resident.visual.to_local(fixture.to_global(source)).lerp(HOLD,lift)
-	pose_paws(resident,-1.0)
+	hold_pottery(resident)
 	if elapsed >= .92 and not route_to_counter(routine):
 		routine.finish(false)
 
@@ -361,7 +386,7 @@ func drop(routine, fixture: Node3D) -> void:
 	var progress := smoothstep(.08,.88,elapsed)
 	var reach: Vector3 = resident.visual.to_local(drop_target)
 	prop.position = HOLD.lerp(reach,progress)+Vector3.UP*sin(progress*PI)*.13
-	pose_paws(resident,-.95)
+	hold_pottery(resident)
 	if elapsed < .92:
 		return
 	if step == Step.DELIVER and destination.is_empty():

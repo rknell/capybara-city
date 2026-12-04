@@ -155,8 +155,12 @@ func run() -> void:
 	check(routine.message == "Soaking in the bathtub" and town.interaction_label() == "Stop bathing","resident can enter and leave the bath")
 	var steam := tub_model.get_node_or_null("BathSteam") as CPUParticles3D
 	check(steam != null and steam.emitting,"steam rises from the occupied bathtub")
+	var rim_crossed := false
 	for frame in 167:
 		await physics_frame
+		if frame < 45 and owner.visual.global_position.y > routine.bath_water.global_position.y and owner.legs[0].rotation.x < -.16:
+			rim_crossed = true
+	check(rim_crossed,"the leading leg lifts over the waterline during bath entry")
 	check(routine.needs.Hygiene > 99 and owner.visual.position.is_zero_approx(),"bathing restores hygiene and resets the resident pose")
 	check(owner.clinic_sticker == 0 and owner.clinic_sticker_mesh == null,"finishing a bath washes off the sticker")
 	check(steam != null and not steam.emitting,"the bathtub stops producing steam when bathing finishes")

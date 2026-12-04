@@ -13,6 +13,7 @@ var host := false
 var field_sports := FieldSports.new()
 var sports_clock := 0.0
 var had_sports := false
+var slime_performances := {}
 var shared_shoppers: Array = []
 var send: Callable
 var request_dialog: ConfirmationDialog
@@ -41,6 +42,7 @@ func close() -> void:
 		_reset_match(true)
 		_release_pickup()
 		town.home.shared_fixture_claims.clear()
+		for actor in slime_performances.keys(): _clear_slime(actor)
 		town.shared_activity = Callable()
 		town.shared_sport = Callable()
 		town.shared_actor_driver = Callable()
@@ -65,7 +67,7 @@ func request(member: Resident, action: String, target: Variant) -> bool:
 	if member == town.home.remote_controlled:
 		town.home.routines[member].activity_error = "Your friend is playing this capybara."
 		return true
-	if host or (member == town.home.controlled and action not in ["sport","leave_sport","buy","cancel_buy"]):
+	if host or (member == town.home.controlled and action not in ["sport","leave_sport","buy","cancel_buy","outfit_shop"]):
 		return false
 	_send("order",{"actor":member.resident_id,"action":action,"target":target})
 	return true
@@ -76,7 +78,7 @@ func _order(data: Dictionary) -> void:
 	var member: Resident = town.home.residents_by_id.get(data.actor)
 	if not host or member == null or member == town.home.controlled:
 		return
-	if member == town.home.remote_controlled and data.get("action") not in ["sport","leave_sport","buy","cancel_buy"]:
+	if member == town.home.remote_controlled and data.get("action") not in ["sport","leave_sport","buy","cancel_buy","outfit_shop"]:
 		return
 	var r = town.home.routines[member]
 	var target: Variant = data.get("target")
@@ -107,13 +109,16 @@ func _order(data: Dictionary) -> void:
 				r.relocate(spot)
 				town.home.save_in = 0.0
 		"home":
-			if target in Routine.ACTIVITIES.values() or target == Routine.LAUNDRY:
+			if target in Routine.ACTIVITIES.values() or target in [Routine.LAUNDRY,Routine.Toys.PLAY]:
 				r.request(target)
 			elif target == "Work":
 				town.home.toggle_work(member)
 			elif target == "Invite a friend to eat":
 				if not town.home.start_friendly_visit(r,town.home.home_meal_id(member)):
 					r.message = "You need an available friend, two portions, and two free chairs or a two-seat couch at home."
+		"outfit_shop":
+			if target is String and town._can_shop_for_outfits(target,member):
+				r.shop_for_outfits(target)
 		"visit":
 			if target is String and town.editor.structures.has(target):
 				if town.home.facility_type(target) in Facilities.SPORTS:
@@ -147,9 +152,38 @@ func pose(actor: Resident) -> Dictionary:
 	var claim := {}
 	if claim_key is Vector4i and r.slot.get("at") is Vector2i:
 		claim = {"key":claim_key,"at":r.slot.at}
-	return {"joints":joints,"trolley":r.has_trolley(),"claim":claim,
+	var result := {"joints":joints,"trolley":r.has_trolley(),"claim":claim,
 		"swimsuit":actor.wearing_swimsuit,"jersey":actor.sports_jersey,"clothing":actor.clothing_mesh.visible,
+		"outfit_scenario":actor.active_scenario,"fitting_outfit":actor.fitting_outfit,"visible":actor.visual.visible,
 		"face":actor.expression,"error":r.activity_error,"bag":is_instance_valid(r.grocery_bag)}
+
+	if is_instance_valid(r.slime_session):
+		result["slime"] = r.slime_session.performance()
+	return result
+
+func _clear_slime(actor: Resident) -> void:
+	var session = slime_performances.get(actor)
+	if is_instance_valid(session): session.cleanup()
+	slime_performances.erase(actor)
+
+func _show_slime(actor: Resident, claim: Variant, state: Variant) -> void:
+	if not state is Dictionary or not claim is Dictionary or not claim.get("key") is Vector4i or town.editor.pieces.get(claim.key,[""])[0] != Facilities.SLIME_BENCH or not Routine.SlimeSession.valid_performance(state):
+		_clear_slime(actor)
+		return
+	var bench: Node3D = town.editor.nodes[claim.key]
+	for local in town.home.routines.values():
+		if is_instance_valid(local.slime_session) and local.slime_session.get_parent() == bench:
+			if host: return
+			local.finish(false)
+	var session := slime_performances.get(actor) as Routine.SlimeSession
+	if not is_instance_valid(session) or session.get_parent() != bench:
+		_clear_slime(actor)
+		session = Routine.SlimeSession.new()
+		bench.add_child(session)
+		session.setup(actor,false)
+		slime_performances[actor] = session
+	session.audio_level = town.ambience_volume/100.0
+	session.replay(state)
 
 func apply_pose(actor: Resident, data: Variant) -> void:
 	if not is_instance_valid(town) or not data is Dictionary or not data.get("joints") is PackedVector3Array:
@@ -168,6 +202,14 @@ func apply_pose(actor: Resident, data: Variant) -> void:
 	var r = town.home.routines[actor]
 	if data.get("face") is int and data.face >= 0 and data.face < Resident.EXPRESSIONS.size() and data.face != actor.expression:
 		actor.set_expression(data.face)
+	var scenario: Variant = data.get("outfit_scenario","")
+	if scenario is String and (scenario.is_empty() or scenario in Resident.OUTFIT_SCENARIOS):
+		actor.wear_scenario(scenario)
+	var fitting: Variant = data.get("fitting_outfit",-1)
+	if fitting is int and fitting >= -1 and fitting < Resident.CLOTHES.size():
+		actor.preview_fitting_outfit(fitting)
+	if data.get("visible") is bool:
+		actor.visual.visible = data.visible
 	if data.get("swimsuit") is bool:
 		actor.wear_swimsuit(data.swimsuit)
 	if data.get("jersey") is String and (data.jersey.is_empty() or Color.html_is_valid(data.jersey)):
@@ -188,6 +230,7 @@ func apply_pose(actor: Resident, data: Variant) -> void:
 		r.grocery_bag.free()
 		r.grocery_bag = null
 	var claim: Variant = data.get("claim")
+	_show_slime(actor,claim,data.get("slime"))
 	if claim is Dictionary and claim.get("at") is Vector2i and claim.get("key") is Vector4i and town.editor.nodes.has(claim.key):
 		town.home.shared_fixture_claims[actor] = {"key":claim.key,"at":claim.at}
 	else:
@@ -336,6 +379,7 @@ func tick(delta: float) -> void:
 	for member in town.home.shared_fixture_claims.keys():
 		if (host and member != town.home.remote_controlled) or member == town.home.controlled:
 			town.home.shared_fixture_claims.erase(member)
+			_clear_slime(member)
 	var game = town.arcade_games
 	if game.network_side == 2:
 		var direction := clampf(game.axis("left_up","left_down")+game.axis("up","down"),-1,1)

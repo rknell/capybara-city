@@ -118,20 +118,41 @@ func run() -> void:
 
 	approach(Vector2i(6,11))
 	press_e()
-	check(town.view == Town.View.DRESS,"E at a mirror opens the wardrobe")
+	check(town.view == Town.View.DRESS and town.hud.creator.visible,"E at a mirror opens the wardrobe")
+	var preview_head := town.hud.creator_model.head_joint
+	var rest := preview_head.rotation
+	for frame in 20: await physics_frame
+	check(preview_head.rotation.distance_to(rest) > .20,"the wardrobe preview glances at the outfit")
+	for frame in 36: await physics_frame
+	check(preview_head.rotation.distance_to(rest) < .03,"the preview returns its gaze")
 	town.set_view(Town.View.PLAY)
 	approach(Vector2i(9,11))
 	routine.needs.Fitness = 30
 	press_e()
 	check(routine.message == "Working out","the exercise mat starts an independent workout")
+	var jumps := 0
+	var airborne := false
 	for frame in 245:
 		await physics_frame
+		var raised: bool = town.selected.visual.position.y > .18
+		if raised and not airborne: jumps += 1
+		airborne = raised
+	check(jumps == 2 and not airborne,"the resident performs two star jumps and lands")
 	check(routine.needs.Fitness > 99,"finishing a workout restores fitness")
 
 	approach(Vector2i(12,11))
 	check(town.interaction_label() == "Water fern","an accessible fern offers watering")
 	press_e()
 	check(routine.message == "Watering the fern" and is_instance_valid(routine.food),"fern interaction uses a watering prop")
+	var fern: Node3D = town.editor.nodes[Vector4i(0,12,10,1)]
+	var poured := false
+	for frame in 95:
+		await physics_frame
+		var drop := routine.food.get_node("Drop3") as Node3D
+		var landing := fern.to_local(drop.global_position)
+		if drop.visible and landing.y < .35 and Vector2(landing.x,landing.z).length() < .16:
+			poured = true
+	check(poured and fern.get_node("WateredLeaf").rotation.z > 0.0,"fern watering lands inside the pot and bends a leaf")
 	press_e()
 	check(routine.timer == 0.0 and routine.food == null,"canceling watering clears the prop")
 
@@ -150,21 +171,34 @@ func run() -> void:
 	town.hud.interacted.emit()
 	var pile: Node3D = routine.food
 	check(is_instance_valid(pile) and town.selected.head_space.is_ancestor_of(pile)
-		and pile.get_child_count() == 3 and pile.get_children().all(func(fruit): return not fruit.visible),
-		"picking starts with space for three oranges on the head")
+		and pile.get_child_count() == 5 and pile.get_children().all(func(fruit): return not fruit.visible),
+		"picking starts with space for five oranges on the head")
+	check(town.selected.position.distance_to(town.editor.center(Vector2i(tree_key.y,tree_key.z))) > 1.0,
+		"the picker stands clear of the orange canopy")
 	var counts: Array[int] = []
-	for frame in 120:
+	var in_paw := {}
+	for frame in 200:
 		await physics_frame
+		var progress: float = (1.0-routine.timer/routine.ORANGE_PICK_SECONDS)*5.0
+		var i := floori(progress)
+		if i < 5 and fposmod(progress,1.0) > .36 and fposmod(progress,1.0) < .48:
+			var side := -1.0 if routine.FacilityArt.PILE_ORANGES[i].x < 0 else 1.0
+			var paw: Node3D = town.selected.arms[0 if side < 0 else 1]
+			if pile.get_child(i).global_position.distance_to(paw.to_global(Vector3(side*.105,-.39,.065))) < .065:
+				in_paw[i] = true
 		var count := pile.get_children().filter(func(fruit): return fruit.visible).size()
 		if counts.is_empty() or counts.back() != count:
 			counts.append(count)
 		if routine.timer <= 0:
 			break
-	check(counts == [0,1,2,3] and pile == routine.picked_orange_pile,"the resident adds one orange at a time to the pile")
-	check(pile.get_child(2).position.y > maxf(pile.get_child(0).position.y,pile.get_child(1).position.y),
-		"the third orange rests on top of the first two")
-	check(town.home.leisure.details(town.selected) == "3 oranges","finishing picking puts oranges on the resident card")
-	check(town.home.orange_tree_total(tree_key) == 3,"finishing picking counts the fruit on that tree")
+	check(in_paw.size() == 5,"each picked orange passes through the reaching paw")
+	check(counts == [0,1,2,3,4,5] and pile == routine.picked_orange_pile,"the resident adds one orange at a time to the pile")
+	check(pile.get_child(4).position.is_equal_approx(Vector3(0,.107,0))
+		and pile.get_children().slice(0,4).all(func(fruit): return (is_zero_approx(fruit.position.y)
+			and is_equal_approx(fruit.position.length(),Vector2(.080,.080).length()))),
+		"the fifth orange rests over the center of four level base oranges")
+	check(town.home.leisure.details(town.selected) == "5 oranges","finishing picking puts oranges on the resident card")
+	check(town.home.orange_tree_total(tree_key) == 5,"finishing picking counts the fruit on that tree")
 	var picked_at := town.selected.position
 	town.yaw = 0.0
 	town.stick = Vector2.LEFT
@@ -178,35 +212,40 @@ func run() -> void:
 	check(town.home.save_state() and saved.load(town.home.path) == OK,"save the harvest")
 	var restored := preload("res://scripts/leisure_activities.gd").new(town.home)
 	restored.restore(saved.get_value("venues","leisure",{}))
-	check(restored.count(town.selected,"oranges") == 3 and restored.count(town.residents[1],"oranges") == 0,
+	check(restored.count(town.selected,"oranges") == 5 and restored.count(town.residents[1],"oranges") == 0,
 		"picked oranges survive reload for the right resident")
 	var tree_id: String = town.editor.pieces[tree_key][2]
-	check(saved.get_value("garden","orange_harvests",{}).get(tree_id,0) == 3,"the tree's harvest count is saved")
+	check(saved.get_value("garden","orange_harvests",{}).get(tree_id,0) == 5,"the tree's harvest count is saved")
 
 	town.home.set_food("test-fridge",5)
 	approach(Vector2i(0,11))
 	await physics_frame
 	check(pile == routine.picked_orange_pile and town.interaction_label() == Routine.DROP_ORANGES,
 		"the oranges stay on the head until the resident uses the fridge")
-	var top: Node3D = pile.get_child(2)
+	var top: Node3D = pile.get_child(4)
 	var resting_place := top.position
+	var door: Node3D = town.editor.nodes[fridge].get_node("FridgeDoor")
 	press_e()
 	for frame in 30:
 		await physics_frame
-	check(top.position.distance_to(resting_place) > .1,"the top orange moves off the head toward the fridge")
+	check(door.rotation.y < -2 and top.position.distance_to(resting_place) > .1,"the top orange moves off the head toward the fridge")
 	press_e()
 	await physics_frame
 	check(town.home.food_stock("test-fridge") == 5 and routine.picked_orange_pile == pile
-		and top.position.is_equal_approx(resting_place) and pile.get_children().all(func(fruit): return fruit.visible),
-		"canceling drop-off returns all three oranges to the head")
+		and is_zero_approx(door.rotation.y) and top.position.is_equal_approx(resting_place) and pile.get_children().all(func(fruit): return fruit.visible),
+		"canceling drop-off returns all five oranges to the head")
 	press_e()
+	var reached_shelf := false
 	for frame in 100:
 		await physics_frame
+		if top.visible and door.rotation.y < -1 and top.global_position.distance_to(town.editor.nodes[fridge].to_global(Vector3(.12,.66,.19))) < .045:
+			reached_shelf = true
 		if routine.timer <= 0:
 			break
-	check(town.home.food_stock("test-fridge") == 6 and town.home.leisure.count(town.selected,"oranges") == 2
+	check(reached_shelf and is_zero_approx(door.rotation.y),"the fruit lands on the shelf before the door closes")
+	check(town.home.food_stock("test-fridge") == 6 and town.home.leisure.count(town.selected,"oranges") == 4
 		and routine.picked_orange_pile == pile and pile.get_child(0).visible and pile.get_child(1).visible
-		and not pile.get_child(2).visible,"a fridge with one free space takes one orange and leaves two on the head")
+		and pile.get_child(2).visible and pile.get_child(3).visible and not top.visible,"a fridge with one free space takes one orange and leaves four on the head")
 
 	town.set_view(Town.View.TOWN)
 	town.town_focus = town.editor.center(Vector2i(15,10))+Vector3.UP*1.2
@@ -221,7 +260,7 @@ func run() -> void:
 	root.push_input(click,true)
 	click.pressed = false
 	root.push_input(click,true)
-	check(town.hud.orange_tree_panel.visible and town.hud.orange_tree_status.text == "3 oranges harvested",
+	check(town.hud.orange_tree_panel.visible and town.hud.orange_tree_status.text == "5 oranges harvested",
 		"clicking the canopy shows the correct total")
 	var bird := tree.get_node_or_null("TreeBird") as Node3D
 	check(bird != null and bird.visible,"clicking the tree releases a bird")
@@ -241,7 +280,7 @@ func run() -> void:
 		tap.position = point
 		tap.pressed = pressed
 		root.push_input(tap,true)
-	check(town.hud.orange_tree_panel.visible and town.hud.orange_tree_status.text == "3 oranges harvested",
+	check(town.hud.orange_tree_panel.visible and town.hud.orange_tree_status.text == "5 oranges harvested",
 		"tapping the canopy while playing shows the tree's total")
 	town._close_furniture()
 
@@ -264,7 +303,7 @@ func run() -> void:
 	town.editor.grab(tree_key)
 	town.editor.aim(town.editor.center(destination))
 	town.editor.commit()
-	check(town.home.orange_tree_total(tree_key) == 0 and town.home.orange_tree_total(moved_tree) == 3,
+	check(town.home.orange_tree_total(tree_key) == 0 and town.home.orange_tree_total(moved_tree) == 5,
 		"the harvest total follows the tree when moved")
 	town.queue_free()
 	await process_frame
@@ -273,7 +312,7 @@ func run() -> void:
 	reloaded.home.path = path+".home"
 	reloaded.wardrobe_save_path = path+".wardrobe"
 	root.add_child(reloaded)
-	check(reloaded.home.orange_tree_total(moved_tree) == 3,"a reloaded town restores the tree's total")
+	check(reloaded.home.orange_tree_total(moved_tree) == 5,"a reloaded town restores the tree's total")
 	check(reloaded.home.food_stock("test-fridge") == 6 and reloaded.home.leisure.count(reloaded.residents[0],"oranges") == 0,
 		"reloading preserves the delivered food and empty inventory")
 
@@ -326,11 +365,11 @@ func shop_with_trolley(routine: Routine) -> void:
 	approach(display.at)
 	check(town.interaction_label() == Routine.DROP_ORANGES,"the produce display accepts the remaining oranges")
 	press_e()
-	for frame in 100:
+	for frame in 260:
 		await physics_frame
 		if routine.timer <= 0:
 			break
-	check(town.home.product_stock(shop.register_id,Facilities.ORANGES) == 2 and routine.picked_orange_pile == null,
+	check(town.home.product_stock(shop.register_id,Facilities.ORANGES) == 4 and routine.picked_orange_pile == null,
 		"grocery drop-off stocks the display and clears the pile from the head")
 	await physics_frame
 	check(town.selected.accessory_mesh.visible,"the wardrobe orange returns after the last delivery")
