@@ -146,6 +146,7 @@ var creator_categories: Dictionary[String, Button] = {}
 var creator_cards: Dictionary[String, Array] = {}
 var creator_choices := {"Clothes":0,"Capes":0,"Shoes":0,"Extras":0,"Body":0,"Expression":0,"Workwear":0}
 var creator_category := "Clothes"
+var creator_previews_queued := false
 var creator_charms := Vector3i.ZERO
 var creator_charm_slot := 0
 var creator_charm_options: VBoxContainer
@@ -1556,6 +1557,8 @@ func assemble(residents: Array, editor: Node3D, city_name := "Capybara City") ->
 	creator_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	creator_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	creator_scroll.follow_focus = true
+	creator_scroll.get_v_scroll_bar().value_changed.connect(func(_value: float): _queue_creator_previews())
+	creator_scroll.resized.connect(_queue_creator_previews)
 	form.add_child(creator_scroll)
 	outfit_scenario = OptionButton.new()
 	outfit_scenario.accessibility_name = "Outfit scenario"
@@ -2661,6 +2664,8 @@ func _add_creator_card(category: String, index: int, label: String) -> void:
 		_frame_creator_preview()
 	)
 	choice.set_meta("choice_index",index)
+	# Reserve the image and wrapped label space so cards do not shift under a tap.
+	choice.custom_minimum_size = Vector2(136,132)
 	choice.accessibility_name = label
 	if category in ["Clothes","Shoes","Workwear"]:
 		choice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2682,10 +2687,6 @@ func _show_creator_category(category: String) -> void:
 	for tab: String in creator_cards:
 		for choice: Button in creator_cards[tab]:
 			choice.visible = tab == shown and (tab != "Body" or creator_resident == null)
-			if choice.visible and choice.icon == null:
-				choice.icon = _appearance_thumbnail(tab,choice.get_meta("choice_index"),choice)
-				if tab == "Clothes":
-					_cache_preview(choice)
 	_show_creator_selection()
 	_show_croc_charms()
 	_preview_outfit_scenario()
@@ -2697,6 +2698,28 @@ func _show_creator_category(category: String) -> void:
 				if choice.is_visible_in_tree() and choice.button_pressed:
 					creator_scroll.ensure_control_visible(choice)
 					break
+	_queue_creator_previews()
+
+func _queue_creator_previews() -> void:
+	if creator_previews_queued or not creator_scroll.is_visible_in_tree():
+		return
+	creator_previews_queued = true
+	get_tree().process_frame.connect(_load_visible_creator_preview,CONNECT_ONE_SHOT)
+
+func _load_visible_creator_preview() -> void:
+	creator_previews_queued = false
+	if not creator_scroll.is_visible_in_tree() or not creator_grid.is_visible_in_tree():
+		return
+	var category := _creator_card_category()
+	var bounds := creator_scroll.get_global_rect()
+	for choice: Button in creator_cards[category]:
+		if choice.is_visible_in_tree() and choice.icon == null and bounds.intersects(choice.get_global_rect()):
+			# A thumbnail assembles a full resident. Yield between each one so input,
+			# layout and rendering can run, and never build cards outside the scroll area.
+			choice.icon = _appearance_thumbnail(category,choice.get_meta("choice_index"),choice)
+			_cache_preview(choice)
+			_queue_creator_previews.call_deferred()
+			return
 
 func _show_creator_selection() -> void:
 	var category := _creator_card_category()

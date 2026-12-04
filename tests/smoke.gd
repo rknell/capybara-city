@@ -226,6 +226,7 @@ func _run() -> void:
 	var extras_category: Button = town.hud.creator_categories["Extras"]
 	var expression_category: Button = town.hud.creator_categories["Expression"]
 	var preview := town.hud.creator_model
+	await _wait_for_card(clothes_cards[3])
 	_check(clothes_category.button_pressed and clothes_cards[5].button_pressed
 		and clothes_cards.slice(0,4).all(func(card): return card.is_visible_in_tree() and card.icon != null)
 		and not extra_cards[0].is_visible_in_tree(), "Dress opens with preview cards and highlights the equipped clothes")
@@ -235,6 +236,7 @@ func _run() -> void:
 	_tap(extras_category.get_global_rect().get_center())
 	await process_frame
 	await process_frame
+	await _wait_for_card(extra_cards[5])
 	_check(extras_category.button_pressed and extra_cards[4].button_pressed and extra_cards[5].icon != null
 		and not clothes_cards[3].is_visible_in_tree(), "Extras replace the clothes cards and highlight the equipped item")
 	_tap(extra_cards[5].get_global_rect().get_center())
@@ -243,8 +245,11 @@ func _run() -> void:
 	_tap(extra_cards[0].get_global_rect().get_center())
 	_tap(expression_category.get_global_rect().get_center())
 	await process_frame
+	for card: Button in expression_cards:
+		await _wait_for_card(card)
 	_check(expression_cards.all(func(card): return card.is_visible_in_tree() and card.icon != null),
 		"Expression shows all face previews")
+	await _wait_for_card(expression_cards[1])
 	_tap(expression_cards[1].get_global_rect().get_center())
 	_check(preview.extra == 0 and preview.clothes == 3 and _expression_matches(preview,"Happy"),
 		"Removing an extra and changing expression update independently")
@@ -259,6 +264,7 @@ func _run() -> void:
 			continue
 		town.hud.creator_scroll.ensure_control_visible(card)
 		await process_frame
+		await _wait_for_card(card)
 		var label: String = extra_choices[index]
 		var mount := preview.body if label in ["Garden scarf","Duck stethoscope"] else preview.head_space
 		_tap(card.get_global_rect().get_center())
@@ -285,6 +291,7 @@ func _run() -> void:
 	await process_frame
 	for label in ["Surprised","Angry","Annoyed","Sleepy","Sad","Winking","Worried","Laughing","Proud"]:
 		var choice: Button = expression_cards[Resident.EXPRESSIONS.find(label)]
+		await _wait_for_card(choice)
 		_tap(choice.get_global_rect().get_center())
 		_check(choice.icon != null and choice.button_pressed and preview.clothes == 3 and preview.extra == saved_extra
 			and preview.faces[preview.expression].get_child_count() > 0 and _expression_matches(preview,label),
@@ -408,3 +415,11 @@ func _key(code: Key, pressed: bool) -> void:
 	event.physical_keycode = code
 	event.pressed = pressed
 	Input.parse_input_event(event)
+
+func _wait_for_card(card: Button) -> void:
+	town.hud.creator_scroll.ensure_control_visible(card)
+	await process_frame
+	for frame in 120:
+		if card.icon != null:
+			return
+		await process_frame

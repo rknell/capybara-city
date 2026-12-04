@@ -45,13 +45,25 @@ static func outfit_trials(scenario: String, resident_id: String) -> Array[int]:
 		labels = Resident.Wardrobe.CASUAL.keys() + Resident.Wardrobe.ANIMAL_SUITS.keys()
 	labels.shuffle()
 	labels.resize(3)
+	if scenario == "Casual":
+		# Customers seek out the moving details: always offer one waggly suit,
+		# while keeping three distinct choices and their colour preferences.
+		var waggly := Resident.Wardrobe.ANIMAL_SUITS.keys().filter(func(label):
+			return label not in ["Red fox onesie","Panda onesie","Black cat onesie","Honey bear onesie"])
+		waggly.shuffle()
+		if not labels.any(func(label): return label in waggly):
+			labels[2] = waggly[0]
 	# Each resident consistently favours a colour family, within the styles they tried.
 	var hue := float(posmod(resident_id.hash(),360))/360.0
-	labels.sort_custom(func(first,second): return palette_distance(first,hue) > palette_distance(second,hue))
+	labels.sort_custom(func(first,second): return preference_distance(first,hue) > preference_distance(second,hue))
 	var choices: Array[int] = []
 	for label: String in labels:
 		choices.append(Resident.CLOTHES.find(label))
 	return choices
+
+static func preference_distance(label: String, hue: float) -> float:
+	var waggly := label in Resident.Wardrobe.ANIMAL_SUITS and label not in ["Red fox onesie","Panda onesie","Black cat onesie","Honey bear onesie"]
+	return palette_distance(label,hue) - (.22 if waggly else 0.0)
 
 static func palette_distance(label: String, hue: float) -> float:
 	var design: Array = Resident.Wardrobe.CATALOG.get(label,["","aaa49c","746c66"])

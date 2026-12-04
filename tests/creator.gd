@@ -180,6 +180,10 @@ func run() -> void:
 	check(scroll_area.scroll_vertical > 0 and town.hud.creator_model.clothes == 0
 		and scroll_area.get_global_rect().has_point(final_creator_card.get_global_rect().get_center()),
 		"swiping reveals later outfits without selecting one")
+	for frame in 120:
+		if final_creator_card.icon != null:
+			break
+		await process_frame
 	tap(final_creator_card.get_global_rect().get_center())
 	check(final_creator_card.button_pressed and final_creator_card.icon != null
 		and town.hud.creator_model.clothes == final_outfit

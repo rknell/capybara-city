@@ -167,6 +167,20 @@ const ANIMAL_SUITS := {
 	"Panda onesie": ["f1e9d8","fffbef","35333c"],
 	"Black cat onesie": ["484250","aba2b3","d693a3"],
 	"Honey bear onesie": ["c59753","f7dcab","966539"],
+	"Highland cow onesie": ["b87945","f1d2a1","694237"],
+	"Axolotl onesie": ["efa7bf","ffe0df","d96499"],
+	"Tardigrade onesie": ["a3b592","dae2bb","718b70"],
+	"Red panda onesie": ["b95836","f4dbbc","533b36"],
+	"Otter onesie": ["84604b","e4c8a2","4f3c36"],
+	"Frog onesie": ["78ac63","e5edb9","396b49"],
+	"Alpaca onesie": ["efe2cc","fff4e3","c49c86"],
+	"Fennec fox onesie": ["dfba83","fff0d2","cf9589"],
+	"Possum onesie": ["96909a","e5d6dc","d9a0b2"],
+	"Seal onesie": ["a7bcc9","e6edf0","657f97"],
+	"Dumbo octopus onesie": ["c3a0dd","ebd6f5","9168b5"],
+	"Ulysses butterfly onesie": ["242b3c","b3def3","168fe0"],
+	"Pangolin onesie": ["a28d63","e1cfa7","736346"],
+	"Call duck onesie": ["f6eedb","fff9ed","efa347"],
 }
 
 # Clothes are saved by index. Keep the order of these sections and append new styles after them.
@@ -193,10 +207,14 @@ static func _clothes_catalog() -> Dictionary:
 	for styles: Dictionary in WORKWEAR.values():
 		catalog.merge(styles)
 	catalog.merge(FORMAL)
-	catalog.merge(ANIMAL_SUITS)
+	# The first six suits predate swim/sport/exercise. Never shift saved indices.
+	for label: String in ANIMAL_SUITS.keys().slice(0,6):
+		catalog[label] = ANIMAL_SUITS[label]
 	catalog.merge(SWIM)
 	catalog.merge(SPORT)
 	catalog.merge(EXERCISE)
+	for label: String in ANIMAL_SUITS.keys().slice(6):
+		catalog[label] = ANIMAL_SUITS[label]
 	return catalog
 
 static func build_workwear(host: Node3D, parent: Node3D, design: Array) -> void:
@@ -325,6 +343,11 @@ static func _animal_suit(host: Node3D, parent: Node3D, label: String) -> void:
 	hood.material_override = fabric
 	host.head_space.add_child(hood)
 	parent.tree_exiting.connect(hood.queue_free, CONNECT_ONE_SHOT)
+
+	if ANIMAL_SUITS.keys().find(label) >= 6:
+		var tail_at := shell.transform * _fabric_point(host,PI,.36,.048)
+		preload("res://scripts/animal_suit_details.gd").build(host,parent,hood,shell,label,palette,tail_at)
+		return
 
 	for side: float in [-1,1]:
 		var at := Vector3(side*.34,1.55,-.14)
