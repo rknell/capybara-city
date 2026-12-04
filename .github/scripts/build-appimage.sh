@@ -36,7 +36,7 @@ test "$("$image" --appimage-updateinformation)" = "$update_info"
 test -s "$image.zsync"
 
 log="$staging/game.log"
-XDG_DATA_HOME="$staging/user-data" "$image" --appimage-extract-and-run --headless --quit-after 20 --log-file "$log"
+XDG_DATA_HOME="$staging/user-data" timeout 30s "$image" --appimage-extract-and-run --headless --log-file "$log" -- --smoke-test
 if ! grep -q 'Godot Engine' "$log" || grep -q 'ERROR:' "$log"; then
   cat "$log"
   exit 1

@@ -1,0 +1,20 @@
+[Unit]
+Description=Capybara City private playtest stats
+After=network-online.target
+
+[Container]
+Image=localhost/capybara-playtest:1
+ContainerName=capybara-playtest
+PublishPort=127.0.0.1:8764:8764
+Volume=/var/lib/capybara-playtest:/data:Z
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+PidsLimit=64
+
+[Service]
+Restart=on-failure
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

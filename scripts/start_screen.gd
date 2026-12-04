@@ -8,6 +8,17 @@ const Showcase = preload("res://scripts/title_city.gd")
 const Score = preload("res://scripts/town_score.gd")
 const TITLE_FONT = preload("res://assets/plot/sign-editor/DejaVuSerif.ttf")
 const RESTART_FOR_UPDATE := 42 # Exit code read by the Windows launcher.
+const STATS_PRIVACY_POLICY := """[b]What this playtest shares[/b]
+Reports include the game version, UTC date, launch and session counts, estimated active play time, cities and capybaras created, and the highest sampled city size and population. City size is measured in placed pieces. A new session starts when you enter play after launch or return to play after an hour idle. Active time counts foreground play for up to 90 seconds after an interaction.
+
+[b]How reports are linked[/b]
+We collect usage statistics without your name or account details. A random installation ID lets us count repeat launches from the same installation. Reports also omit city names, hardware identifiers, save files, and the content of your gameplay inputs.
+
+[b]How reports are used and stored[/b]
+The developer uses them to see how people play and compare game versions. Reports go over HTTPS to the developer’s Rebellion Rum server. The server briefly uses your IP address to limit requests and leaves it out of the stats database and intake access logs. The reports are private and expire after 90 days.
+
+[b]Your choice[/b]
+Sharing starts when you choose Share my usage statistics. You can change your choice under Settings → Playtest stats. Turning sharing off stops collection and clears reports waiting to upload. Reports already received expire on the same 90-day schedule."""
 const AUDIO_LABELS := {"master_volume":"Master","music_volume":"Music","ambience_volume":"Town ambience"}
 const LICENCES := [
 	"res://LICENSE",
@@ -16,6 +27,7 @@ const LICENCES := [
 	"res://assets/plot/sign-editor/Pacifico-OFL.txt",
 ]
 
+var stats := preload("res://scripts/playtest_stats.gd").new()
 var save_root := "user://"
 var town: Town
 var backdrop: ColorRect
@@ -66,8 +78,14 @@ func _ready() -> void:
 	_apply_audio_volumes()
 	score = Score.new()
 	add_child(score)
+	add_child(stats)
+	stats.setup(save_root)
 	_show_menu()
+	if DisplayServer.get_name() != "headless":
+		_offer_playtest_stats()
 	_watch_for_update()
+	if DisplayServer.get_name() == "headless" and "--smoke-test" in OS.get_cmdline_user_args():
+		get_tree().create_timer(.4).timeout.connect(_quit_game)
 
 func _show_menu() -> void:
 	_enable_touch_input()
@@ -223,6 +241,9 @@ func _watch_for_update() -> void:
 		return
 	while not FileAccess.file_exists(ready_file):
 		await get_tree().create_timer(1.0).timeout
+	var stats_prompt := get_node_or_null("PlaytestStatsPrompt")
+	if stats_prompt != null:
+		await stats_prompt.tree_exited
 	var dialog := ConfirmationDialog.new()
 	dialog.name = "UpdatePrompt"
 	dialog.title = "Update ready"
@@ -376,10 +397,96 @@ func _show_settings() -> void:
 		_save_settings())
 	traffic.add_child(driving_side)
 	_add_audio_controls(details)
+	if not stats.endpoint.is_empty():
+		_button(details,"Playtest stats",_show_playtest_stats)
 	if OS.has_feature("ios"):
 		_button(details,"Licences",_show_licences)
 	_button(details,"Back",_refresh)
 	cameras.grab_focus()
+
+func _offer_playtest_stats() -> void:
+	if stats.endpoint.is_empty() or stats.has_choice:
+		return
+	var dialog := AcceptDialog.new()
+	dialog.name = "PlaytestStatsPrompt"
+	dialog.title = "Help improve Capybara City"
+	dialog.ok_button_text = "Share my usage statistics"
+	dialog.theme = HUD._theme()
+	dialog.add_theme_stylebox_override("panel",HUD._style(Color("fff3dc"),Color("d3bd94"),16,16,12))
+	var options := VBoxContainer.new()
+	options.add_theme_constant_override("separation",10)
+	dialog.add_child(options)
+	var sharing := CheckBox.new()
+	sharing.name = "Sharing"
+	sharing.text = "Share playtest usage stats"
+	sharing.button_pressed = true
+	sharing.custom_minimum_size.y = 46
+	sharing.toggled.connect(func(share: bool):
+		dialog.ok_button_text = "Share my usage statistics" if share else "Do not share my usage statistics")
+	options.add_child(sharing)
+	_add_stats_privacy_link(options,dialog)
+	dialog.confirmed.connect(func(): _finish_playtest_prompt(dialog,sharing.button_pressed))
+	dialog.canceled.connect(func(): _finish_playtest_prompt(dialog,false))
+	dialog.close_requested.connect(func(): _finish_playtest_prompt(dialog,false))
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(350,0))
+
+func _finish_playtest_prompt(dialog: AcceptDialog, share: bool) -> void:
+	if dialog.is_queued_for_deletion():
+		return
+	dialog.hide()
+	dialog.queue_free()
+	if not stats.set_enabled(share):
+		_refresh("Could not save your choice. Sharing is off.")
+
+func _show_playtest_stats() -> void:
+	_open_panel("Playtest stats")
+	var sharing := CheckButton.new()
+	sharing.text = "Share playtest stats"
+	sharing.button_pressed = stats.enabled
+	sharing.custom_minimum_size.y = 46
+	details.add_child(sharing)
+	var notice := _label(details,"",15)
+	sharing.toggled.connect(func(value: bool):
+		var saved := stats.set_enabled(value)
+		sharing.set_pressed_no_signal(stats.enabled)
+		notice.text = "" if saved else "Could not save your choice. Try again.")
+	_add_stats_privacy_link(details,self)
+	_button(details,"Back",_show_settings)
+	sharing.grab_focus()
+
+func _add_stats_privacy_link(parent: Control, window_owner: Node) -> void:
+	var link := LinkButton.new()
+	link.name = "PrivacyPolicyLink"
+	link.text = "Privacy policy"
+	link.underline = LinkButton.UNDERLINE_MODE_ALWAYS
+	link.focus_mode = Control.FOCUS_ALL
+	link.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	parent.add_child(link)
+	var ink := parent.get_theme_color("font_color","Label")
+	for state in ["font_color","font_hover_color","font_focus_color","font_pressed_color"]:
+		link.add_theme_color_override(state,ink)
+	link.pressed.connect(_open_stats_privacy.bind(window_owner))
+
+func _open_stats_privacy(parent: Node) -> void:
+	var policy := AcceptDialog.new()
+	policy.name = "PlaytestPrivacyPolicy"
+	policy.title = "Playtest privacy policy"
+	policy.ok_button_text = "Back"
+	policy.theme = HUD._theme()
+	policy.add_theme_stylebox_override("panel",HUD._style(Color("fff3dc"),Color("d3bd94"),16,16,12))
+	var copy := RichTextLabel.new()
+	copy.custom_minimum_size = Vector2(460,340)
+	copy.focus_mode = Control.FOCUS_ALL
+	copy.bbcode_enabled = true
+	copy.text = STATS_PRIVACY_POLICY
+	copy.add_theme_color_override("default_color",HUD.INK)
+	policy.add_child(copy)
+	policy.confirmed.connect(policy.queue_free)
+	policy.canceled.connect(policy.queue_free)
+	policy.close_requested.connect(policy.queue_free)
+	parent.add_child(policy)
+	policy.popup_centered()
 
 func _show_licences() -> void:
 	_open_panel("Licences")
@@ -527,6 +634,7 @@ func _create_town() -> void:
 		status.show()
 		return
 	_enter(candidate)
+	stats.count("cities_created")
 
 func _open_town(folder: String, new_town: bool, caption: String) -> Town:
 	var recovery := Save.restore(folder)
@@ -557,6 +665,9 @@ func _enter(candidate: Town) -> void:
 		return
 	town = candidate
 	town.game_menu_requested.connect(_open_game_menu)
+	town.capybara_created.connect(stats.count.bind("capybaras_created"))
+	move_child(stats,-1) # Observe activity before a town tool consumes the input.
+	stats.enter(town,true)
 	backdrop.hide()
 	backdrop.queue_free()
 	details = null
@@ -615,6 +726,7 @@ func _open_game_menu(message := "") -> void:
 	game_menu_status.text = message if not message.is_empty() else town.city_name
 	if exit_without_saving != null:
 		exit_without_saving.visible = not message.is_empty()
+	stats.pause_activity()
 	game_menu.popup_centered()
 
 func _save_and_return() -> void:
@@ -622,6 +734,7 @@ func _save_and_return() -> void:
 		game_menu_status.text = "Couldn't save. Fix the save problem and try again."
 		return
 	game_menu.hide()
+	stats.leave()
 	var finished := town
 	town = null
 	remove_child(finished)
@@ -637,6 +750,7 @@ func _exit_game() -> void:
 func _quit_game(code := 0) -> void:
 	if score == null:
 		return
+	stats.checkpoint()
 	set_process(false)
 	score.free()
 	score = null
